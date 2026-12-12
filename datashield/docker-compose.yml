@@ -1,0 +1,51 @@
+# DataShield local development stack (Sprint 1: postgres, redis, backend).
+# The frontend service is added in the next milestone.
+# All ports bind to localhost only.
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: datashield          # owner/admin: migrations + seeding only
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env}
+      POSTGRES_DB: datashield
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U datashield -d datashield"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports: ["127.0.0.1:6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/backend.Dockerfile
+    env_file: .env
+    environment:
+      # Inside the compose network the hosts are service names, not localhost.
+      DATABASE_ADMIN_URL: postgresql+psycopg://datashield:${POSTGRES_PASSWORD}@postgres:5432/datashield
+      DATABASE_URL: postgresql+psycopg://datashield_app:${APP_DB_PASSWORD}@postgres:5432/datashield
+      REDIS_URL: redis://redis:6379/0
+      PYTHONPATH: /app
+    # Migrations run as the owner role; the API itself runs as the restricted role.
+    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
+    volumes:
+      - ./backend/app:/app/app
+      - ./backend/migrations:/app/migrations
+      - ./synthetic-environment:/synthetic-environment:ro
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+
+volumes:
+  pgdata:

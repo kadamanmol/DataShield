@@ -1,0 +1,52 @@
+"""Application settings. Fails closed on weak configuration outside development."""
+
+from functools import lru_cache
+
+from pydantic import SecretStr, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=("../.env", ".env"), extra="ignore")
+
+    environment: str = "development"
+
+    # Restricted app role: RLS is enforced for this connection.
+    database_url: str
+    # Owner/admin: migrations and seeding only. Never used by request handlers.
+    database_admin_url: str
+    app_db_password: SecretStr
+
+    redis_url: str | None = None
+
+    jwt_secret: SecretStr
+    jwt_algorithm: str = "HS256"
+    jwt_issuer: str = "datashield"
+    jwt_audience: str = "datashield-api"
+    access_token_ttl_minutes: int = 15
+
+    allow_self_registration: bool = True
+    cors_origins: str = "http://localhost:3000"  # comma-separated
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment.lower() == "production"
+
+    @model_validator(mode="after")
+    def _reject_weak_production_config(self) -> "Settings":
+        if self.is_production:
+            secret = self.jwt_secret.get_secret_value()
+            if len(secret) < 32 or secret.startswith("change-me"):
+                raise ValueError("JWT_SECRET must be a strong random value in production")
+            if self.app_db_password.get_secret_value().endswith("_dev"):
+                raise ValueError("APP_DB_PASSWORD must not be a development placeholder")
+        return self
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()  # type: ignore[call-arg]  # values come from the environment
