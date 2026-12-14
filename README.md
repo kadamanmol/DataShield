@@ -1,0 +1,66 @@
+# DataShield
+
+> Discover Everything. Understand Every Risk. Protect Every Data Asset.
+
+Hybrid enterprise data & AI security platform: DSPM, DLP, identity security, AI-agent security
+and risk intelligence. SaaS control plane + customer-hosted data plane. See
+`docs/` for the architecture; this repo is built milestone by milestone.
+
+## Status: Sprint 1, Milestone 1 (backend foundation)
+
+| Sprint 1 item | State |
+|---|---|
+| Monorepo structure | done |
+| FastAPI backend + `/health`, `/v1/health` | done, tested |
+| PostgreSQL + Alembic (clean-DB upgrade/downgrade/upgrade verified) | done, tested |
+| Org / user / membership / audit models | done |
+| Auth foundation (Argon2id + short-lived JWT) | done, tested |
+| Org-scoped authorization + roles + **PostgreSQL RLS** | done, tested |
+| Synthetic seed data (`is_synthetic` flag in the data layer) | done |
+| CI (ruff, bandit, pytest on real Postgres) | written; **not yet run on GitHub** |
+| Docker Compose / Dockerfile | written; **not yet run** (authored where Docker was unavailable) |
+| Next.js dashboard shell | **Milestone 2** |
+
+## Quick start
+
+```bash
+cp .env.example .env          # dev-only placeholder values
+make up                       # postgres + redis + backend (runs migrations)
+make seed                     # labeled SYNTHETIC org + 3 demo users
+open http://localhost:8000/v1/docs
+```
+
+Without Docker (needs local PostgreSQL 16 with a superuser matching `.env`, and optionally Redis):
+
+```bash
+cd backend && pip install -e ".[dev]"
+cd ..
+make backend-dev              # migrate + run API with autoreload
+make test                     # 43 tests, real PostgreSQL
+make lint
+```
+
+Demo logins (synthetic, dev-only): `owner@` / `analyst@` / `viewer@synthetic.example`,
+password `synthetic-demo-password`.
+
+## How tenant isolation works (read `docs/security-model.md`)
+
+1. The API connects as `datashield_app`: not a superuser, **no BYPASSRLS**.
+2. Each request is one transaction. After verifying the JWT and the caller's **membership**, the
+   server sets `app.current_user_id` / `app.current_org_id` with `set_config(..., is_local => true)`.
+3. RLS policies on every tenant table filter on those settings. A client-supplied org id is only a
+   *request*; non-members get `404`.
+4. `audit_logs` is append-only (trigger + no UPDATE/DELETE grants).
+
+## Documentation
+
+- [Technical implementation blueprint](docs/product/technical-blueprint.md)
+- [Cloud discovery feature specification](docs/product/features/cloud-discovery.md)
+- [Product decisions and chat summary](docs/product/chat-summary.md)
+- [Security model](docs/security-model.md)
+- [Development roadmap](docs/roadmap.md)
+
+## Layout
+
+`backend/` control-plane API · `frontend/` (M2) · `data-plane/`, `workers/`, `ml/` (later phases) ·
+`infrastructure/` · `synthetic-environment/` · `docs/` · `.github/workflows/`
