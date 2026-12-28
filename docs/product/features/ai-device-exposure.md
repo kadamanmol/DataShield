@@ -1,0 +1,93 @@
+# DataShield --- Feature: AI Device Exposure
+
+**Version:** 1.0\
+**Date:** 28 December 2026\
+**Status:** MVP feature specification (device track, built first). See
+[two-track architecture](../architecture-two-tracks.md).
+
+## 1. Purpose
+
+People give AI tools (desktop assistants, coding assistants, MCP servers)
+access to folders on their laptops. Those folders often hold credentials
+and confidential files. This feature answers: **which AI tools can reach
+which sensitive files on this device?**
+
+A granted folder means the AI *can* read every file in it, not that it has.
+The MVP shows reach; seeing actual reads comes later with an MCP proxy.
+
+## 2. MVP scope
+
+**In**
+
+- macOS only.
+- AI tools that keep their settings in files on disk: desktop assistants,
+  coding assistants, VS Code with AI extensions, command-line coding agents.
+  Each tool's settings location must be verified tool by tool.
+- Secrets only: API keys, passwords, tokens, private keys, `.env` files.
+- One organization, installed by the user, with a signed and notarized
+  macOS installer.
+
+**Later**
+
+- Windows and Linux.
+- Personal data and confidential-document classification.
+- Blocking or redacting what AI reads (local MCP proxy).
+- Seeing what AI actually read.
+- Company-wide rollout through device management.
+
+## 3. Components
+
+| Component | Runs where | What it does | Builds on |
+|---|---|---|---|
+| Device agent | Laptop | One signed program: registers, runs scans, sends findings | New; Go suggested (single signed binary) |
+| AI tool discovery | Laptop | Finds installed AI tools and reads their MCP settings for allowed folders; a coding assistant reaches its open project | New |
+| Reach map | Laptop | Lists each AI tool, the folders it can read or write, and whether its tools can send data out | New |
+| Secret scanner | Laptop | Pattern and entropy rules on files in reached folders; skips large and binary files; rescans only changed files | New; may reuse an open-source rule set after a licence check |
+| Findings uploader | Laptop to backend | Signed, batched, safe to resend. Sends tool, folder, file, secret type and a fingerprint, **never the secret** | New; follows the collector contract |
+| Device registration API | Backend | One-time token from the dashboard, then a per-device credential; heartbeats | Existing auth, organizations, audit log |
+| Tables | Backend | Devices plus the generic assets, accessors, access edges and findings tables, each with `organization_id` and forced RLS | Existing RLS checklist and test |
+| "What your AI can reach" page | Dashboard | Per device: AI tools, reached folders, findings by severity | First frontend page after login and organization switching |
+
+## 4. Build order
+
+| Milestone | Outcome |
+|---|---|
+| M1 | Device registration API and dashboard login; new tables with RLS |
+| M2 | macOS agent skeleton: signed installer, registers with a one-time token, sends heartbeats |
+| M3 | AI tool discovery and reach map |
+| M4 | Secret scanner on reached folders (the core value) |
+| M5 | Findings upload and the "What your AI can reach" page |
+| M6 | Validation on a test Mac with fake secrets planted in known folders: what is found and what is missed |
+
+M1 and M2 can overlap once the registration API's shape is agreed. No
+durations are set yet.
+
+## 5. Detection rules (initial)
+
+| Rule | Example |
+|---|---|
+| AI-001 | Secret reachable by an AI tool |
+| AI-002 | AI tool can read the whole home folder |
+| AI-003 | AI tool has write access to a folder holding secrets |
+| AI-004 | AI tool that can send data out can reach a secret |
+| DS-007 | Unapproved MCP server or tool connection detected (existing) |
+
+Every rule needs tests, evidence requirements, severity logic and
+remediation guidance, as in the blueprint.
+
+## 6. Privacy
+
+- Secret values never leave the device; only a fingerprint does.
+- Folder and file names can themselves be sensitive: support sending
+  hashed paths, with real names shown only on the device.
+- The agent asks for the user's consent before its first scan and lists
+  what it collects.
+- Scanning work laptops touches employee privacy; company rollout needs a
+  clear policy.
+
+## 7. Open questions
+
+- [ ] Which AI tools go in the first release?
+- [ ] Go for the agent, or Python with a packager?
+- [ ] Send folder and file paths as they are, or hashed?
+- [ ] Individual install first, or company-wide rollout through device management?

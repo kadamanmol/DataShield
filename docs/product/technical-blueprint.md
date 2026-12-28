@@ -4,6 +4,13 @@
 **Date:** 9 December 2026\
 **Status:** Initial architecture and implementation plan
 
+> **Update, 28 December 2026:** the build order changed. DataShield now builds AI
+> exposure on devices first and company data (this blueprint's cloud-first plan) next, on
+> one architecture. Where this blueprint differs, the
+> [two-track architecture](architecture-two-tracks.md) and the
+> [roadmap](../roadmap.md) take precedence. The rest of this document still describes the
+> company data track.
+
 ## 1. Executive summary
 
 DataShield is a hybrid enterprise data and AI security platform. It
@@ -39,7 +46,9 @@ evidence-backed findings and a dashboard.
 -   Supporting every cloud provider and SaaS application in the first
     release.
 -   Building a full endpoint agent before the policy and event
-    architecture is proven.
+    architecture is proven. *(Lifted on 28 December 2026: a lightweight
+    macOS device agent for AI exposure is now the first track. Endpoint
+    DLP enforcement remains a non-goal.)*
 -   Autonomous destructive remediation.
 -   Sending raw customer documents to the SaaS control plane by default.
 -   Deploying microservices, Kafka, Kubernetes or a graph database

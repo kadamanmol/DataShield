@@ -5,6 +5,12 @@
 **Date:** 9 December 2026\
 **Status:** Feature specification and implementation plan
 
+> **Update, 28 December 2026:** Cloud Discovery is now part of the company data track,
+> built after the AI device exposure MVP (roadmap phase 5). The first cloud version uses a
+> hosted read-only scanner for configuration metadata; the customer-hosted data plane
+> arrives when file content is scanned. Assets, accessors, access edges and findings use
+> the generic model in the [two-track architecture](../architecture-two-tracks.md).
+
 ## 1. Purpose
 
 Cloud Discovery is the foundation of DataShield's Data Security Posture

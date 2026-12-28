@@ -32,6 +32,17 @@
 3. Add cross-tenant cases to `tests/test_rls.py`. `test_every_tenant_owned_table_has_forced_rls`
    fails CI automatically if step 2 is forgotten.
 
+## Collectors (planned, phase 3)
+Device agents and, later, cloud scanners are machines, not users, so they do not use 15-minute
+user tokens. Planned design (see `docs/product/architecture-two-tracks.md`):
+- Registration with a one-time token issued from the dashboard; each collector then gets its own
+  credential, which can be rotated and revoked.
+- Every event is signed, versioned and idempotent. The tenant is derived from the collector's
+  registration, never from `organization_id` in the event body.
+- Secret values never leave the device; only type and fingerprint are sent. Paths can be hashed.
+- New tables (devices, assets, accessors, access edges, findings) follow the tenant-owned table
+  checklist above.
+
 ## Known gaps (deliberate, tracked)
 - No refresh tokens / OIDC yet (access token only, 15 min). No rate limiting or lockout yet.
 - Auth events (login/failed login) are logged, not audited (audit is org-scoped for now).

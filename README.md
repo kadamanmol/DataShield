@@ -2,9 +2,16 @@
 
 > Discover Everything. Understand Every Risk. Protect Every Data Asset.
 
-Hybrid enterprise data & AI security platform: DSPM, DLP, identity security, AI-agent security
-and risk intelligence. SaaS control plane + customer-hosted data plane. See
-`docs/` for the architecture; this repo is built milestone by milestone.
+Hybrid enterprise data & AI security platform, built in two tracks on one architecture:
+
+1. **AI exposure on devices (first):** which AI tools and MCP servers on a laptop can reach which
+   folders, and which credentials and confidential files sit in them.
+2. **Company data (next):** sensitive data in clouds and data stores (AWS S3 and IAM first) and who
+   or what can reach it, including AI agents with cloud roles.
+
+SaaS control plane + collectors (a device agent first, cloud scanners next). See
+[`docs/product/architecture-two-tracks.md`](docs/product/architecture-two-tracks.md); this repo is
+built milestone by milestone.
 
 ## Status: Sprint 1, Milestone 1 (backend foundation)
 
@@ -17,7 +24,7 @@ and risk intelligence. SaaS control plane + customer-hosted data plane. See
 | Auth foundation (Argon2id + short-lived JWT) | done, tested |
 | Org-scoped authorization + roles + **PostgreSQL RLS** | done, tested |
 | Synthetic seed data (`is_synthetic` flag in the data layer) | done |
-| CI (ruff, bandit, pytest on real Postgres) | written; **not yet run on GitHub** |
+| CI (ruff, bandit, pytest on real Postgres) | done; passing on GitHub |
 | Docker Compose / Dockerfile | written; **not yet run** (authored where Docker was unavailable) |
 | Next.js dashboard shell | **Milestone 2** |
 
@@ -54,6 +61,8 @@ password `synthetic-demo-password`.
 
 ## Documentation
 
+- [Two-track architecture (current direction)](docs/product/architecture-two-tracks.md)
+- [AI device exposure feature specification (MVP)](docs/product/features/ai-device-exposure.md)
 - [Technical implementation blueprint](docs/product/technical-blueprint.md)
 - [Cloud discovery feature specification](docs/product/features/cloud-discovery.md)
 - [Product decisions and chat summary](docs/product/chat-summary.md)
@@ -62,5 +71,5 @@ password `synthetic-demo-password`.
 
 ## Layout
 
-`backend/` control-plane API · `frontend/` (M2) · `data-plane/`, `workers/`, `ml/` (later phases) ·
+`backend/` control-plane API · `frontend/` (M2) · `data-plane/` (device agent, phase 3) · `workers/`, `ml/` (later phases) ·
 `infrastructure/` · `synthetic-environment/` · `docs/` · `.github/workflows/`
