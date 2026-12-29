@@ -58,7 +58,7 @@ without a backend rewrite, so the core never assumes laptops or AWS.
    tenant from the collector's registration, never from an event body.
 3. **Shared detection rules.** Secret rules live as versioned data files
    loaded by every collector, so a key is detected the same way on a laptop
-   and in a bucket. Writing collectors in Go lets them share one engine.
+   and in a bucket. Collectors are written in Go (decided 29 Dec 2026) so they share one engine.
 4. **Evidence and confidence on every access edge.** Each edge records
    where it came from (AI tool settings, observed IAM policy, full
    effective access) so the risk engine treats both tracks consistently.
@@ -115,4 +115,5 @@ every possible path.
 | 28 Dec 2026 | Build both tracks; device agent first; architecture must support company data without a rewrite |
 | 28 Dec 2026 | Device MVP: macOS first, secrets only (see [AI device exposure](features/ai-device-exposure.md)) |
 | 28 Dec 2026 | Company data track: hosted read-only scanner for configuration metadata first; customer-hosted data plane when file content is scanned |
+| 29 Dec 2026 | Device MVP: Claude Desktop, Cursor and Claude Code first; agent in Go; real paths for individual installs with hash-ready asset ids; individual installs before company rollout |
 | 28 Dec 2026 | Company data access view targets full effective access (management-account role for organization rules, own policy engine, cross-account, role chains, KMS) |

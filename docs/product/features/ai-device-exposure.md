@@ -20,9 +20,9 @@ The MVP shows reach; seeing actual reads comes later with an MCP proxy.
 **In**
 
 - macOS only.
-- AI tools that keep their settings in files on disk: desktop assistants,
-  coding assistants, VS Code with AI extensions, command-line coding agents.
-  Each tool's settings location must be verified tool by tool.
+- AI tools: Claude Desktop, Cursor and Claude Code (they keep their MCP
+  settings in files on disk; each tool's settings location must be verified).
+  VS Code with AI extensions and Copilot come next.
 - Secrets only: API keys, passwords, tokens, private keys, `.env` files.
 - One organization, installed by the user, with a signed and notarized
   macOS installer.
@@ -39,7 +39,7 @@ The MVP shows reach; seeing actual reads comes later with an MCP proxy.
 
 | Component | Runs where | What it does | Builds on |
 |---|---|---|---|
-| Device agent | Laptop | One signed program: registers, runs scans, sends findings | New; Go suggested (single signed binary) |
+| Device agent | Laptop | One signed program: registers, runs scans, sends findings | New; written in Go (single signed binary) |
 | AI tool discovery | Laptop | Finds installed AI tools and reads their MCP settings for allowed folders; a coding assistant reaches its open project | New |
 | Reach map | Laptop | Lists each AI tool, the folders it can read or write, and whether its tools can send data out | New |
 | Secret scanner | Laptop | Pattern and entropy rules on files in reached folders; skips large and binary files; rescans only changed files | New; may reuse an open-source rule set after a licence check |
@@ -85,9 +85,11 @@ remediation guidance, as in the blueprint.
 - Scanning work laptops touches employee privacy; company rollout needs a
   clear policy.
 
-## 7. Open questions
+## 7. Decisions (29 December 2026)
 
-- [ ] Which AI tools go in the first release?
-- [ ] Go for the agent, or Python with a packager?
-- [ ] Send folder and file paths as they are, or hashed?
-- [ ] Individual install first, or company-wide rollout through device management?
+| Question | Decision | Main trade-off |
+|---|---|---|
+| Which AI tools first? | Claude Desktop, Cursor and Claude Code; VS Code and Copilot next | Fewer tools ship faster but miss some users at first |
+| Agent language? | Go | One signed, notarized binary and later cross-compiling, at the cost of a second language beside the Python backend |
+| Paths as they are, or hashed? | Real paths for individual installs; the asset id can hold a hash from day one | Real paths make findings actionable; hashing protects privacy for company rollout |
+| Individual or company-wide rollout? | Individual installs first | Faster feedback; registration per organization leaves room for company rollout |
