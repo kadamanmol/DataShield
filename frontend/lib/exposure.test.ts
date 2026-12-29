@@ -62,6 +62,10 @@ describe("exposure labels", () => {
     expect(isWorstCase({ ...base, severity: "medium" })).toBe(false);
     expect(isWorstCase({ ...base, status: "resolved" })).toBe(false);
     expect(isWorstCase({ ...base, reachable_by: [{ ...base.reachable_by[0], egress: false }] })).toBe(false);
+    // A local server whose tool can send data out through another server is still the worst case.
+    expect(
+      isWorstCase({ ...base, reachable_by: [{ ...base.reachable_by[0], egress: false, tool_egress: true }] }),
+    ).toBe(true);
   });
 
   it("builds encoded device exposure links", () => {

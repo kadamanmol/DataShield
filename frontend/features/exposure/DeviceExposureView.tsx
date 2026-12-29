@@ -4,11 +4,11 @@ import Link from "next/link";
 import { useCallback, useEffect, useId, useState } from "react";
 
 import { ApiError, getDeviceExposure } from "@/lib/api";
-import { howLabel, isWorstCase, pluralize, ruleName, serverLabel, toolName } from "@/lib/exposure";
+import { canSendOut, howLabel, isWorstCase, pluralize, ruleName, serverLabel, toolName } from "@/lib/exposure";
 import { formatDateTime, formatRelative, platformLabel } from "@/lib/format";
 import type { DeviceExposure, ExposureFinding, ExposureTool, FindingStatusFilter } from "@/lib/types";
 
-import { AccessBadge, DeviceStatusBadge, EgressBadge, SeverityBadge, SeverityBreakdown } from "./badges";
+import { AccessBadge, DeviceStatusBadge, EgressBadge, SeverityBadge, SeverityBreakdown, ToolEgressBadge } from "./badges";
 import { messageFor } from "./ExposureOverview";
 import { ScanHint } from "./ScanHint";
 
@@ -163,15 +163,20 @@ function WorstCase({ findings, tools }: { findings: ExposureFinding[]; tools: Ex
         {findings.length === 1
           ? "1 high-severity secret is"
           : `${findings.length} high-severity secrets are`}{" "}
-        in a folder that an MCP server able to send data off this device can read.
+        in a folder that an AI tool can read, and that tool can also send data off this device.
       </p>
       <ul className="plain-list">
         {shown.map((f) => (
           <li key={f.id}>
             <strong>{ruleName(f.rule_id)}</strong> in <code className="path">{location(f)}</code>, reachable by{" "}
             {f.reachable_by
-              .filter((a) => a.egress)
-              .map((a) => `${toolName(a.tool_id, tools)} (${serverLabel(a.server)})`)
+              .filter(canSendOut)
+              .map(
+                (a) =>
+                  `${toolName(a.tool_id, tools)} (${serverLabel(a.server)}${
+                    a.egress ? "" : ", sends out through another server"
+                  })`,
+              )
               .join(", ")}
           </li>
         ))}
@@ -223,7 +228,15 @@ function ToolsSection({ tools }: { tools: ExposureTool[] }) {
       ) : (
         tools.map((tool) => (
           <article key={tool.tool_id} className="panel tool" aria-labelledby={`tool-${tool.tool_id}`}>
-            <h3 id={`tool-${tool.tool_id}`}>{tool.name}</h3>
+            <h3 id={`tool-${tool.tool_id}`}>
+              {tool.name}
+              {tool.egress && (
+                <>
+                  {" "}
+                  <EgressBadge />
+                </>
+              )}
+            </h3>
             {tool.servers.length === 0 ? (
               <p className="muted small">No servers or folders found for this tool.</p>
             ) : (
@@ -357,11 +370,18 @@ function FindingsSection({
                             <li key={`${a.tool_id}/${a.server}`}>
                               {toolName(a.tool_id, tools)} · {serverLabel(a.server)}
                               {a.write ? " · can change files" : ""}
-                              {a.egress && (
+                              {a.egress ? (
                                 <>
                                   {" "}
                                   <EgressBadge />
                                 </>
+                              ) : (
+                                a.tool_egress && (
+                                  <>
+                                    {" "}
+                                    <ToolEgressBadge />
+                                  </>
+                                )
                               )}
                             </li>
                           ))}

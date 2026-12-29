@@ -1,6 +1,6 @@
 // Plain-language labels for the exposure ("What your AI can reach") pages.
 
-import type { ExposureFinding, ExposureTool, Severity } from "./types";
+import type { ExposureAccess, ExposureFinding, ExposureTool, Severity } from "./types";
 
 /** Secret rule IDs from the agent's scanner (docs: interfaces, internal/secrets). */
 const RULE_NAMES: Record<string, string> = {
@@ -57,13 +57,18 @@ export function severityLabel(severity: string): string {
   return SEVERITY_LABELS[severity as Severity] ?? severity;
 }
 
-/** The worst case: an open high-severity secret that a server able to send data out can reach. */
+/**
+ * True when the AI tool that can read the file can also send it off the device: through the
+ * same server, or through another of its servers (one reads the secret, another such as fetch
+ * sends it).
+ */
+export function canSendOut(access: ExposureAccess): boolean {
+  return access.egress || access.tool_egress === true;
+}
+
+/** The worst case: an open high-severity secret that an AI tool able to send data out can read. */
 export function isWorstCase(finding: ExposureFinding): boolean {
-  return (
-    finding.status === "open" &&
-    finding.severity === "high" &&
-    finding.reachable_by.some((access) => access.egress)
-  );
+  return finding.status === "open" && finding.severity === "high" && finding.reachable_by.some(canSendOut);
 }
 
 export function pluralize(count: number, one: string, many: string = `${one}s`): string {

@@ -91,6 +91,7 @@ export interface ExposureServer {
 export interface ExposureTool {
   tool_id: string; // "claude-desktop" | "cursor" | "claude-code" | other
   name: string;
+  egress?: boolean; // any of its servers can send data off the device
   servers: ExposureServer[];
 }
 
@@ -98,7 +99,8 @@ export interface ExposureAccess {
   tool_id: string;
   server: string;
   write: boolean;
-  egress: boolean;
+  egress: boolean; // this server itself can send data out
+  tool_egress?: boolean; // the tool can send it out through any of its servers (e.g. fetch)
 }
 
 export interface ExposureFinding {

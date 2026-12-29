@@ -89,6 +89,8 @@ class Accessor(Base):
     product: Mapped[str | None] = mapped_column(String(100))
     version: Mapped[str | None] = mapped_column(String(50))
     external_key: Mapped[str] = mapped_column(String(255))
+    # Can it send data off the device (network-capable)? None = unknown (older rows, non-device).
+    can_send_out: Mapped[bool | None]
     first_seen_at: Mapped[datetime] = mapped_column(server_default=func.now())
     last_seen_at: Mapped[datetime] = mapped_column(server_default=func.now())
 

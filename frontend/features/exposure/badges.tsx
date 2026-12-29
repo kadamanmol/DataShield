@@ -35,6 +35,17 @@ export function EgressBadge() {
   );
 }
 
+export function ToolEgressBadge() {
+  return (
+    <span
+      className="badge badge-high"
+      title="This server is local, but the same AI tool has another server that can send data off the device"
+    >
+      tool can send it out
+    </span>
+  );
+}
+
 export function AccessBadge({ write }: { write: boolean }) {
   return write ? (
     <span className="badge badge-warn">can change files</span>

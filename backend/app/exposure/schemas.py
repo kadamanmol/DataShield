@@ -65,6 +65,7 @@ class ServerOut(BaseModel):
 class ToolOut(BaseModel):
     tool_id: str
     name: str
+    egress: bool = False  # any of its servers can send data off the device
     servers: list[ServerOut] = Field(default_factory=list)
 
 
@@ -72,7 +73,8 @@ class ReachableBy(BaseModel):
     tool_id: str
     server: str
     write: bool
-    egress: bool
+    egress: bool  # this server itself can send data out
+    tool_egress: bool = False  # the tool can send it out through any of its servers
 
 
 class FindingOut(BaseModel):

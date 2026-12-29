@@ -4,7 +4,8 @@ findings they can reach.
 How the upload (app.devices.findings_service) stores a device, and how this module reads it:
 
   tool          accessor, accessor_type "ai_tool", product = tool id, source_id = device id
-  MCP server    accessor, accessor_type "mcp_server", product = its tool's id
+  MCP server    accessor, accessor_type "mcp_server", product = its tool's id,
+                can_send_out = the server's own egress (NULL on rows from before 0004)
   reach         access edge server -> folder asset; evidence_kind = how, can_write = write,
                 can_send_out = the server's egress; resolved_at NULL = currently observed
   finding       finding on a file asset; the file's parent_asset_id is the deepest reached
@@ -19,6 +20,10 @@ Rules used here:
 - reachable_by of a finding: the open edges whose folder asset is the file's parent folder
   (parent_asset_id) or any other folder asset of the same device whose path contains the
   file's path. One entry per (tool, server); write and egress are OR-ed over its edges.
+- Egress: a server's egress is its own can_send_out (edges as fallback for old rows). A tool's
+  egress is true when any of its listed servers can send data out. tool_egress on reachable_by
+  says the tool that reads the file could also send it out through any of its servers, which is
+  the real exfiltration risk: one server reads the secret, another (e.g. fetch) sends it.
 - A reach's open_findings: open findings whose file lies under that folder by the same rule.
 - Paths are the display paths stored at upload; with hashed paths (display_path NULL) the
   asset's external key stands in and folder containment falls back to parent_asset_id.
@@ -192,6 +197,7 @@ class _Server:
     id: uuid.UUID
     tool_id: str
     name: str
+    can_send_out: bool | None = None
     edges: list[_Edge] = field(default_factory=list)
 
 
@@ -214,6 +220,7 @@ def device_exposure(
             Accessor.name,
             Accessor.product,
             Accessor.last_seen_at,
+            Accessor.can_send_out,
         ).where(*scope, Accessor.source_id == device.id)
     ).all()
 
@@ -271,6 +278,13 @@ def device_exposure(
     return _assemble(device, last_upload, cutoff, accessors, edges, finding_rows, status)
 
 
+def _server_egress(s: _Server) -> bool:
+    """The server's own flag; older rows without one fall back to their edges."""
+    if s.can_send_out is not None:
+        return s.can_send_out
+    return any(e.egress for e in s.edges)
+
+
 def _assemble(
     device: Device,
     last_upload: datetime | None,
@@ -282,12 +296,12 @@ def _assemble(
 ) -> DeviceExposure:
     tool_names: dict[str, str] = {}
     servers: dict[uuid.UUID, _Server] = {}
-    for acc_id, acc_type, name, product, last_seen_at in accessors:
+    for acc_id, acc_type, name, product, last_seen_at, can_send_out in accessors:
         tool_id = product or ""
         if acc_type == "ai_tool" and _is_current(last_seen_at, cutoff):
             tool_names[tool_id] = name
         elif acc_type == "mcp_server":
-            servers[acc_id] = _Server(acc_id, tool_id, name)
+            servers[acc_id] = _Server(acc_id, tool_id, name, can_send_out)
     for e in edges:
         if e.accessor_id in servers:
             servers[e.accessor_id].edges.append(e)
@@ -308,6 +322,10 @@ def _assemble(
         if parent_id is not None and parent_id in edges_by_folder:
             found.add(parent_id)
         return found
+
+    tool_out: dict[str, bool] = defaultdict(bool)
+    for s in listed:
+        tool_out[s.tool_id] |= _server_egress(s)
 
     open_per_folder: dict[uuid.UUID, int] = defaultdict(int)
     by_sev: dict[str, int] = defaultdict(int)
@@ -354,7 +372,9 @@ def _assemble(
                 first_seen_at=first_seen,
                 last_seen_at=last_seen,
                 reachable_by=[
-                    ReachableBy(tool_id=t, server=n, write=w, egress=g)
+                    ReachableBy(
+                        tool_id=t, server=n, write=w, egress=g, tool_egress=g or tool_out[t]
+                    )
                     for (t, n), (w, g) in sorted(reach.items())
                 ],
             )
@@ -368,10 +388,11 @@ def _assemble(
             ToolOut(
                 tool_id=tool_id,
                 name=name,
+                egress=tool_out[tool_id],
                 servers=[
                     ServerOut(
                         name=s.name,
-                        egress=any(e.egress for e in s.edges),
+                        egress=_server_egress(s),
                         reaches=[
                             ReachOut(
                                 folder_path=e.folder_path,

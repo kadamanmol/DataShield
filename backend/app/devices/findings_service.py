@@ -91,6 +91,7 @@ def _upsert_accessors(db: Session, rows: list[dict[str, Any]]) -> dict[str, uuid
             set_={
                 "name": stmt.excluded.name,
                 "product": stmt.excluded.product,
+                "can_send_out": stmt.excluded.can_send_out,
                 "last_seen_at": func.now(),
             },
         ).returning(Accessor.external_key, Accessor.id)
@@ -186,21 +187,25 @@ def ingest(
     reach_facts: dict[tuple[str, str, str], dict[str, Any]] = {}
     folders: set[str] = set()
     for tool in body.tools:
+        tool_out = accessor_rows.get(tool_key(dev, tool.id), {}).get("can_send_out", False)
         accessor_rows[tool_key(dev, tool.id)] = {
             **base,
             "accessor_type": "ai_tool",
             "name": tool.name,
             "product": tool.id,
             "external_key": tool_key(dev, tool.id),
+            "can_send_out": bool(tool_out or any(s.egress for s in tool.servers)),
         }
         for server in tool.servers:
             skey = server_key(dev, tool.id, server.name)
+            earlier = accessor_rows.get(skey, {}).get("can_send_out", False)
             accessor_rows[skey] = {
                 **base,
                 "accessor_type": "mcp_server",
                 "name": server.name,
                 "product": tool.id,
                 "external_key": skey,
+                "can_send_out": bool(earlier or server.egress),
             }
             for reach in server.reaches:
                 path = normalize_path(reach.path)

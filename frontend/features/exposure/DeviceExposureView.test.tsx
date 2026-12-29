@@ -125,7 +125,7 @@ describe("DeviceExposureView", () => {
     renderView();
 
     const worst = (await screen.findByRole("heading", { name: "Fix these first" })).closest("section") as HTMLElement;
-    expect(worst).toHaveTextContent(/1 high-severity secret is in a folder that an MCP server able to send data off/);
+    expect(worst).toHaveTextContent(/1 high-severity secret is in a folder that an AI tool can read, and that tool can also send data off/);
     expect(within(worst).getAllByRole("listitem")).toHaveLength(1);
     expect(worst).toHaveTextContent("AWS secret access key in /Users/dev/projects/api/.env:3");
     expect(worst).toHaveTextContent("reachable by Claude Desktop (fetch-and-files)");
@@ -151,6 +151,23 @@ describe("DeviceExposureView", () => {
     await screen.findByRole("table");
     expect(screen.queryByRole("heading", { name: "Fix these first" })).not.toBeInTheDocument();
     expect(screen.queryByText("Fix first")).not.toBeInTheDocument();
+  });
+
+  it("flags a secret a local server reads when its tool can send data out another way", async () => {
+    const viaFetch = {
+      ...exposure,
+      tools: exposure.tools.map((t) => ({ ...t, egress: true })),
+      findings: exposure.findings.map((f) => ({
+        ...f,
+        reachable_by: f.reachable_by.map((a) => ({ ...a, egress: false, tool_egress: true })),
+      })),
+    };
+    onGet(devicePath(), () => json(200, viaFetch));
+    renderView();
+
+    const worst = (await screen.findByRole("heading", { name: "Fix these first" })).closest("section") as HTMLElement;
+    expect(worst).toHaveTextContent("sends out through another server");
+    expect(within(screen.getByRole("table")).getAllByText("tool can send it out").length).toBeGreaterThan(0);
   });
 
   it("asks the API for resolved or all findings when the filter changes", async () => {

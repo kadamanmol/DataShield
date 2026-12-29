@@ -117,6 +117,7 @@ def test_device_exposure_shape_and_sorting(client, org, agent):
         {
             "tool_id": "claude-code",
             "name": "Claude Code",
+            "egress": True,
             "servers": [
                 {
                     "name": "(built-in)",
@@ -147,10 +148,10 @@ def test_device_exposure_shape_and_sorting(client, org, agent):
         {
             "tool_id": "claude-desktop",
             "name": "Claude Desktop",
+            # fetch reaches no folder but can send data out, so the whole tool can.
+            "egress": True,
             "servers": [
-                # Known gap: egress is stored only on access edges, so a server that reaches
-                # no folder (like fetch) reads egress false. See app/exposure/queries.py.
-                {"name": "fetch", "egress": False, "reaches": []},
+                {"name": "fetch", "egress": True, "reaches": []},
                 {
                     "name": "filesystem",
                     "egress": False,
@@ -203,15 +204,46 @@ def test_device_exposure_shape_and_sorting(client, org, agent):
     ]
     # The .env file is reachable through its own folder and through the ancestor folder.
     assert first["reachable_by"] == [
-        {"tool_id": "claude-code", "server": "(built-in)", "write": False, "egress": True},
-        {"tool_id": "claude-code", "server": "project", "write": True, "egress": True},
-        {"tool_id": "claude-desktop", "server": "filesystem", "write": True, "egress": False},
+        {
+            "tool_id": "claude-code",
+            "server": "(built-in)",
+            "write": False,
+            "egress": True,
+            "tool_egress": True,
+        },
+        {
+            "tool_id": "claude-code",
+            "server": "project",
+            "write": True,
+            "egress": True,
+            "tool_egress": True,
+        },
+        # filesystem itself is local, but Claude Desktop can send the file out through fetch.
+        {
+            "tool_id": "claude-desktop",
+            "server": "filesystem",
+            "write": True,
+            "egress": False,
+            "tool_egress": True,
+        },
     ]
     assert f[2]["reachable_by"] == [
-        {"tool_id": "claude-desktop", "server": "filesystem", "write": True, "egress": False}
+        {
+            "tool_id": "claude-desktop",
+            "server": "filesystem",
+            "write": True,
+            "egress": False,
+            "tool_egress": True,
+        }
     ]
     assert f[3]["reachable_by"] == [
-        {"tool_id": "claude-desktop", "server": "filesystem", "write": False, "egress": False}
+        {
+            "tool_id": "claude-desktop",
+            "server": "filesystem",
+            "write": False,
+            "egress": False,
+            "tool_egress": True,
+        }
     ]
 
 
@@ -255,8 +287,15 @@ def test_status_filter_and_resolved_items_hidden(client, org, agent):
     assert [(x["path"], x["status"]) for x in resolved["findings"]] == [
         (f"{HOME}/projects/notes/keys.txt", "resolved")
     ]
+    # fetch is gone, so Claude Desktop can no longer send the file out.
     assert resolved["findings"][0]["reachable_by"] == [
-        {"tool_id": "claude-desktop", "server": "filesystem", "write": True, "egress": False}
+        {
+            "tool_id": "claude-desktop",
+            "server": "filesystem",
+            "write": True,
+            "egress": False,
+            "tool_egress": False,
+        }
     ]
     assert resolved["summary"] == default["summary"]  # the filter applies to the list only
     assert resolved["tools"] == default["tools"]
@@ -430,3 +469,32 @@ def test_query_count_does_not_grow_with_data(client, org, agent, app_engine):
         enroll(client, owner, org_id, name="extra")
     assert (measure(detail), measure(summary)) == small
     assert small[0] <= 10 and small[1] <= 10
+
+
+def test_local_only_tool_has_no_egress(client, org, agent):
+    """A tool whose servers are all local can't send a reached file out."""
+    owner, org_id = org
+    tools = copy.deepcopy(DEFAULT_TOOLS[:1])
+    tools[0]["servers"] = [s for s in tools[0]["servers"] if s["name"] == "filesystem"]
+    send(client, agent, tools=tools)
+    j = exposure(client, owner, org_id, agent.device_id).json()
+    assert [(t["tool_id"], t["egress"]) for t in j["tools"]] == [("claude-desktop", False)]
+    assert all(
+        not r["egress"] and not r["tool_egress"] for f in j["findings"] for r in f["reachable_by"]
+    )
+
+
+def test_server_egress_follows_the_latest_upload(client, org, agent):
+    """Egress is stored on the server itself and updated on every upload."""
+    owner, org_id = org
+    send(client, agent)
+    tools = copy.deepcopy(DEFAULT_TOOLS)
+    tools[0]["servers"][1]["egress"] = False  # fetch now reported as local-only
+    send(client, agent, tools=tools)
+    j = exposure(client, owner, org_id, agent.device_id).json()
+    desktop = next(t for t in j["tools"] if t["tool_id"] == "claude-desktop")
+    assert {s["name"]: s["egress"] for s in desktop["servers"]} == {
+        "fetch": False,
+        "filesystem": False,
+    }
+    assert desktop["egress"] is False
