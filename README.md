@@ -28,7 +28,12 @@ built milestone by milestone.
 | Docker Compose / Dockerfile | written; **not yet run** (authored where Docker was unavailable) |
 | Device enrollment, device login, shared exposure tables (M1 backend) | done, tested |
 | macOS device agent: enroll, Keychain key, heartbeats, LaunchAgent (M2, `data-plane/agent`) | done, tested; builds unsigned |
-| Dashboard: login, organization switcher, Devices page (M1 pages) | **next** |
+| Dashboard: login, organization switcher, Devices page (`frontend/`) | done, tested |
+| AI tool discovery for Claude Desktop, Cursor, Claude Code (M3, agent package) | done, tested; not yet wired into the agent |
+| Secret scanner, 10 rule types, fingerprints only (M4, agent package) | done, tested; not yet wired into the agent |
+| Findings upload API and token replay protection (M5 backend) | done, tested |
+| Fake Mac home folder with planted fake secrets (M6 fixtures, `synthetic-environment/device`) | done, tested |
+| Agent wiring and uploader, "What your AI can reach" page, validation run | **next** |
 
 ## Quick start
 
@@ -45,8 +50,9 @@ Without Docker (needs local PostgreSQL 16 with a superuser matching `.env`, and 
 cd backend && pip install -e ".[dev]"
 cd ..
 make backend-dev              # migrate + run API with autoreload
-make test                     # 63 backend tests, real PostgreSQL
+make test                     # 102 backend tests, real PostgreSQL
 cd data-plane/agent && make test   # Go agent tests
+cd frontend && npm ci && npm test  # dashboard tests
 make lint
 ```
 
@@ -74,5 +80,5 @@ password `synthetic-demo-password`.
 
 ## Layout
 
-`backend/` control-plane API · `frontend/` (dashboard, next) · `data-plane/` (device agent in `data-plane/agent`) · `workers/`, `ml/` (later phases) ·
+`backend/` control-plane API · `frontend/` (dashboard) · `data-plane/` (device agent in `data-plane/agent`) · `workers/`, `ml/` (later phases) ·
 `infrastructure/` · `synthetic-environment/` · `docs/` · `.github/workflows/`

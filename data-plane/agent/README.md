@@ -54,4 +54,4 @@ signature and Apple notarization, which need a paid Apple Developer membership.
 ## Known gaps
 
 - Only macOS has a key store; other platforms build but cannot enroll.
-- The server does not yet reject a replayed token id (`jti`) within its lifetime; planned for M5.
+- Discovery (`internal/discovery`) and the scanner (`internal/secrets`) are built but not yet called by `run`.

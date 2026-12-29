@@ -54,10 +54,10 @@ The MVP shows reach; seeing actual reads comes later with an MCP proxy.
 |---|---|
 | M1 | Device registration API and dashboard login; new tables with RLS |
 | M2 | macOS agent skeleton: registers with a one-time token, keeps its key in the Keychain, sends heartbeats. Built (`data-plane/agent`); builds are unsigned until there is an Apple Developer ID |
-| M3 | AI tool discovery and reach map |
-| M4 | Secret scanner on reached folders (the core value) |
-| M5 | Findings upload and the "What your AI can reach" page |
-| M6 | Validation on a test Mac with fake secrets planted in known folders: what is found and what is missed |
+| M3 | AI tool discovery and reach map. Package built (`internal/discovery`); wiring into the agent next |
+| M4 | Secret scanner on reached folders (the core value). Package built (`internal/secrets`); wiring next |
+| M5 | Findings upload and the "What your AI can reach" page. Upload API built; uploader and page next |
+| M6 | Validation on a test Mac with fake secrets planted in known folders: what is found and what is missed. Fixtures built (`synthetic-environment/device`) |
 
 M1 and M2 can overlap once the registration API's shape is agreed. No
 durations are set yet.

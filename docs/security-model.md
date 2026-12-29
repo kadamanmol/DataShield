@@ -63,8 +63,13 @@ accepts the enrollment. The settings file holds ids and the server URL, never se
 The agent signs a fresh token for every call (2-minute lifetime, random `jti`) and talks only https,
 except to localhost. A Go/Python test vector proves both sides agree on the token format.
 
-**Known gap:** device token `jti` values are not yet checked for replay (tokens live at most 300
-seconds over TLS). Replay protection is planned with the events endpoint in M5.
+**Token replay.** Every device call records its token's `jti` in `device_token_uses` (forced RLS,
+keyed by credential and `jti`) after the signature is checked; a reused `jti` gets 401, so each
+token works once. Expired rows are cleaned up as requests come in.
+
+**Findings upload (M5).** `POST /v1/devices/findings` takes signed, idempotent batches (a resent
+`batch_id` changes nothing). Findings carry a keyed fingerprint, never the secret value. Contract:
+`docs/contracts/device-findings-v1.md`.
 
 ## Known gaps (deliberate, tracked)
 - No refresh tokens / OIDC yet (access token only, 15 min). No rate limiting or lockout yet.

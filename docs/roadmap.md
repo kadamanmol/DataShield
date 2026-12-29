@@ -7,8 +7,8 @@ first, company data next, on one architecture. See
 | Phase | Track | Outcome | State |
 |---|---|---|---|
 | 1 | Shared | Repo, local infrastructure, foundation | Done |
-| 2 | Shared | Core platform: orgs, auth, tenant isolation | Backend done; dashboard login and org switching next |
-| 3 | Device | AI device exposure MVP: macOS agent, AI tool discovery, reach map, secret scanning, "What your AI can reach" page ([spec](product/features/ai-device-exposure.md), milestones M1 to M6) | Not started |
+| 2 | Shared | Core platform: orgs, auth, tenant isolation | Done: backend, dashboard login, organization switching |
+| 3 | Device | AI device exposure MVP: macOS agent, AI tool discovery, reach map, secret scanning, "What your AI can reach" page ([spec](product/features/ai-device-exposure.md), milestones M1 to M6) | In progress: M1, M2 and the M3 to M6 parts built; wiring next |
 | 4 | Shared | Risk engine and findings across sources | Not started |
 | 5 | Company data | AWS S3 and IAM discovery with a hosted read-only scanner ([spec](product/features/cloud-discovery.md)) | Not started |
 | 6 | Company data | Effective access analysis, including AI agents with cloud roles | Not started |
