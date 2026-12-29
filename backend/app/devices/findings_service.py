@@ -6,6 +6,7 @@
   server reaches folder-> access edge (server accessor -> folder asset)
   finding's file       -> asset (asset_type "file"), parent = deepest reached folder above it
   finding              -> finding row (fingerprint and line in details, never a secret value)
+  then                 -> risk findings (AI-*) from app.rules.ai_device on the stored model
 
 Every row is upserted on the unique keys of migration 0002, so a rescan moves last_seen_at
 instead of adding rows. Keys are built by the server from the device id that the credential
@@ -29,6 +30,8 @@ from app.devices.findings_schemas import FindingsUpload, UploadCounts
 from app.devices.models import Device
 from app.devices.upload_models import DeviceUploadBatch
 from app.exposure.models import AccessEdge, Accessor, Asset, Finding
+from app.rules import ai_device
+from app.rules.catalog import RISK_PREFIX
 
 SOURCE_KIND = "device"
 EDGE_CONFIDENCE = "observed"  # read straight from the tool's own config file
@@ -39,6 +42,7 @@ CHUNK = 1000  # rows per INSERT, well under PostgreSQL's 65535 bind parameters
 class IngestResult:
     status: str  # "accepted" | "duplicate"
     counts: UploadCounts
+    risks: ai_device.RiskCounts | None = None  # set when accepted (the rules ran)
 
 
 # ---------------------------------------------------------------- keys and paths
@@ -327,6 +331,8 @@ def ingest(
                     Finding.status == "open",
                     Finding.asset_id.in_(device_assets),
                     Finding.id.not_in(finding_ids),
+                    # Risk findings (AI-*) are the rules engine's to resolve, below.
+                    ~Finding.rule_id.startswith(RISK_PREFIX, autoescape=True),
                 )
                 .values(status="resolved", resolved_at=func.now())
                 .returning(Finding.id)
@@ -381,4 +387,8 @@ def ingest(
         return IngestResult(
             "duplicate", UploadCounts.model_validate(stored.counts) if stored else counts
         )
-    return IngestResult("accepted", counts)
+
+    # 7. Risk rules on the stored model, in the same transaction (after the receipt, so a
+    # complete upload already counts as the latest one when deciding which tools are current).
+    risks = ai_device.evaluate(db, organization_id, dev, complete=body.complete)
+    return IngestResult("accepted", counts, risks)

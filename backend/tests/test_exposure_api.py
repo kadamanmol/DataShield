@@ -94,7 +94,7 @@ def test_device_exposure_shape_and_sorting(client, org, agent):
     assert r.status_code == 200, r.text
     j = r.json()
 
-    assert set(j) == {"device", "summary", "tools", "findings"}
+    assert set(j) == {"device", "summary", "tools", "findings", "risks"}
     dev = j["device"]
     assert set(dev) == {"id", "name", "platform", "status", "last_seen_at", "last_upload_at"}
     assert (dev["id"], dev["name"], dev["platform"], dev["status"]) == (
@@ -106,12 +106,22 @@ def test_device_exposure_shape_and_sorting(client, org, agent):
     for ts in (dev["last_seen_at"], dev["last_upload_at"]):
         assert datetime.fromisoformat(ts).utcoffset() is not None
 
+    # Secret counts stay secrets only; risks (AI-*) are counted on their own.
     assert j["summary"] == {
         "tools": 2,
         "folders": 3,
         "open_findings": 4,
         "by_severity": {"high": 2, "medium": 1, "low": 1},
+        "open_risks": 5,
+        "risks_by_severity": {"high": 4, "medium": 1, "low": 0},
     }
+    assert [(x["rule_id"], x["severity"], x["subject"]["path"]) for x in j["risks"]] == [
+        ("AI-003", "high", f"{HOME}/projects"),
+        ("AI-003", "high", f"{HOME}/projects/app"),
+        ("AI-004", "high", f"{HOME}/projects/app/.env"),
+        ("AI-004", "high", f"{HOME}/projects/notes/keys.txt"),
+        ("AI-004", "medium", f"{HOME}/Documents/old.txt"),
+    ]
 
     assert j["tools"] == [
         {
@@ -278,6 +288,8 @@ def test_status_filter_and_resolved_items_hidden(client, org, agent):
         "folders": 2,
         "open_findings": 1,
         "by_severity": {"high": 1, "medium": 0, "low": 0},
+        "open_risks": 3,
+        "risks_by_severity": {"high": 3, "medium": 0, "low": 0},
     }
     desktop = next(t for t in default["tools"] if t["tool_id"] == "claude-desktop")
     assert [s["name"] for s in desktop["servers"]] == ["filesystem"]
@@ -302,6 +314,10 @@ def test_status_filter_and_resolved_items_hidden(client, org, agent):
 
     every = exposure(client, owner, org_id, agent.device_id, status="all").json()
     assert [x["status"] for x in every["findings"]] == ["open", "resolved"]
+    # The same filter applies to risks: keys.txt is gone, so its risk is resolved.
+    assert [(x["rule_id"], x["status"]) for x in resolved["risks"]] == [("AI-004", "resolved")]
+    assert all(x["status"] == "open" for x in default["risks"]) and len(default["risks"]) == 3
+    assert len(every["risks"]) == 4
 
     assert exposure(client, owner, org_id, agent.device_id, status="bogus").status_code == 422
 
@@ -315,8 +331,10 @@ def test_device_with_no_upload_is_empty(client, org, agent):
         "folders": 0,
         "open_findings": 0,
         "by_severity": {"high": 0, "medium": 0, "low": 0},
+        "open_risks": 0,
+        "risks_by_severity": {"high": 0, "medium": 0, "low": 0},
     }
-    assert j["tools"] == [] and j["findings"] == []
+    assert j["tools"] == [] and j["findings"] == [] and j["risks"] == []
     row = listing(client, owner, org_id).json()[0]
     assert row["last_upload_at"] is None
     assert (row["tools"], row["folders"], row["open_findings"]) == (0, 0, 0)
@@ -354,8 +372,17 @@ def test_device_list_counts_and_sorting(client, org, agent):
         "folders",
         "open_findings",
         "by_severity",
+        "open_risks",
+        "risks_by_severity",
     }
     assert (top["name"], top["platform"], top["status"]) == ("test-mac", "macos", "active")
+    # Both have 4 open high risks; the tie goes to open high secret findings (2 vs 1).
+    assert (top["open_risks"], top["risks_by_severity"]) == (
+        5,
+        {"high": 4, "medium": 1, "low": 0},
+    )
+    assert rows[1]["risks_by_severity"] == {"high": 4, "medium": 0, "low": 0}
+    assert rows[2]["open_risks"] == 0
     assert (top["tools"], top["folders"], top["open_findings"]) == (2, 3, 4)
     assert top["by_severity"] == {"high": 2, "medium": 1, "low": 1}
     assert datetime.fromisoformat(top["last_upload_at"]).utcoffset() is not None

@@ -124,7 +124,8 @@ def device_counts(engine, device_id: str) -> dict:
         "accessors": "SELECT count(*) FROM accessors WHERE source_id = :d",
         "assets": "SELECT count(*) FROM assets WHERE source_id = :d",
         "edges": "SELECT count(*) FROM access_edges e JOIN accessors a ON a.id = e.accessor_id WHERE a.source_id = :d",
-        "findings": "SELECT count(*) FROM findings f JOIN assets a ON a.id = f.asset_id WHERE a.source_id = :d",
+        # Secret findings only; risk findings (AI-*) are tested in test_ai_rules.py.
+        "findings": "SELECT count(*) FROM findings f JOIN assets a ON a.id = f.asset_id WHERE a.source_id = :d AND f.rule_id NOT LIKE 'AI-%%'",
         "batches": "SELECT count(*) FROM device_upload_batches WHERE device_id = :d",
     }
     with engine.connect() as c:
@@ -210,7 +211,7 @@ def test_upload_maps_tools_folders_edges_and_findings(client, org, agent, admin_
         admin_engine,
         "SELECT f.rule_id, f.severity, f.status, f.details, f.rule_version, s.display_path "
         "FROM findings f JOIN assets s ON s.id = f.asset_id WHERE s.source_id = :d "
-        "ORDER BY f.rule_id",
+        "AND f.rule_id NOT LIKE 'AI-%%' ORDER BY f.rule_id",
         d=d,
     )
     assert [(f["rule_id"], f["severity"], f["status"]) for f in findings] == [
@@ -312,7 +313,8 @@ def test_complete_batch_resolves_what_is_missing(client, agent, admin_engine):
         for f in rows(
             admin_engine,
             "SELECT f.rule_id, f.status, f.resolved_at FROM findings f "
-            "JOIN assets s ON s.id = f.asset_id WHERE s.source_id = :d",
+            "JOIN assets s ON s.id = f.asset_id WHERE s.source_id = :d "
+            "AND f.rule_id NOT LIKE 'AI-%%'",
             d=agent.device_id,
         )
     }
@@ -334,7 +336,8 @@ def test_complete_batch_resolves_what_is_missing(client, agent, admin_engine):
     open_count = rows(
         admin_engine,
         "SELECT count(*) AS n FROM findings f JOIN assets s ON s.id = f.asset_id "
-        "WHERE s.source_id = :d AND f.status = 'open' AND f.resolved_at IS NULL",
+        "WHERE s.source_id = :d AND f.status = 'open' AND f.resolved_at IS NULL "
+        "AND f.rule_id NOT LIKE 'AI-%%'",
         d=agent.device_id,
     )
     assert open_count[0]["n"] == 2
@@ -362,7 +365,7 @@ def test_suppressed_findings_stay_suppressed(client, agent, admin_engine):
     statuses = rows(
         admin_engine,
         "SELECT DISTINCT f.status FROM findings f JOIN assets s ON s.id = f.asset_id "
-        "WHERE s.source_id = :d",
+        "WHERE s.source_id = :d AND f.rule_id NOT LIKE 'AI-%%'",
         d=agent.device_id,
     )
     assert [s["status"] for s in statuses] == ["suppressed"]
@@ -398,7 +401,8 @@ def test_tenants_and_devices_stay_apart(
     upload(client, agent_b, batch(tools=[], findings=[], complete=True))
     open_a = rows(
         admin_engine,
-        "SELECT count(*) AS n FROM findings WHERE organization_id = :o AND status = 'open'",
+        "SELECT count(*) AS n FROM findings WHERE organization_id = :o AND status = 'open' "
+        "AND rule_id NOT LIKE 'AI-%%'",
         o=org_a,
     )
     assert open_a[0]["n"] == 4
