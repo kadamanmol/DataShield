@@ -30,8 +30,8 @@ func TestRulesMatchInterface(t *testing.T) {
 	if !reflect.DeepEqual(got, wantRuleIDs) {
 		t.Fatalf("rule ids = %v, want %v", got, wantRuleIDs)
 	}
-	if RulesVersion != 1 {
-		t.Fatalf("RulesVersion = %d, want 1", RulesVersion)
+	if RulesVersion != 2 {
+		t.Fatalf("RulesVersion = %d, want 2", RulesVersion)
 	}
 }
 
@@ -65,6 +65,10 @@ func ruleCases(f fakeSecrets) []ruleCase {
 		// aws-access-key-id
 		{"aws-access-key-id", "positive", "aws_access_key_id = " + f.awsID + "\n", []string{"aws-access-key-id"}},
 		{"aws-access-key-id", "temporary ASIA", "id: " + "AS" + "IA" + g.s(upper32, 16) + "\n", []string{"aws-access-key-id"}},
+		// The fixture (and some real-world tools) use the full A-Z0-9 alphabet, not just base32.
+		{"aws-access-key-id", "digits 0 1 8 9", "AWS_ACCESS_KEY_ID=" + "AK" + "IA" + "Q0W1E8R9" + g.s(upperDigits, 8) + "\n", []string{"aws-access-key-id"}},
+		{"aws-access-key-id", "placeholder word inside random text", "AWS_ACCESS_KEY_ID=" + "AK" + "IA" + "Q7" + "YOUR" + "Z3" + "MK2PQ7RT" + "\n", []string{"aws-access-key-id"}},
+		{"aws-access-key-id", "all X", "AWS_ACCESS_KEY_ID=" + "AK" + "IA" + strings.Repeat("X", 16) + "\n", nil},
 		{"aws-access-key-id", "documented example", "aws_access_key_id = " + "AK" + "IA" + "IOSFODNN7" + "EXAMPLE" + "\n", nil},
 		{"aws-access-key-id", "inside a longer token", "x" + f.awsID + "\n", nil},
 		// aws-secret-access-key
@@ -78,6 +82,7 @@ func ruleCases(f fakeSecrets) []ruleCase {
 		{"github-token", "classic", "GITHUB_TOKEN=" + f.githubClassic + "\n", []string{"github-token"}},
 		{"github-token", "fine-grained", "token: " + f.githubPAT + "\n", []string{"github-token"}},
 		{"github-token", "placeholder", "token: " + "gh" + "p_" + strings.Repeat("x", 36) + "\n", nil},
+		{"github-token", "placeholder words inside random text", "token: " + "gh" + "p_" + "aB3x" + "your" + "Q9zT" + "Kq7" + "xxxx" + "Zp2" + g.s(alnum, 18) + "\n", []string{"github-token"}},
 		{"github-token", "too short", "id: " + "gh" + "p_" + g.s(alnum, 20) + "\n", nil},
 		// slack-token
 		{"slack-token", "bot token", "SLACK=" + f.slack + "\n", []string{"slack-token"}},
@@ -108,6 +113,11 @@ func ruleCases(f fakeSecrets) []ruleCase {
 		{"generic-secret-assignment", "password", "DB_PASSWORD=" + f.genericValue + "\n", []string{"generic-secret-assignment"}},
 		{"generic-secret-assignment", "yaml api_key", "  api_key: \"" + f.genericValue + "\"\n", []string{"generic-secret-assignment"}},
 		{"generic-secret-assignment", "placeholder", "API_TOKEN=your_api_key_goes_here\n", nil},
+		{"generic-secret-assignment", "angle placeholder", "API_KEY=<your-anthropic-api-key>\n", nil},
+		{"generic-secret-assignment", "upper-case random key", "API_KEY=" + g.s(upperDigits, 32) + "\n", []string{"generic-secret-assignment"}},
+		{"generic-secret-assignment", "JWT-like token", "ACCESS_TOKEN=" + "ey" + g.s(alnum, 34) + "." + "ey" + g.s(alnum, 60) + "." + g.s(alnum, 43) + "\n", []string{"generic-secret-assignment"}},
+		{"generic-secret-assignment", "base64 starting with a slash", "SECRET=/" + g.s(alnum, 6) + "/" + g.s(b64, 30) + "\n", []string{"generic-secret-assignment"}},
+		{"generic-secret-assignment", "file path", "TOKEN_FILE_PASSWORD=/run/secrets/db_password_v2\n", nil},
 		{"generic-secret-assignment", "variable reference", "PASSWORD=${DB_PASSWORD_FROM_THE_ENV}\n", nil},
 		{"generic-secret-assignment", "code reference", "token = process.env.GITHUB_TOKEN_VALUE\n", nil},
 		{"generic-secret-assignment", "low entropy", "PASSWORD=passwordpasswordpassword\n", nil},
