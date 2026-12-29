@@ -1,0 +1,323 @@
+package runner
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"datashield/agent/internal/client"
+	"datashield/agent/internal/discovery"
+	"datashield/agent/internal/keystore"
+	"datashield/agent/internal/secrets"
+	"datashield/agent/internal/upload"
+	"datashield/agent/internal/upload/contracttest"
+)
+
+// fakeClock is a clock that moves only when told.
+type fakeClock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (c *fakeClock) Now() time.Time { c.mu.Lock(); defer c.mu.Unlock(); return c.t }
+func (c *fakeClock) Advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.t = c.t.Add(d)
+}
+
+var stubReport = discovery.Report{Tools: []discovery.Tool{{
+	ID: "claude-desktop", Name: "Claude Desktop", ConfigPath: "/h/config.json",
+	Servers: []discovery.Server{{Name: "filesystem", Command: "npx", Reaches: []discovery.Reach{
+		{Path: "/h/projects", Write: true, How: "mcp-filesystem-args"},
+		{Path: "/h/projects/", Write: false, How: "mcp-path-arg"}, // same folder, scanned once
+	}}},
+}}}
+
+func stubFinding(key []byte) secrets.Finding {
+	return secrets.Finding{Path: "/h/projects/.env", Line: 2, RuleID: "github-token",
+		Fingerprint: strings.Repeat("ab", 32), Severity: "high"}
+}
+
+type scanSetup struct {
+	s      *Scanner
+	srv    *contracttest.Server
+	keys   *keystore.Memory
+	clock  *fakeClock
+	waits  *[]time.Duration
+	keysIn *[][]byte
+	roots  *[][]string
+}
+
+func newScanSetup(t *testing.T) *scanSetup {
+	t.Helper()
+	pub, key, _ := ed25519.GenerateKey(nil)
+	cs := &contracttest.Server{Pub: pub}
+	srv := httptest.NewServer(cs.Handler())
+	t.Cleanup(srv.Close)
+	clock := &fakeClock{t: time.Date(2026, 12, 29, 8, 0, 0, 0, time.UTC)}
+	st := &scanSetup{srv: cs, keys: &keystore.Memory{}, clock: clock,
+		waits: &[]time.Duration{}, keysIn: &[][]byte{}, roots: &[][]string{}}
+	st.s = &Scanner{
+		Env:  discovery.Env{Home: "/h"},
+		Keys: st.keys,
+		Uploader: &upload.Uploader{Client: client.New(srv.URL), Key: key, CredentialID: "cred-1", DeviceID: "dev-1",
+			Log: quietLog(), Sleep: func(context.Context, time.Duration) error { return nil }},
+		Log:      quietLog(),
+		Now:      clock.Now,
+		Discover: func(discovery.Env) (discovery.Report, error) { return stubReport, nil },
+		ScanFiles: func(_ context.Context, roots []string, opt secrets.Options) ([]secrets.Finding, error) {
+			*st.keysIn = append(*st.keysIn, opt.FingerprintKey)
+			*st.roots = append(*st.roots, roots)
+			clock.Advance(10 * time.Minute) // a scan takes ten minutes
+			return []secrets.Finding{stubFinding(opt.FingerprintKey)}, nil
+		},
+	}
+	return st
+}
+
+func TestScanOnceUploadsOneCompleteBatch(t *testing.T) {
+	st := newScanSetup(t)
+	out, err := st.s.Once(context.Background(), ScanOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Result == nil || out.Result.Response.Status != "accepted" || !out.Prepared.Batch.Complete {
+		t.Fatalf("outcome %+v", out)
+	}
+	if !out.KeyCreated || len((*st.keysIn)[0]) != keystore.FingerprintKeySize {
+		t.Fatal("fingerprint key not made on first scan")
+	}
+	if got := (*st.roots)[0]; len(got) != 1 || got[0] != "/h/projects" {
+		t.Fatalf("roots %v", got)
+	}
+	if out.Took != 10*time.Minute {
+		t.Fatalf("took %v", out.Took)
+	}
+}
+
+func TestFingerprintKeyMadeOnceAndReused(t *testing.T) {
+	st := newScanSetup(t)
+	for i := 0; i < 2; i++ {
+		out, err := st.s.Once(context.Background(), ScanOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out.KeyCreated != (i == 0) {
+			t.Fatalf("scan %d: KeyCreated=%v", i, out.KeyCreated)
+		}
+	}
+	stored, _ := st.keys.LoadFingerprintKey()
+	if !bytes.Equal((*st.keysIn)[0], (*st.keysIn)[1]) || !bytes.Equal(stored, (*st.keysIn)[0]) {
+		t.Fatal("the two scans used different fingerprint keys")
+	}
+	if _, err := st.keys.Load(); !errors.Is(err, keystore.ErrNotFound) {
+		t.Fatal("scanning must not touch the device key")
+	}
+}
+
+func TestDryRunSendsNothingAndSavesNoKey(t *testing.T) {
+	st := newScanSetup(t)
+	out, err := st.s.Once(context.Background(), ScanOptions{DryRun: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Result != nil || !out.TemporaryKey || out.Prepared.Summary.Findings != 1 {
+		t.Fatalf("outcome %+v", out)
+	}
+	if _, statuses, _, _ := st.srv.Snapshot(); len(statuses) != 0 {
+		t.Fatalf("dry run sent %d requests", len(statuses))
+	}
+	if _, err := st.keys.LoadFingerprintKey(); !errors.Is(err, keystore.ErrNoFingerprintKey) {
+		t.Fatal("dry run saved a fingerprint key")
+	}
+	// With a stored key, a dry run uses it.
+	_, _, _ = keystore.LoadOrCreateFingerprintKey(st.keys)
+	out, _ = st.s.Once(context.Background(), ScanOptions{DryRun: true})
+	stored, _ := st.keys.LoadFingerprintKey()
+	if out.TemporaryKey || !bytes.Equal((*st.keysIn)[1], stored) {
+		t.Fatal("dry run ignored the stored key")
+	}
+}
+
+func TestScansNeverOverlap(t *testing.T) {
+	st := newScanSetup(t)
+	inside, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	st.s.ScanFiles = func(context.Context, []string, secrets.Options) ([]secrets.Finding, error) {
+		once.Do(func() { close(inside) })
+		<-release
+		return nil, nil
+	}
+	done := make(chan error)
+	go func() { _, err := st.s.Once(context.Background(), ScanOptions{DryRun: true}); done <- err }()
+	<-inside
+	if _, err := st.s.Once(context.Background(), ScanOptions{DryRun: true}); !errors.Is(err, ErrScanInProgress) {
+		t.Fatalf("second scan: %v", err)
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.s.Once(context.Background(), ScanOptions{DryRun: true}); err != nil {
+		t.Fatalf("scan after the first ended: %v", err)
+	}
+}
+
+func TestRunScansAtStartAndEverySixHours(t *testing.T) {
+	st := newScanSetup(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var starts []time.Time
+	scan := st.s.ScanFiles
+	st.s.ScanFiles = func(ctx context.Context, roots []string, opt secrets.Options) ([]secrets.Finding, error) {
+		starts = append(starts, st.clock.Now())
+		if len(starts) == 3 {
+			st.clock.Advance(7 * time.Hour) // the third scan overruns the interval
+		}
+		return scan(ctx, roots, opt)
+	}
+	st.s.Sleep = func(_ context.Context, d time.Duration) error {
+		*st.waits = append(*st.waits, d)
+		st.clock.Advance(d)
+		if len(*st.waits) == 4 {
+			cancel()
+			return context.Canceled
+		}
+		return nil
+	}
+	if err := st.s.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	want := []time.Duration{ScanInterval - 10*time.Minute, ScanInterval - 10*time.Minute, 0, ScanInterval - 10*time.Minute}
+	for i, w := range *st.waits {
+		if w != want[i] {
+			t.Fatalf("waits %v, want %v", *st.waits, want)
+		}
+	}
+	if starts[1].Sub(starts[0]) != ScanInterval || starts[2].Sub(starts[1]) != ScanInterval {
+		t.Fatalf("scan starts %v", starts)
+	}
+	if _, _, _, accepted := st.srv.Snapshot(); accepted != 4 {
+		t.Fatalf("want 4 uploads, got %d", accepted)
+	}
+}
+
+func TestRunStopsWhenUploadIsRefusedTwice(t *testing.T) {
+	st := newScanSetup(t)
+	st.srv.SetRevoked(true)
+	st.s.Sleep = func(context.Context, time.Duration) error { t.Fatal("must not wait for the next scan"); return nil }
+	if err := st.s.Run(context.Background()); !errors.Is(err, ErrRevoked) {
+		t.Fatalf("want ErrRevoked, got %v", err)
+	}
+}
+
+func TestRunKeepsGoingAfterAFailedUpload(t *testing.T) {
+	st := newScanSetup(t)
+	st.s.Uploader.Retry = upload.Retry{Attempts: 2, First: time.Second, Max: time.Second}
+	st.srv.FailNext = []int{503, 503}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	st.s.Sleep = func(_ context.Context, d time.Duration) error {
+		st.clock.Advance(d)
+		*st.waits = append(*st.waits, d)
+		if len(*st.waits) == 2 {
+			cancel()
+			return context.Canceled
+		}
+		return nil
+	}
+	if err := st.s.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, statuses, _, accepted := st.srv.Snapshot(); accepted != 1 || len(statuses) != 3 {
+		t.Fatalf("statuses %v accepted %d", statuses, accepted)
+	}
+}
+
+func TestRunAllStopsBothJobsWhenRevoked(t *testing.T) {
+	// Heartbeats succeed, but uploads are refused: everything stops with ErrRevoked.
+	f := &fakeServer{token: "dsenr_good"}
+	cs := &contracttest.Server{}
+	mux := http.NewServeMux()
+	mux.Handle("POST /v1/devices/findings", cs.Handler())
+	mux.Handle("/", f.handler(t))
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	c, ks := client.New(srv.URL), &keystore.Memory{}
+	cfg, err := Enroll(context.Background(), c, ks, filepath.Join(t.TempDir(), "a.json"), srv.URL, "dsenr_good", Device{Name: "m", Platform: "macos"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, _ := ks.Load()
+	cs.Pub = key.Public().(ed25519.PublicKey)
+	cs.SetRevoked(true)
+
+	heartbeatWaiting := make(chan struct{}, 10)
+	h := &Heartbeater{Client: c, Key: key, Config: cfg, Log: quietLog(),
+		Sleep: func(ctx context.Context, d time.Duration) error {
+			heartbeatWaiting <- struct{}{}
+			<-ctx.Done()
+			return ctx.Err()
+		}}
+	s := &Scanner{Env: discovery.Env{Home: "/h"}, Keys: ks, Log: quietLog(),
+		Uploader:  &upload.Uploader{Client: c, Key: key, CredentialID: cfg.CredentialID, DeviceID: cfg.DeviceID, Log: quietLog(), Sleep: func(context.Context, time.Duration) error { return nil }},
+		Discover:  func(discovery.Env) (discovery.Report, error) { return stubReport, nil },
+		ScanFiles: func(context.Context, []string, secrets.Options) ([]secrets.Finding, error) { return nil, nil },
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := RunAll(ctx, h, s); !errors.Is(err, ErrRevoked) {
+		t.Fatalf("want ErrRevoked, got %v", err)
+	}
+	if f.heartbeats < 1 {
+		t.Fatal("heartbeat job did not run")
+	}
+}
+
+// A real discovery and a real scan of a small fake home make a batch the contract accepts.
+func TestRealDiscoveryAndScanMatchContract(t *testing.T) {
+	home := t.TempDir()
+	proj := filepath.Join(home, "projects")
+	cfgDir := filepath.Join(home, "Library", "Application Support", "Claude")
+	for _, d := range []string{proj, cfgDir} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	conf, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
+		"filesystem": map[string]any{"command": "npx", "args": []string{"-y", "@modelcontextprotocol/server-filesystem", proj}},
+	}})
+	if err := os.WriteFile(filepath.Join(cfgDir, "claude_desktop_config.json"), conf, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// A fake token, built at test time so no secret-shaped literal is committed.
+	fake := "ghp" + "_" + strings.Repeat("Z7q", 12)
+	if err := os.WriteFile(filepath.Join(proj, ".env"), []byte("X=1\nGITHUB_TOKEN="+fake+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st := newScanSetup(t)
+	st.s.Env = discovery.Env{Home: home}
+	st.s.Discover, st.s.ScanFiles, st.s.Now = nil, nil, nil
+	out, err := st.s.Once(context.Background(), ScanOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Result.Response.Status != "accepted" || out.Prepared.Summary.Findings < 1 || out.Prepared.Summary.Folders != 1 {
+		t.Fatalf("summary %+v", out.Prepared.Summary)
+	}
+	_, _, bodies, _ := st.srv.Snapshot()
+	if bytes.Contains(bodies[0], []byte(fake)) || bytes.Contains(bodies[0], []byte("Z7qZ7q")) {
+		t.Fatal("the secret value was uploaded")
+	}
+}

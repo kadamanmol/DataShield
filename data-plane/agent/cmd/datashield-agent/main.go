@@ -2,6 +2,8 @@
 //
 //	datashield-agent enroll --server https://api.example.com --token dsenr_...
 //	datashield-agent run
+//	datashield-agent discover
+//	datashield-agent scan [--dry-run] [--json]
 //	datashield-agent status
 //	datashield-agent version
 package main
@@ -23,8 +25,10 @@ import (
 
 	"datashield/agent/internal/client"
 	"datashield/agent/internal/config"
+	"datashield/agent/internal/discovery"
 	"datashield/agent/internal/keystore"
 	"datashield/agent/internal/runner"
+	"datashield/agent/internal/upload"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -35,11 +39,23 @@ const usage = `DataShield device agent
 Usage:
   datashield-agent enroll --server URL [--token TOKEN] [--name NAME]
   datashield-agent run
+  datashield-agent discover [--home DIR] [--project DIR]...
+  datashield-agent scan [--dry-run] [--json] [--home DIR] [--project DIR]...
   datashield-agent status
   datashield-agent version
 
+Commands:
+  enroll    register this device with your organization (once)
+  run       send a heartbeat every 5 minutes and scan at start and every 6 hours
+  discover  print the AI tools found on this device and the folders they reach, as JSON
+            (nothing is sent)
+  scan      find the AI tools, scan the folders they reach for secrets and upload the result;
+            prints counts only. --dry-run sends nothing; --json prints JSON instead
+  status    show whether the server accepts this device
+
 The enrollment token can also be given in DATASHIELD_ENROLLMENT_TOKEN, which keeps it out of
-your shell history.
+your shell history. A scan never sends secret values: only the rule that matched, the file
+path and line, and a keyed fingerprint. Folder and file paths are sent as they are.
 `
 
 func main() {
@@ -60,6 +76,10 @@ func realMain(args []string, stdout, stderr io.Writer) int {
 		err = cmdEnroll(ctx, args[1:], stdout)
 	case "run":
 		err = cmdRun(ctx, stderr)
+	case "discover":
+		err = cmdDiscover(args[1:], stdout, stderr)
+	case "scan":
+		err = cmdScan(ctx, args[1:], stdout, stderr)
 	case "status":
 		err = cmdStatus(ctx, stdout)
 	case "version", "--version", "-v":
@@ -68,6 +88,13 @@ func realMain(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stdout, usage)
 	default:
 		fmt.Fprintf(stderr, "unknown command %q\n\n%s", args[0], usage)
+		return 2
+	}
+	if errors.Is(err, flag.ErrHelp) {
+		return 0
+	}
+	if errors.Is(err, errUsage) {
+		fmt.Fprint(stderr, usage)
 		return 2
 	}
 	if errors.Is(err, runner.ErrRevoked) {
@@ -121,7 +148,7 @@ func load() (config.Config, keystore.Store, error) {
 		return config.Config{}, nil, err
 	}
 	cfg, err := config.Load(cfgPath)
-	return cfg, keystore.Default(), err
+	return cfg, deviceKeys(), err
 }
 
 func cmdRun(ctx context.Context, stderr io.Writer) error {
@@ -133,14 +160,29 @@ func cmdRun(ctx context.Context, stderr io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("%w (enroll again to make a new key)", err)
 	}
+	log := slog.New(slog.NewTextHandler(stderr, nil))
+	c := client.New(cfg.ServerURL)
 	h := &runner.Heartbeater{
-		Client: client.New(cfg.ServerURL),
+		Client: c,
 		Key:    key,
 		Config: cfg,
 		Device: thisDevice(),
-		Log:    slog.New(slog.NewTextHandler(stderr, nil)),
+		Log:    log,
 	}
-	return h.Run(ctx)
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	s := &runner.Scanner{
+		Env:  discovery.Env{Home: home},
+		Keys: fingerprintKeys(),
+		Uploader: &upload.Uploader{
+			Client: c, Key: key, CredentialID: cfg.CredentialID, DeviceID: cfg.DeviceID,
+			Retry: upload.DefaultRetry, Log: log,
+		},
+		Log: log,
+	}
+	return runner.RunAll(ctx, h, s)
 }
 
 func cmdStatus(ctx context.Context, stdout io.Writer) error {

@@ -1,0 +1,189 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"strings"
+	"text/tabwriter"
+	"time"
+
+	"datashield/agent/internal/client"
+	"datashield/agent/internal/discovery"
+	"datashield/agent/internal/keystore"
+	"datashield/agent/internal/runner"
+	"datashield/agent/internal/upload"
+)
+
+var errUsage = errors.New("usage")
+
+// Replaceable in tests, so they never touch the real Keychain.
+var (
+	fingerprintKeys = keystore.DefaultFingerprintKeys
+	deviceKeys      = keystore.Default
+)
+
+// cliRetry is shorter than the background agent's: someone is waiting at the terminal.
+var cliRetry = upload.Retry{Attempts: 3, First: 5 * time.Second, Max: 20 * time.Second}
+
+type stringList []string
+
+func (l *stringList) String() string     { return strings.Join(*l, ",") }
+func (l *stringList) Set(v string) error { *l = append(*l, v); return nil }
+
+// envFlags adds --home and --project to fs.
+func envFlags(fs *flag.FlagSet) func() (discovery.Env, error) {
+	home := fs.String("home", "", "home folder to look in (default: yours)")
+	var projects stringList
+	fs.Var(&projects, "project", "also check this project folder for per-project AI tool settings (repeatable)")
+	return func() (discovery.Env, error) {
+		h := *home
+		if h == "" {
+			var err error
+			if h, err = os.UserHomeDir(); err != nil {
+				return discovery.Env{}, err
+			}
+		}
+		return discovery.Env{Home: h, ProjectDirs: projects}, nil
+	}
+}
+
+func newFlagSet(name string, stderr io.Writer) *flag.FlagSet {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	return fs
+}
+
+func cmdDiscover(args []string, stdout, stderr io.Writer) error {
+	fs := newFlagSet("discover", stderr)
+	env := envFlags(fs)
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return errUsage
+	}
+	e, err := env()
+	if err != nil {
+		return err
+	}
+	report, err := discovery.Discover(e)
+	if err != nil {
+		return err
+	}
+	if report.Tools == nil {
+		report.Tools = []discovery.Tool{}
+	}
+	enc := json.NewEncoder(stdout)
+	enc.SetIndent("", "  ")
+	return enc.Encode(report)
+}
+
+// scanJSON is the --json output: counts, and the upload's answer. A dry run also prints the
+// batch it would have sent.
+type scanJSON struct {
+	DryRun       bool                     `json:"dry_run"`
+	TemporaryKey bool                     `json:"temporary_fingerprint_key,omitempty"`
+	Summary      upload.Summary           `json:"summary"`
+	Upload       *client.FindingsResponse `json:"upload,omitempty"`
+	Batch        *upload.Batch            `json:"batch,omitempty"`
+}
+
+func cmdScan(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	fs := newFlagSet("scan", stderr)
+	dryRun := fs.Bool("dry-run", false, "scan but send nothing")
+	asJSON := fs.Bool("json", false, "print JSON instead of a summary")
+	env := envFlags(fs)
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return errUsage
+	}
+	e, err := env()
+	if err != nil {
+		return err
+	}
+	log := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	s := &runner.Scanner{Env: e, Keys: fingerprintKeys(), Log: log}
+	if !*dryRun {
+		cfg, ks, err := load()
+		if err != nil {
+			return err
+		}
+		key, err := ks.Load()
+		if err != nil {
+			return fmt.Errorf("%w (enroll again to make a new key)", err)
+		}
+		s.Uploader = &upload.Uploader{
+			Client: client.New(cfg.ServerURL), Key: key,
+			CredentialID: cfg.CredentialID, DeviceID: cfg.DeviceID,
+			Retry: cliRetry, Log: log,
+		}
+	}
+	out, err := s.Once(ctx, runner.ScanOptions{DryRun: *dryRun})
+	if errors.Is(err, client.ErrUnauthorized) {
+		return errors.New("the server did not accept this device (revoked, or this computer's clock is off)")
+	}
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		j := scanJSON{DryRun: *dryRun, TemporaryKey: out.TemporaryKey, Summary: out.Prepared.Summary}
+		if out.Result != nil {
+			j.Upload = &out.Result.Response
+		}
+		if *dryRun {
+			j.Batch = &out.Prepared.Batch
+		}
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(j)
+	}
+	printSummary(stdout, out, *dryRun)
+	return nil
+}
+
+// printSummary writes counts only: never a secret value, a fingerprint or a path.
+func printSummary(w io.Writer, out runner.ScanOutcome, dryRun bool) {
+	s := out.Prepared.Summary
+	fmt.Fprintf(w, "Scanned %d folders reached by %d AI tools (%d servers) in %s.\n",
+		len(out.Roots), s.Tools, s.Servers, out.Took.Round(time.Second))
+	fmt.Fprintf(w, "Secrets found: %d (high %d, medium %d, low %d)\n",
+		s.Findings, s.BySeverity.High, s.BySeverity.Medium, s.BySeverity.Low)
+	if len(s.ByTool) > 0 {
+		fmt.Fprintln(w)
+		tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
+		fmt.Fprintln(tw, "AI tool\tServers\tFolders\tSecrets in reach\tHigh\tMedium\tLow")
+		for _, t := range s.ByTool {
+			fmt.Fprintf(tw, "%s\t%d\t%d\t%d\t%d\t%d\t%d\n", t.Name, t.Servers, t.Folders, t.Findings,
+				t.BySeverity.High, t.BySeverity.Medium, t.BySeverity.Low)
+		}
+		_ = tw.Flush()
+		fmt.Fprintln(w)
+	}
+	if s.Dropped > 0 {
+		fmt.Fprintf(w, "Left out %d entries the server cannot accept (for example relative paths).\n", s.Dropped)
+	}
+	if s.Truncated > 0 {
+		fmt.Fprintf(w, "Left out %d entries over the upload limits; sent as a partial batch, so nothing earlier is marked resolved.\n", s.Truncated)
+	}
+	if out.KeyCreated {
+		fmt.Fprintln(w, "Made this device's fingerprint key (stored in the Keychain).")
+	}
+	switch {
+	case dryRun && out.TemporaryKey:
+		fmt.Fprintln(w, "Dry run: nothing was sent. No fingerprint key is stored yet, so a temporary one was used.")
+	case dryRun:
+		fmt.Fprintln(w, "Dry run: nothing was sent.")
+	case out.Result != nil:
+		r := out.Result.Response
+		fmt.Fprintf(w, "Upload: %s (batch %s): %d findings, %d resolved since the last scan.\n",
+			r.Status, r.BatchID, r.Counts.Findings, r.Counts.ResolvedFindings)
+	}
+}

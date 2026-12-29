@@ -1,4 +1,4 @@
-// Package runner holds the agent's two jobs: enroll once, then send heartbeats until stopped.
+// Package runner holds the agent's jobs: enroll once, then send heartbeats and scan until stopped.
 package runner
 
 import (
@@ -153,6 +153,8 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 		return nil
 	}
 }
+
+var randRead = rand.Read
 
 // jitter returns d plus up to 10% so many devices don't retry in step.
 func jitter(d time.Duration) time.Duration {
