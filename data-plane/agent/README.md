@@ -111,6 +111,8 @@ signature and Apple notarization, which need a paid Apple Developer membership.
 
 ## Known gaps
 
+- A network MCP server that reaches no folder is shown with egress false on the dashboard: the
+  upload stores egress only on folder access edges. Fix planned in the findings ingest.
 - Only macOS has a key store; other platforms build but cannot enroll.
 - A `scan` started by hand while `run` is scanning is not blocked (the no-overlap guard is per
   process); both batches are valid, the later one wins.
