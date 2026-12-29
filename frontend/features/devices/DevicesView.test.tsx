@@ -87,6 +87,12 @@ describe("DevicesView", () => {
     expect(first.getByText("Active")).toBeInTheDocument();
     expect(first.getByText(/3 minutes ago/)).toBeInTheDocument();
 
+    // Each device links to what its AI tools can reach.
+    expect(first.getByRole("link", { name: "What AI can reach on Dev MacBook" })).toHaveAttribute(
+      "href",
+      `/orgs/${ORG}/devices/d-1/exposure`,
+    );
+
     const second = within(rows[2]);
     expect(second.getByText("Revoked")).toBeInTheDocument();
     expect(second.getByText("never")).toBeInTheDocument();

@@ -1,9 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { ApiError, createEnrollmentToken, listDevices, revokeDevice } from "@/lib/api";
+import { deviceExposureHref } from "@/lib/exposure";
 import { formatDateTime, formatRelative, platformLabel } from "@/lib/format";
 import { canManageDevices, type Device, type EnrollmentToken, type Role } from "@/lib/types";
 
@@ -137,7 +139,7 @@ export function DevicesView({ orgId, role, serverUrl }: Props) {
       ) : devices.length === 0 ? (
         <EmptyState isAdmin={isAdmin} />
       ) : (
-        <DeviceTable devices={devices} isAdmin={isAdmin} onRevoke={(d) => {
+        <DeviceTable orgId={orgId} devices={devices} isAdmin={isAdmin} onRevoke={(d) => {
           setRevokeError(null);
           setRevokeTarget(d);
         }} />
@@ -203,10 +205,12 @@ function StatusBadge({ status }: { status: string }) {
 }
 
 function DeviceTable({
+  orgId,
   devices,
   isAdmin,
   onRevoke,
 }: {
+  orgId: string;
   devices: Device[];
   isAdmin: boolean;
   onRevoke: (d: Device) => void;
@@ -224,6 +228,7 @@ function DeviceTable({
             <th scope="col">Status</th>
             <th scope="col">Last seen</th>
             <th scope="col">Enrolled</th>
+            <th scope="col">AI exposure</th>
             {isAdmin && (
               <th scope="col">
                 <span className="visually-hidden">Actions</span>
@@ -252,6 +257,11 @@ function DeviceTable({
               </td>
               <td>
                 <time dateTime={d.enrolled_at}>{formatDateTime(d.enrolled_at)}</time>
+              </td>
+              <td>
+                <Link href={deviceExposureHref(orgId, d.id)} aria-label={`What AI can reach on ${d.name}`}>
+                  What AI can reach
+                </Link>
               </td>
               {isAdmin && (
                 <td className="actions">
