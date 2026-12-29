@@ -75,6 +75,15 @@ durations are set yet.
 Every rule needs tests, evidence requirements, severity logic and
 remediation guidance, as in the blueprint.
 
+AI-001 to AI-004 are built (Dec 29, 2026). The backend runs them after each upload
+(`backend/app/rules/`, definitions in `ai_device_v1.json`) and stores them as risk findings in
+the `findings` table. One risk per secret file (AI-001, AI-004) or per tool and folder (AI-002,
+AI-003); AI-004 replaces AI-001 for the same file. Severity: AI-001 = the file's highest secret
+severity; AI-002 medium, high when the tool can send data out; AI-003 medium, high when the folder
+holds a high secret; AI-004 high, medium when all the file's secrets are low. "Whole home folder"
+means the home folder, `/Users` or `/`. Accepting (suppressing) a risk from the page is not built
+yet. The device exposure API returns them as `risks`; the dashboard shows them first.
+
 ## 6. Privacy
 
 - Secret values never leave the device; only a fingerprint does.

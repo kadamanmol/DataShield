@@ -54,7 +54,7 @@ Without Docker (needs local PostgreSQL 16 with a superuser matching `.env`, and 
 cd backend && pip install -e ".[dev]"
 cd ..
 make backend-dev              # migrate + run API with autoreload
-make test                     # 114 backend tests, real PostgreSQL
+make test                     # 141 backend tests, real PostgreSQL
 cd data-plane/agent && make test   # Go agent tests
 cd frontend && npm ci && npm test  # dashboard tests
 make lint
