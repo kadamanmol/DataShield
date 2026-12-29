@@ -1,0 +1,170 @@
+package secrets
+
+import (
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+// The rule ids fixed in the shared interface; other packages and the backend rely on them.
+var wantRuleIDs = []string{
+	"aws-access-key-id", "aws-secret-access-key", "github-token", "slack-token",
+	"stripe-secret-key", "openai-api-key", "anthropic-api-key", "private-key",
+	"gcp-service-account-key", "generic-secret-assignment",
+}
+
+func TestRulesMatchInterface(t *testing.T) {
+	var got []string
+	for _, r := range Rules() {
+		got = append(got, r.ID)
+		if r.Description == "" {
+			t.Errorf("%s: empty description", r.ID)
+		}
+		switch r.Severity {
+		case "high", "medium", "low":
+		default:
+			t.Errorf("%s: severity %q", r.ID, r.Severity)
+		}
+	}
+	if !reflect.DeepEqual(got, wantRuleIDs) {
+		t.Fatalf("rule ids = %v, want %v", got, wantRuleIDs)
+	}
+	if RulesVersion != 1 {
+		t.Fatalf("RulesVersion = %d, want 1", RulesVersion)
+	}
+}
+
+func TestLoadRulesRejectsBadFiles(t *testing.T) {
+	bad := []string{
+		`{"version": 0, "rules": []}`,
+		`{"version": 1, "rules": [{"id": "a", "description": "d", "severity": "urgent", "regex": "x"}]}`,
+		`{"version": 1, "rules": [{"id": "a", "description": "d", "severity": "high", "regex": "("}]}`,
+		`{"version": 1, "rules": [{"id": "a", "description": "d", "severity": "high", "regex": "x", "secret_group": 2}]}`,
+		`{"version": 1, "rules": [{"id": "a", "description": "d", "severity": "high", "regex": "x", "unknown": 1}]}`,
+		`{"version": 1, "rules": [{"id": "a", "description": "d", "severity": "high", "regex": "x", "supersedes": ["b"]}]}`,
+		`{"version": 1, "rules": [{"id": "a", "description": "d", "severity": "high", "regex": "x"}, {"id": "a", "description": "d", "severity": "high", "regex": "y"}]}`,
+	}
+	for _, b := range bad {
+		if _, _, err := loadRules([]byte(b)); err == nil {
+			t.Errorf("loadRules accepted %s", b)
+		}
+	}
+}
+
+type ruleCase struct {
+	rule    string
+	name    string
+	content string
+	want    []string // rule ids expected in the file, in order
+}
+
+func ruleCases(f fakeSecrets) []ruleCase {
+	g := newGen(99)
+	return []ruleCase{
+		// aws-access-key-id
+		{"aws-access-key-id", "positive", "aws_access_key_id = " + f.awsID + "\n", []string{"aws-access-key-id"}},
+		{"aws-access-key-id", "temporary ASIA", "id: " + "AS" + "IA" + g.s(upper32, 16) + "\n", []string{"aws-access-key-id"}},
+		{"aws-access-key-id", "documented example", "aws_access_key_id = " + "AK" + "IA" + "IOSFODNN7" + "EXAMPLE" + "\n", nil},
+		{"aws-access-key-id", "inside a longer token", "x" + f.awsID + "\n", nil},
+		// aws-secret-access-key
+		{"aws-secret-access-key", "positive", "aws_secret_access_key = " + f.awsSecret + "\n", []string{"aws-secret-access-key"}},
+		{"aws-secret-access-key", "env style", "export AWS_SECRET_ACCESS_KEY=\"" + f.awsSecret + "\"\n", []string{"aws-secret-access-key"}},
+		{"aws-secret-access-key", "no name nearby", "value " + f.awsSecret + "\n", nil},
+		{"aws-secret-access-key", "documented example", "aws_secret_access_key = " + "wJalrXUtnFEMI/K7MDENG/bPxRfiCY" + "EXAMPLEKEY" + "\n", nil},
+		// 41 characters is not an AWS secret key, but it is still a high-entropy secret assignment.
+		{"aws-secret-access-key", "41 chars", "aws_secret_access_key = " + f.awsSecret + "Q\n", []string{"generic-secret-assignment"}},
+		// github-token
+		{"github-token", "classic", "GITHUB_TOKEN=" + f.githubClassic + "\n", []string{"github-token"}},
+		{"github-token", "fine-grained", "token: " + f.githubPAT + "\n", []string{"github-token"}},
+		{"github-token", "placeholder", "token: " + "gh" + "p_" + strings.Repeat("x", 36) + "\n", nil},
+		{"github-token", "too short", "id: " + "gh" + "p_" + g.s(alnum, 20) + "\n", nil},
+		// slack-token
+		{"slack-token", "bot token", "SLACK=" + f.slack + "\n", []string{"slack-token"}},
+		{"slack-token", "placeholder", "SLACK=" + "xo" + "xb-your-bot-token-here" + "\n", nil},
+		// stripe-secret-key
+		{"stripe-secret-key", "live key", "stripe.api_key = '" + f.stripe + "'\n", []string{"stripe-secret-key"}},
+		{"stripe-secret-key", "test key not reported", "key = " + "sk" + "_test_" + g.s(alnum, 24) + "\n", nil},
+		{"stripe-secret-key", "all zeros", "key = " + "sk" + "_live_" + strings.Repeat("0", 24) + "\n", nil},
+		// openai-api-key
+		{"openai-api-key", "project key", "OPENAI_API_KEY=" + f.openaiProj + "\n", []string{"openai-api-key"}},
+		{"openai-api-key", "legacy key", "openai.api_key = \"" + f.openaiLegacy + "\"\n", []string{"openai-api-key"}},
+		{"openai-api-key", "placeholder", "OPENAI_API_KEY=" + "sk-" + "proj-<your-key-goes-here-please>" + "\n", nil},
+		{"openai-api-key", "anthropic key is not openai", "k=" + f.anthropic + "\n", []string{"anthropic-api-key"}},
+		// anthropic-api-key
+		{"anthropic-api-key", "positive", "ANTHROPIC_API_KEY=" + f.anthropic + "\n", []string{"anthropic-api-key"}},
+		{"anthropic-api-key", "truncated in docs", "ANTHROPIC_API_KEY=" + "sk-" + "ant-api03-..." + "\n", nil},
+		// private-key
+		{"private-key", "RSA block", "notes\n" + f.pemFile("RSA"), []string{"private-key"}},
+		{"private-key", "OpenSSH block", f.pemFile("OPENSSH"), []string{"private-key"}},
+		{"private-key", "PKCS8 block", f.pemFile(""), []string{"private-key"}},
+		{"private-key", "inline JSON without service account", f.gcpJSON(false), []string{"private-key"}},
+		{"private-key", "docs with dots", pemBegin("RSA") + "\n...\n" + pemEndLine("RSA") + "\n", nil},
+		{"private-key", "public key", "-----BEGIN PUBLIC KEY-----\n" + strings.Join(f.pemBody, "\n") + "\n-----END PUBLIC KEY-----\n", nil},
+		// gcp-service-account-key
+		{"gcp-service-account-key", "key file", f.gcpJSON(true), []string{"gcp-service-account-key"}},
+		{"gcp-service-account-key", "placeholder key", "{\"type\": \"service_account\", \"private_key\": \"" + pemBegin("") + `\n...\n` + pemEndLine("") + "\"}\n", nil},
+		// generic-secret-assignment
+		{"generic-secret-assignment", "password", "DB_PASSWORD=" + f.genericValue + "\n", []string{"generic-secret-assignment"}},
+		{"generic-secret-assignment", "yaml api_key", "  api_key: \"" + f.genericValue + "\"\n", []string{"generic-secret-assignment"}},
+		{"generic-secret-assignment", "placeholder", "API_TOKEN=your_api_key_goes_here\n", nil},
+		{"generic-secret-assignment", "variable reference", "PASSWORD=${DB_PASSWORD_FROM_THE_ENV}\n", nil},
+		{"generic-secret-assignment", "code reference", "token = process.env.GITHUB_TOKEN_VALUE\n", nil},
+		{"generic-secret-assignment", "low entropy", "PASSWORD=passwordpasswordpassword\n", nil},
+		{"generic-secret-assignment", "too short", "SECRET=" + g.s(alnum, 12) + "\n", nil},
+		{"generic-secret-assignment", "url", "TOKEN_URL=https://auth.example.org/oauth/token/v2\n", nil},
+		{"generic-secret-assignment", "name without a secret word", "DB_HOST=" + f.genericValue + "\n", nil},
+		// specific rules win over the generic one on the same value
+		{"generic-secret-assignment", "github token in env var", "GITHUB_TOKEN=" + f.githubClassic + "\n", []string{"github-token"}},
+		{"generic-secret-assignment", "placeholder github token in env var", "GITHUB_TOKEN=" + "gh" + "p_" + strings.Repeat("x", 36) + "\n", nil},
+	}
+}
+
+func TestRules(t *testing.T) {
+	f := newFakeSecrets(1)
+	cases := ruleCases(f)
+	pos, neg := map[string]bool{}, map[string]bool{}
+	for i, c := range cases {
+		if len(c.want) > 0 {
+			pos[c.rule] = true
+		} else {
+			neg[c.rule] = true
+		}
+		t.Run(c.rule+"/"+c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeFile(t, filepath.Join(dir, "f"+string(rune('a'+i%26))+".txt"), c.content)
+			got := ruleIDs(scanDir(t, Options{}, dir))
+			if !reflect.DeepEqual(got, c.want) {
+				t.Fatalf("got %v, want %v", got, c.want)
+			}
+		})
+	}
+	for _, id := range wantRuleIDs {
+		if !pos[id] || !neg[id] {
+			t.Errorf("rule %s needs a positive and a negative case (pos=%v neg=%v)", id, pos[id], neg[id])
+		}
+	}
+}
+
+func TestPEMLineAndBlockWithoutEnd(t *testing.T) {
+	f := newFakeSecrets(2)
+	dir := t.TempDir()
+	// Truncated block (no END) is still reported, at the BEGIN line, and the text after it is scanned.
+	content := "line one\n\n" + pemBegin("EC") + "\n" + strings.Join(f.pemBody, "\n") + "\nthen ordinary text: GITHUB_TOKEN=" + f.githubClassic + "\n"
+	writeFile(t, filepath.Join(dir, "k.pem"), content)
+	got := scanDir(t, Options{}, dir)
+	if len(got) != 2 || got[0].RuleID != "private-key" || got[0].Line != 3 || got[1].RuleID != "github-token" || got[1].Line != 16 {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestSameKeyInPEMAndGCPHasSameBody(t *testing.T) {
+	// Fingerprints differ between rules (the rule id is in the HMAC) but the normalised
+	// body is the same, so a pem file and the JSON string of the same key agree per rule.
+	f := newFakeSecrets(3)
+	a := normalizePEM([]byte(f.pemFile("")))
+	b := normalizePEM([]byte(pemBegin("") + `\n` + strings.Join(f.pemBody, `\n`) + `\n` + pemEndLine("") + `\n`))
+	if string(a) != string(b) || string(a) != strings.Join(f.pemBody, "") {
+		t.Fatal("normalised PEM bodies differ")
+	}
+}
