@@ -58,7 +58,9 @@ forced RLS hides every tenant row. Two read-only policies allow exactly that and
 pairs, so a row can never point at another tenant's device, asset or accessor.
 
 **On the device (M2 agent).** The private key's seed is stored only in the user's login Keychain
-(item `dev.datashield.agent`, no other app granted silent access) and is saved only after the server
+(item `dev.datashield.agent`; only `/usr/bin/security`, which the agent uses to read it, is trusted
+without a prompt, so this guards the key at rest and from other users, not from malware running as the
+same user) and is saved only after the server
 accepts the enrollment. The settings file holds ids and the server URL, never secrets, with mode 0600.
 The agent signs a fresh token for every call (2-minute lifetime, random `jti`) and talks only https,
 except to localhost. A Go/Python test vector proves both sides agree on the token format.

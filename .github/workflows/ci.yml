@@ -45,8 +45,17 @@ jobs:
       - uses: actions/setup-go@v5
         with: {go-version-file: data-plane/agent/go.mod, cache: false}
       - run: make lint
+      # CI runners have no unlocked login keychain, so `security` would wait for a prompt.
+      # Use a throwaway, unlocked keychain as the default for this job only.
+      - name: Unlocked keychain for tests
+        run: |
+          security create-keychain -p ci-only ci.keychain
+          security set-keychain-settings ci.keychain
+          security unlock-keychain -p ci-only ci.keychain
+          security list-keychains -d user -s ci.keychain
+          security default-keychain -d user -s ci.keychain
       - name: Tests (including the real Keychain)
-        run: go test -count=1 ./...
+        run: go test -count=1 -timeout 5m ./...
         env: {DATASHIELD_KEYCHAIN_TEST: "1"}
       - run: make build-macos
       - run: sh -n packaging/macos/install.sh && plutil -lint packaging/macos/dev.datashield.agent.plist

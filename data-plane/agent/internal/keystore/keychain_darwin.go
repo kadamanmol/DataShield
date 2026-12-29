@@ -3,11 +3,13 @@
 package keystore
 
 import (
+	"context"
 	"crypto/ed25519"
 	"encoding/base64"
 	"errors"
 	"os/exec"
 	"strings"
+	"time"
 )
 
 const (
@@ -85,22 +87,48 @@ func (Keychain) DeleteFingerprintKey() error {
 
 var errItemNotFound = errors.New("keychain: item not found")
 
-// keychainSave stores raw bytes (base64) under acct. -U updates an existing item; -T "" means no
-// other app gets silent access.
+// securityTimeout bounds every call to the `security` tool. A locked keychain or an unanswered
+// access prompt must never hang the agent (or a test run).
+const securityTimeout = 20 * time.Second
+
+var errKeychainTimeout = errors.New("keychain: no answer (it may be locked or waiting for an access prompt)")
+
+// security runs /usr/bin/security with fixed arguments and a timeout.
+func security(args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), securityTimeout)
+	defer cancel()
+	// #nosec G204 -- fixed binary; arguments are passed directly, never to a shell.
+	out, err := exec.CommandContext(ctx, "/usr/bin/security", args...).Output()
+	if ctx.Err() == context.DeadlineExceeded {
+		return nil, errKeychainTimeout
+	}
+	return out, err
+}
+
+// keychainSave stores raw bytes (base64) under acct. -U updates an existing item. -T names the only
+// program macOS lets read the item without asking: /usr/bin/security, which the agent uses to read
+// it back. (An empty -T list made macOS ask the user on every read, and blocked headless runs.)
+// Any program the user runs can call /usr/bin/security too, so this protects the key at rest and
+// from other users, not from malware running as the same user; moving to the Security framework in
+// a signed build is the follow-up.
 func keychainSave(acct string, raw []byte) error {
-	// #nosec G204 -- fixed binary and arguments; the value is passed as an argument, never to a shell.
-	cmd := exec.Command("/usr/bin/security", "add-generic-password",
-		"-U", "-s", service, "-a", acct, "-T", "", "-w", base64.StdEncoding.EncodeToString(raw))
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return errors.New(strings.TrimSpace(string(out)))
+	_, err := security("add-generic-password", "-U", "-s", service, "-a", acct,
+		"-T", "/usr/bin/security", "-w", base64.StdEncoding.EncodeToString(raw))
+	if errors.Is(err, errKeychainTimeout) {
+		return err
+	}
+	if err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			return errors.New("keychain: could not save item: " + strings.TrimSpace(string(exitErr.Stderr)))
+		}
+		return err
 	}
 	return nil
 }
 
 func keychainLoad(acct string) ([]byte, error) {
-	// #nosec G204 -- fixed binary and arguments.
-	out, err := exec.Command("/usr/bin/security", "find-generic-password",
-		"-s", service, "-a", acct, "-w").Output()
+	out, err := security("find-generic-password", "-s", service, "-a", acct, "-w")
 	if err != nil {
 		var exitErr *exec.ExitError
 		if errors.As(err, &exitErr) && exitErr.ExitCode() == 44 { // errSecItemNotFound
@@ -116,9 +144,7 @@ func keychainLoad(acct string) ([]byte, error) {
 }
 
 func keychainDelete(acct string) error {
-	// #nosec G204 -- fixed binary and arguments.
-	err := exec.Command("/usr/bin/security", "delete-generic-password",
-		"-s", service, "-a", acct).Run()
+	_, err := security("delete-generic-password", "-s", service, "-a", acct)
 	var exitErr *exec.ExitError
 	if err != nil && !(errors.As(err, &exitErr) && exitErr.ExitCode() == 44) {
 		return err
