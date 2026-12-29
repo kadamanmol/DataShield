@@ -50,6 +50,7 @@ func TestDiscover(t *testing.T) {
 	type want struct {
 		tools        []Tool
 		warnContains []string
+		warnLacks    []string
 		noWarnings   bool
 	}
 	cases := []struct {
@@ -175,6 +176,34 @@ func TestDiscover(t *testing.T) {
 				}
 			},
 		},
+		{
+			// Folders known only from Cursor's workspaceStorage: a percent-encoded folder URI, a
+			// .code-workspace file (JSON with comments) with two existing folders, a remote URI, a
+			// malformed workspace.json, a folder and a workspace file that no longer exist, an
+			// empty window and a folder value of the wrong type.
+			name: "cursor-workspaces",
+			want: func(h string) want {
+				j := func(p ...string) string { return filepath.Join(append([]string{h}, p...)...) }
+				return want{
+					tools: []Tool{{ID: ToolCursor, Name: "Cursor", ConfigPath: j("My Projects", "site", ".cursor", "mcp.json"), Servers: []Server{
+						{Name: BuiltinServerName, Egress: true, Reaches: []Reach{
+							{Path: j("My Projects", "site"), Write: true, How: HowCursorWorkspace},
+							{Path: j("shared lib"), Write: true, How: HowCursorWorkspace},
+							{Path: j("team", "frontend"), Write: true, How: HowCursorWorkspace},
+						}},
+						{Name: "site-docs", Command: "npx", Egress: false, Reaches: []Reach{
+							{Path: j("My Projects", "site", "docs"), Write: true, How: HowFilesystemArgs},
+						}},
+					}}},
+					warnContains: []string{
+						filepath.Join("d4", "workspace.json") + ": not valid JSON",
+						filepath.Join("h8", "workspace.json") + ": folder is not a URI string, skipped",
+					},
+					// Remote URIs, missing folders and missing workspace files are skipped quietly.
+					warnLacks: []string{"c3", "e5", "f6", "g7", "team", "gone", "missing-dir", "vscode"},
+				}
+			},
+		},
 	}
 
 	for _, tc := range cases {
@@ -198,6 +227,11 @@ func TestDiscover(t *testing.T) {
 			for _, s := range w.warnContains {
 				if !strings.Contains(all, s) {
 					t.Errorf("no warning containing %q in:\n%s", s, all)
+				}
+			}
+			for _, s := range w.warnLacks {
+				if strings.Contains(all, s) {
+					t.Errorf("unexpected warning containing %q in:\n%s", s, all)
 				}
 			}
 			if w.noWarnings && len(r.Warnings) > 0 {
