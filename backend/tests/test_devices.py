@@ -157,7 +157,9 @@ def test_only_admins_issue_tokens_and_revoke(client, org, make_account):
         f"/v1/organizations/{org_id}/devices/{agent.device_id}/revoke", headers=viewer.headers
     )
     assert r.status_code == 403
-    assert client.get(f"/v1/organizations/{org_id}/devices", headers=viewer.headers).status_code == 200
+    assert (
+        client.get(f"/v1/organizations/{org_id}/devices", headers=viewer.headers).status_code == 200
+    )
 
 
 def test_revoking_a_device_stops_its_next_call(client, org):

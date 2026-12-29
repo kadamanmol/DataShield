@@ -60,7 +60,9 @@ class Asset(Base):
     external_key: Mapped[str] = mapped_column(String(255))
     display_path: Mapped[str | None] = mapped_column(Text)
     parent_asset_id: Mapped[uuid.UUID | None]
-    state: Mapped[str] = mapped_column(String(20), default="active", server_default=text("'active'"))
+    state: Mapped[str] = mapped_column(
+        String(20), default="active", server_default=text("'active'")
+    )
     first_seen_at: Mapped[datetime] = mapped_column(server_default=func.now())
     last_seen_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
@@ -71,9 +73,7 @@ class Accessor(Base):
     __tablename__ = "accessors"
     __table_args__ = (
         UniqueConstraint("organization_id", "id", name="uq_accessors_org_id"),
-        UniqueConstraint(
-            "organization_id", "external_key", name="uq_accessors_org_external_key"
-        ),
+        UniqueConstraint("organization_id", "external_key", name="uq_accessors_org_external_key"),
         CheckConstraint(f"source_kind IN {SOURCE_KINDS}", name="source_kind_valid"),
         Index("ix_accessors_org_source", "organization_id", "source_kind", "source_id"),
     )

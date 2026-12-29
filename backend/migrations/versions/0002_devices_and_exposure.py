@@ -84,7 +84,9 @@ def upgrade() -> None:
         sa.Column("platform", sa.String(length=20), nullable=False),
         sa.Column("os_version", sa.String(length=100), nullable=True),
         sa.Column("agent_version", sa.String(length=50), nullable=True),
-        sa.Column("status", sa.String(length=20), server_default=sa.text("'active'"), nullable=False),
+        sa.Column(
+            "status", sa.String(length=20), server_default=sa.text("'active'"), nullable=False
+        ),
         sa.Column(
             "enrolled_by_user_id",
             sa.UUID(),
@@ -111,9 +113,7 @@ def upgrade() -> None:
         sa.Column(
             "created_by_user_id",
             sa.UUID(),
-            sa.ForeignKey(
-                "users.id", name="fk_device_enrollment_tokens_created_by_user_id_users"
-            ),
+            sa.ForeignKey("users.id", name="fk_device_enrollment_tokens_created_by_user_id_users"),
             nullable=False,
         ),
         _ts("created_at"),
@@ -139,7 +139,9 @@ def upgrade() -> None:
         _id(),
         _org("device_credentials"),
         sa.Column("device_id", sa.UUID(), nullable=False),
-        sa.Column("algorithm", sa.String(length=20), server_default=sa.text("'EdDSA'"), nullable=False),
+        sa.Column(
+            "algorithm", sa.String(length=20), server_default=sa.text("'EdDSA'"), nullable=False
+        ),
         sa.Column("public_key", sa.Text(), nullable=False),
         _ts("created_at"),
         _ts("revoked_at", default=False, nullable=True),
@@ -168,7 +170,9 @@ def upgrade() -> None:
         sa.Column("external_key", sa.String(length=255), nullable=False),
         sa.Column("display_path", sa.Text(), nullable=True),
         sa.Column("parent_asset_id", sa.UUID(), nullable=True),
-        sa.Column("state", sa.String(length=20), server_default=sa.text("'active'"), nullable=False),
+        sa.Column(
+            "state", sa.String(length=20), server_default=sa.text("'active'"), nullable=False
+        ),
         _ts("first_seen_at"),
         _ts("last_seen_at"),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_assets")),

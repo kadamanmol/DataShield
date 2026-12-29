@@ -26,7 +26,7 @@ built milestone by milestone.
 | Synthetic seed data (`is_synthetic` flag in the data layer) | done |
 | CI (ruff, bandit, pytest on real Postgres) | done; passing on GitHub |
 | Docker Compose / Dockerfile | written; **not yet run** (authored where Docker was unavailable) |
-| Device enrollment, device login, shared exposure tables (M1 backend) | written; **tests not yet run** |
+| Device enrollment, device login, shared exposure tables (M1 backend) | done, tested |
 | Next.js dashboard shell | **Milestone 2** |
 
 ## Quick start
@@ -44,7 +44,7 @@ Without Docker (needs local PostgreSQL 16 with a superuser matching `.env`, and 
 cd backend && pip install -e ".[dev]"
 cd ..
 make backend-dev              # migrate + run API with autoreload
-make test                     # 43 tests, real PostgreSQL
+make test                     # 61 tests, real PostgreSQL
 make lint
 ```
 

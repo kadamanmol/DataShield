@@ -19,8 +19,9 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from app.config import get_settings
 
-ENROLLMENT_TOKEN_PREFIX = "dsenr_"  # makes leaked tokens easy to recognise in secret scanners
-DEVICE_TOKEN_ALGORITHM = "EdDSA"
+# Not secrets: a public prefix (makes leaked tokens easy to spot) and an algorithm name.
+ENROLLMENT_TOKEN_PREFIX = "dsenr_"  # noqa: S105  # nosec B105
+DEVICE_TOKEN_ALGORITHM = "EdDSA"  # noqa: S105  # nosec B105
 
 
 def new_enrollment_token() -> tuple[str, str]:

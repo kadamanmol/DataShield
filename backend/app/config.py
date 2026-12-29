@@ -27,7 +27,7 @@ class Settings(BaseSettings):
 
     # Devices (collectors). See docs/security-model.md, "Devices".
     device_enrollment_token_ttl_minutes: int = 60
-    device_token_audience: str = "datashield-device-api"
+    device_token_audience: str = "datashield-device-api"  # noqa: S105  (a name, not a secret)
     device_token_max_lifetime_seconds: int = 300
     device_token_leeway_seconds: int = 30
     device_enroll_rate_limit_per_minute: int = 10

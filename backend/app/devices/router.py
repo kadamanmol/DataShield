@@ -91,9 +91,7 @@ def revoke_device(
     device_id: uuid.UUID, ctx: TenantContext = Depends(require_role(Role.ADMIN))
 ) -> Device:
     device = ctx.db.execute(
-        select(Device).where(
-            Device.id == device_id, Device.organization_id == ctx.organization_id
-        )
+        select(Device).where(Device.id == device_id, Device.organization_id == ctx.organization_id)
     ).scalar_one_or_none()
     if device is None:
         raise HTTPException(404, "Device not found")
@@ -192,7 +190,9 @@ def enroll(body: EnrollRequest, request: Request, db: Session = Depends(get_db))
 
 
 @agent_router.post("/heartbeat", response_model=HeartbeatResponse)
-def heartbeat(body: HeartbeatRequest, ctx: DeviceContext = Depends(get_device)) -> HeartbeatResponse:
+def heartbeat(
+    body: HeartbeatRequest, ctx: DeviceContext = Depends(get_device)
+) -> HeartbeatResponse:
     now = datetime.now(UTC)
     ctx.device.last_seen_at = now
     if body.agent_version:
