@@ -20,6 +20,16 @@ const maxConfigBytes = 64 << 20
 // that only the keys discovery needs are ever decoded. exists is false when there is no file (not
 // a warning). A file that exists but cannot be read or parsed gives a warning and exists=true.
 func (d *discoverer) readJSONObject(path string) (obj map[string]json.RawMessage, exists bool) {
+	return d.readObject(path, false)
+}
+
+// readJSONCObject is readJSONObject for files that VS Code-based editors write as JSON with
+// comments and trailing commas (.code-workspace files).
+func (d *discoverer) readJSONCObject(path string) (obj map[string]json.RawMessage, exists bool) {
+	return d.readObject(path, true)
+}
+
+func (d *discoverer) readObject(path string, jsonc bool) (obj map[string]json.RawMessage, exists bool) {
 	fi, err := os.Stat(path) // follows symlinks: dotfile managers often link these files
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, false
@@ -47,6 +57,9 @@ func (d *discoverer) readJSONObject(path string) (obj map[string]json.RawMessage
 		d.warnf("%s: larger than %d bytes, skipped", path, maxConfigBytes)
 		return nil, true
 	}
+	if jsonc {
+		raw = stripJSONC(raw)
+	}
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return map[string]json.RawMessage{}, true // an empty file is a config with nothing in it
 	}
@@ -64,6 +77,78 @@ func (d *discoverer) readJSONObject(path string) (obj map[string]json.RawMessage
 		obj = map[string]json.RawMessage{}
 	}
 	return obj, true
+}
+
+// stripJSONC turns JSON with comments (// and /* */) and trailing commas into plain JSON. Text
+// inside strings is left alone. Removed bytes become spaces, so byte offsets in later syntax
+// errors still point at the original file.
+func stripJSONC(in []byte) []byte {
+	out := make([]byte, len(in))
+	copy(out, in)
+	// Pass 1 blanks comments; pass 2 blanks trailing commas (which comments may have hidden).
+	walkOutsideStrings(out, func(i int) int {
+		if out[i] != '/' || i+1 >= len(out) {
+			return i
+		}
+		switch out[i+1] {
+		case '/':
+			for ; i < len(out) && out[i] != '\n'; i++ {
+				out[i] = ' '
+			}
+			return i - 1
+		case '*':
+			stop := len(out)
+			if end := bytes.Index(out[i+2:], []byte("*/")); end >= 0 {
+				stop = i + 2 + end + 2
+			}
+			for ; i < stop; i++ {
+				if out[i] != '\n' {
+					out[i] = ' '
+				}
+			}
+			return i - 1
+		}
+		return i
+	})
+	walkOutsideStrings(out, func(i int) int {
+		if out[i] != ',' {
+			return i
+		}
+		j := i + 1
+		for j < len(out) && (out[j] == ' ' || out[j] == '\t' || out[j] == '\n' || out[j] == '\r') {
+			j++
+		}
+		if j < len(out) && (out[j] == '}' || out[j] == ']') {
+			out[i] = ' '
+		}
+		return i
+	})
+	return out
+}
+
+// walkOutsideStrings calls f for each byte index outside a JSON string. f returns the index of
+// the last byte it consumed.
+func walkOutsideStrings(b []byte, f func(i int) int) {
+	inString, escaped := false, false
+	for i := 0; i < len(b); i++ {
+		c := b[i]
+		if inString {
+			switch {
+			case escaped:
+				escaped = false
+			case c == '\\':
+				escaped = true
+			case c == '"':
+				inString = false
+			}
+			continue
+		}
+		if c == '"' {
+			inString = true
+			continue
+		}
+		i = f(i)
+	}
 }
 
 func isDir(path string) bool {

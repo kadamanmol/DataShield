@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "site-docs": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "${workspaceFolder}/docs"]
+    }
+  }
+}

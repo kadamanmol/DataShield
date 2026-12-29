@@ -1,0 +1,11 @@
+// Multi-root workspace (JSON with comments, as VS Code and Cursor write it).
+{
+  "folders": [
+    { "path": "frontend" }, // relative to this file's folder
+    /* an absolute folder, by URI, with a space */
+    { "uri": "file://@HOME@/shared%20lib", "name": "lib" },
+    { "path": "missing-dir" },
+    { "uri": "vscode-vfs://github/example/repo" },
+  ],
+  "settings": { "files.exclude": { "**/*.tmp": true, }, "x.url": "http://example.com//not-a-comment" },
+}

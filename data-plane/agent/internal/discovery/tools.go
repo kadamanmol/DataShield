@@ -16,6 +16,16 @@ var (
 )
 
 // Claude Desktop: ~/Library/Application Support/Claude/claude_desktop_config.json, key mcpServers.
+//
+// Gap: desktop extensions (.mcpb, formerly .dxt) installed from inside the app are not read. Their
+// manifest.json declares user_config entries of type "directory" (for example a filesystem
+// extension's allowed_directories) that the app fills in and passes to the server as
+// ${user_config.<key>} in args or env, so they can grant folder access. Where the app keeps
+// installed extensions and the values users entered is not publicly documented (believed to be
+// folders named "Claude Extensions" and "Claude Extensions Settings" next to this config), so
+// discovery does not guess. Reading them needs: the extension's manifest (server command,
+// user_config keys of type directory) and its saved settings (enabled flag and only those
+// directory values; other user_config values may be API keys and must never be read out).
 func (d *discoverer) claudeDesktop() (Tool, bool) {
 	path := filepath.Join(d.home, claudeDesktopConfig)
 	obj, exists := d.readJSONObject(path)
@@ -27,9 +37,11 @@ func (d *discoverer) claudeDesktop() (Tool, bool) {
 	return t, true
 }
 
-// Cursor: ~/.cursor/mcp.json (global) and <project>/.cursor/mcp.json for each known project. A
-// project with a .cursor folder has been opened in Cursor, so Cursor's own agent reaches it.
-// Cursor counts as installed when ~/.cursor exists (Cursor creates it) or any mcp.json is found.
+// Cursor: ~/.cursor/mcp.json (global) and <folder>/.cursor/mcp.json for each folder Cursor has
+// had open. Those folders are the ones Cursor recorded in its workspaceStorage (see
+// cursor_workspaces.go), plus every known project with a .cursor folder (Cursor creates it in a
+// folder it opens). Cursor's own agent reaches each of them. Cursor counts as installed when
+// ~/.cursor or Cursor's application support folder exists, or any mcp.json is found.
 func (d *discoverer) cursor() (Tool, bool) {
 	globalPath := filepath.Join(d.home, cursorGlobalConfig)
 	t := Tool{ID: ToolCursor, Name: "Cursor"}
@@ -41,13 +53,26 @@ func (d *discoverer) cursor() (Tool, bool) {
 		t.Servers = append(t.Servers, d.parseServers(obj["mcpServers"], serverSource{file: globalPath})...)
 	}
 
-	builtin := Server{Name: BuiltinServerName, Egress: true}
+	var folders []string
 	for _, p := range d.projects {
-		if !isDir(filepath.Join(p, cursorDir)) {
+		if isDir(filepath.Join(p, cursorDir)) {
+			folders = append(folders, p)
+		}
+	}
+	folders = append(folders, d.cursorOpenedFolders()...)
+
+	builtin := Server{Name: BuiltinServerName, Egress: true}
+	seen := map[string]bool{}
+	for _, p := range folders {
+		if seen[p] {
 			continue
 		}
+		seen[p] = true
 		builtin.Reaches = append(builtin.Reaches, Reach{Path: p, Write: true, How: HowCursorWorkspace})
 		cfg := filepath.Join(p, cursorGlobalConfig)
+		if cfg == globalPath {
+			continue // the home folder opened as a workspace: its mcp.json is the global one
+		}
 		obj, exists := d.readJSONObject(cfg)
 		if !exists {
 			continue
@@ -61,11 +86,16 @@ func (d *discoverer) cursor() (Tool, bool) {
 	}
 
 	if !found {
-		home := filepath.Join(d.home, cursorDir)
-		if !isDir(home) {
+		for _, dir := range []string{filepath.Join(d.home, cursorDir), filepath.Join(d.home, cursorUserDir)} {
+			if isDir(dir) {
+				t.ConfigPath = dir
+				found = true
+				break
+			}
+		}
+		if !found {
 			return Tool{}, false
 		}
-		t.ConfigPath = home
 	}
 	if len(builtin.Reaches) > 0 {
 		t.Servers = append(t.Servers, builtin)
