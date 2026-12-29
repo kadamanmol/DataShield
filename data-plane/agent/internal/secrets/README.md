@@ -16,13 +16,13 @@ zeroed after use.
 
 ## Rules
 
-Rules live in [`rules.json`](rules.json) (embedded, `"version": 1`). The regexes were
+Rules live in [`rules.json`](rules.json) (embedded, `"version": 2`). The regexes were
 written for this project from the vendors' documented token formats; no third-party rule
 set was copied. `secrets.Rules()` lists id, description and severity.
 
 | Rule id | Severity | Matches |
 |---|---|---|
-| `aws-access-key-id` | medium | `AKIA` / `ASIA` + 16 base32 characters |
+| `aws-access-key-id` | medium | `AKIA` / `ASIA` + 16 upper-case letters or digits (AWS issues base32, `A-Z2-7`; the wider `A-Z0-9` also catches keys written by tools and fixtures that use it, at no real false-positive cost) |
 | `aws-secret-access-key` | high | 40-character key assigned to an `aws_secret_access_key`, `AWS_SECRET_ACCESS_KEY`, `aws_secret_key` or `SecretAccessKey` name on the same line |
 | `github-token` | high | `ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_` + 36 or more characters; `github_pat_` + 60 or more |
 | `slack-token` | high | `xoxa-`, `xoxb-`, `xoxp-`, `xoxr-`, `xoxs-` tokens |
@@ -42,16 +42,38 @@ value that a specific rule already matched (even one rejected as a placeholder),
 
 Values (not reported):
 
-- Placeholders: containing (any case) `xxxx`, `example`, `your`, `placeholder`,
-  `changeme`, `change_me`, `redacted`, `...`, `<`, `>`, `${`, `{{`, `12345678`,
-  `abcdefgh`; or 6 or more identical characters in a row. Values longer than 256
-  characters (key bodies) are checked case-sensitively (lower and upper case) so random
-  base64 does not hit a word by chance. This includes the AWS documentation examples.
+- Placeholders. The checks look at the shape of the whole value, never at an arbitrary
+  substring, because real keys are random and a short word turns up inside random text
+  by chance (with the old substring check, about 1 random key in 4,000 of 150
+  characters was dropped). A value is a placeholder when:
+  - it contains (any case) `example`, `placeholder`, `changeme`, `change_me` or
+    `redacted`: 7 letters or more, so random text never holds them by chance. This
+    covers the AWS documentation keys (`…EXAMPLE`, `…EXAMPLEKEY`);
+  - `your` or `xxxx` stands as a word of its own: a segment between non-alphanumeric
+    characters (`your_api_key`, `xxxx-xxxx`), the start of a one-case segment
+    (`YOURAPIKEY`), or a part of a camelCase segment (`YourApiKey`; only segments with at
+    most a third upper-case letters count as camelCase, random text has about 40%);
+  - it holds template syntax `${` or `{{`; starts or ends with `...`, or has `...`
+    between key characters (`sk-proj-abc...xyz`; key alphabets never hold `.`); or a one-case
+    word in angle brackets makes up at least half of it (`<your-api-key>`);
+  - it has 8 identical characters in a row (12 for digits: random digit groups such as
+    Slack ids hold 8 identical digits about once in 400,000), or at least half of its
+    characters sit in runs of 4+ identical or consecutive characters (`xxxx-xxxx`,
+    `1234567890abcdef`, `abcdefghijkl`).
+
+  Values longer than 256 characters (key bodies) are checked only for the long words (in
+  lower or upper case), template syntax and the repetitive shapes.
+  `TestFiltersKeepRandomValues` draws 20,000 random values in every rule's shape and
+  checks that none is dropped (`DATASHIELD_FILTER_DRAWS` for more).
 - Private keys whose body is shorter than 64 base64 characters (e.g. `...` in docs).
 - `generic-secret-assignment` only: values that look like references rather than
-  secrets: starting with `$`, `%`, `/`, `./`, `../`, `~`, `http://`, `https://`;
-  containing `getenv`, `environ`, `(`, `)`, `[`, `]`; dotted names
-  (`process.env.X`); `CONSTANT_NAMES`; `snake_case_words` without digits. Values stop at
+  secrets: `$VAR`, `${…}`, `$(…)`, `%VAR%`; file paths (`/`, `./`, `../`, `~/` followed
+  by a lower-case folder name); `http://`, `https://`; containing `getenv`, `environ`,
+  `(`, `)`, `[`, `]`; dotted names whose every part reads like code
+  (`process.env.X`, `config.apiKey`); `CONSTANT_NAMES` with an underscore;
+  `snake_case_words` without digits. A shell or path reference with a long random part
+  (16+ characters mixing upper case, lower case and digits) is not a reference, so
+  random base64 starting with `/`, JWTs and upper-case random keys are still reported. Values stop at
   whitespace, a quote, `#`, `,` or `;`, so passphrases with spaces are not caught.
 - Values below a rule's `min_entropy` (AWS secret key 3.0, Slack 3.0, generic 3.5).
 
@@ -68,6 +90,15 @@ Files and folders:
 - A file or folder already scanned from another root (matched by device and inode, so
   hard links count as the same file).
 - Unreadable files and folders and missing roots, silently.
+
+## Tests against the device fixture
+
+`TestFixtureSeeds` builds the M6 fake home folder
+(`synthetic-environment/device/build_fixture.py`, needs `python3`; skipped without it)
+for seeds 1–25 and 42, scans every folder in its `expected.json` reach and checks that
+every expected finding is reported at its line, and that nothing else is reported
+outside `may_report`, and nothing under a `must_not_report` path. Set
+`DATASHIELD_FIXTURE_SEEDS=500` for a longer run.
 
 ## Output
 

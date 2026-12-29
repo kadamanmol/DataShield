@@ -19,22 +19,19 @@ const (
 	b64     = alnum + "+/"
 )
 
-// gen builds n pseudo-random characters from alphabet with a fixed seed, re-drawing
-// anything the placeholder filter would reject.
+// gen builds n pseudo-random characters from alphabet with a fixed seed. Values are not
+// re-drawn when a filter would reject them: random values must pass the filters as they
+// are (see TestFiltersKeepRandomValues).
 type gen struct{ r *rand.Rand }
 
 func newGen(seed uint64) *gen { return &gen{rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15))} }
 
 func (g *gen) s(alphabet string, n int) string {
-	for {
-		b := make([]byte, n)
-		for i := range b {
-			b[i] = alphabet[g.r.IntN(len(alphabet))]
-		}
-		if !isPlaceholder(b) {
-			return string(b)
-		}
+	b := make([]byte, n)
+	for i := range b {
+		b[i] = alphabet[g.r.IntN(len(alphabet))]
 	}
+	return string(b)
 }
 
 // fakeSecrets holds one realistic value per rule.
