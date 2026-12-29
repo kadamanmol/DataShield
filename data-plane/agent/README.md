@@ -1,7 +1,9 @@
-# DataShield device agent (M2)
+# DataShield device agent
 
-A small Go program that runs on a Mac, enrolls the device with the DataShield control plane and
-sends a signed heartbeat every 5 minutes. Finding AI tools and scanning folders come in M3 to M5.
+A small Go program that runs on a Mac. It enrolls the device with the DataShield control plane,
+sends a signed heartbeat every 5 minutes, and every 6 hours finds the AI tools on the device
+(Claude Desktop, Cursor, Claude Code), scans the folders they can reach for secrets and uploads
+what it found (M2 to M5).
 Design: the "M2 design" section of the system design doc, and
 `docs/product/features/ai-device-exposure.md`.
 
@@ -11,12 +13,16 @@ No third-party Go dependencies: only the standard library.
 
 | Path | What it does |
 | --- | --- |
-| `cmd/datashield-agent` | The command: `enroll`, `run`, `status`, `version` |
+| `cmd/datashield-agent` | The command: `enroll`, `run`, `discover`, `scan`, `status`, `version` |
 | `internal/devicetoken` | Signs short-lived EdDSA device tokens (2 min lifetime; the server allows 5) |
-| `internal/keystore` | Keeps the Ed25519 key in the macOS login Keychain (`dev.datashield.agent`) |
+| `internal/keystore` | Keeps the Ed25519 device key and the fingerprint key in the macOS login Keychain (`dev.datashield.agent`) |
 | `internal/config` | Settings file `~/Library/Application Support/DataShield/agent.json` (no secrets, mode 0600) |
-| `internal/client` | HTTP client for `/v1/devices/enroll` and `/v1/devices/heartbeat` |
-| `internal/runner` | Enrollment and the heartbeat loop with back-off |
+| `internal/client` | HTTP client for `/v1/devices/enroll`, `/v1/devices/heartbeat` and `/v1/devices/findings` |
+| `internal/discovery` | Finds the AI tools and the folders their MCP servers (and built-in agents) reach |
+| `internal/secrets` | Scans those folders for secrets; reports rule, path, line and a keyed fingerprint, never the value |
+| `internal/upload` | Builds the findings batch (contract `docs/contracts/device-findings-v1.md`) and sends it with retries |
+| `internal/upload/contracttest` | Test helper: a strict stand-in for the findings endpoint |
+| `internal/runner` | Enrollment, the heartbeat loop and the scan schedule |
 | `packaging/macos` | Per-user LaunchAgent and `install.sh` |
 | `testdata/device_token_vector.json` | Token test vector shared with the backend test `test_device_token_contract.py` (a public RFC 8032 test key, never used for anything real) |
 
@@ -26,9 +32,60 @@ No third-party Go dependencies: only the standard library.
   the private key in the Keychain only after the server accepts it.
 - **Run:** heartbeat now, then every 5 minutes. On network or server errors it waits 30 s, 1, 2,
   then 4 minutes (plus up to 10% jitter), then goes back to 5 minutes.
+- **Scan:** at start and then every 6 hours (fixed; counted from the start of the previous scan,
+  and never two at once): find the AI tools, scan every folder they reach, upload one batch with
+  `complete: true`. Anything reported earlier and not found again is then marked resolved on the
+  server. A reach of the whole disk is scanned as the home folder.
+- **Upload errors:** network errors, 5xx and 429 are retried with the same batch (same
+  `batch_id`, so a batch that did arrive is not stored twice) and a fresh device token for every
+  try: waits of 30 s, 1, 2, 4, 8, 16 and 30 minutes (plus jitter; at least 60 s after a 429).
+  If it still fails, the next scheduled scan makes a new batch. 413 (over 2 MiB) and 422 are not
+  retried; the log names the fields the server rejected (it never echoes values).
+- **Limits:** at most 200 tools, 5000 findings and 2 MiB per batch. If a scan finds more, the most
+  severe findings are kept and the batch is sent with `complete: false`, so nothing stored earlier
+  is wrongly marked resolved. Entries the server could never accept (a relative path, a bad rule
+  id) are left out and counted.
 - **Revoked:** one 401 gets a retry after 30 s (a clock jump or server restart). A second 401 in a
-  row stops the agent with a clean exit, so launchd does not restart it. Enroll again with a new
-  token.
+  row, from heartbeats or from an upload, stops the whole agent with a clean exit, so launchd does
+  not restart it. Enroll again with a new token.
+
+## Commands
+
+```sh
+datashield-agent discover            # JSON: AI tools, MCP servers, folders they reach. Sends nothing.
+datashield-agent scan --dry-run      # discover + scan; counts by severity and tool. Sends nothing.
+datashield-agent scan                # the same, then uploads one batch (needs enrollment)
+datashield-agent scan --json         # counts and the server's answer as JSON
+datashield-agent scan --dry-run --json   # also prints the batch it would send
+```
+
+`--home DIR` looks in another home folder (useful with the M6 fixture) and `--project DIR` adds a
+project folder to check for per-project AI tool settings. The summary printed by `scan` holds
+counts only: no secret values, fingerprints or paths.
+
+## What is sent, and what is not
+
+- **Never sent:** secret values, the lines they are on, file contents, MCP server arguments, env
+  blocks, headers or URL paths from AI tool configs. The upload's types have no field that could
+  carry them and the server rejects unknown fields.
+- **Sent:** for each AI tool its id, name and config file path; for each MCP server its name, the
+  program it runs (or `scheme://host` for a remote server) and whether it can send data off the
+  device; **the real paths of the folders each server can reach**; and for each secret found
+  **the real file path**, the line number, the rule id (for example `aws-secret-access-key`), the
+  severity and a fingerprint.
+- Paths are sent as they are on the Mac (for example `/Users/alex/code/api/.env`), so they show
+  user names and project names. That is the individual-install design; a hashed-paths mode for
+  company rollouts is planned (the server already keys rows by hashes).
+
+## Fingerprint key
+
+A fingerprint is `hex(HMAC-SHA256(key, rule_id + ":" + secret))`. The key is 32 random bytes made
+on the first scan and kept in the login Keychain as a second item (service `dev.datashield.agent`,
+account `fingerprint-key`), never in the settings file and never sent. The same secret gets the
+same fingerprint on this device across scans, so the server can tell a moved secret from a new
+one; without the key nobody can test a guess against it or match it across devices. Deleting the
+item makes every secret look new on the next scan. `scan --dry-run` uses the stored key if there
+is one and otherwise a temporary key that it does not save.
 
 ## Try it on your Mac
 
@@ -38,6 +95,7 @@ make test
 make build-macos    # dist/datashield-agent-darwin-arm64 (Apple silicon) and -amd64 (Intel)
 ./dist/datashield-agent-darwin-arm64 enroll --server http://localhost:8000 --token dsenr_...
 ./dist/datashield-agent-darwin-arm64 status
+./dist/datashield-agent-darwin-arm64 scan --dry-run
 ./packaging/macos/install.sh ./dist/datashield-agent-darwin-arm64   # start at login
 ./packaging/macos/install.sh --uninstall
 ```
@@ -54,4 +112,13 @@ signature and Apple notarization, which need a paid Apple Developer membership.
 ## Known gaps
 
 - Only macOS has a key store; other platforms build but cannot enroll.
-- Discovery (`internal/discovery`) and the scanner (`internal/secrets`) are built but not yet called by `run`.
+- A `scan` started by hand while `run` is scanning is not blocked (the no-overlap guard is per
+  process); both batches are valid, the later one wins.
+- The scan interval is fixed at 6 hours; there is no setting yet.
+
+## End-to-end tests
+
+`internal/runner/e2e_test.go` runs against a real backend when these are set:
+`DATASHIELD_E2E_URL`, `DATASHIELD_E2E_TOKEN` (a fresh enrollment token) and, for the scan test,
+`DATASHIELD_E2E_HOME` (for example the `home` folder built by
+`python3 synthetic-environment/device/build_fixture.py DIR`).

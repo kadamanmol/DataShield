@@ -1,6 +1,6 @@
-// Package keystore keeps the device's Ed25519 private key.
+// Package keystore keeps the device's Ed25519 private key and its fingerprint key.
 //
-// On macOS the key is stored in the login Keychain through the system `security` tool, so it is
+// On macOS the keys are stored in the login Keychain through the system `security` tool, so they are
 // encrypted at rest and never written to the settings file. Other platforms are not supported
 // yet; tests use the in-memory store.
 package keystore
@@ -23,8 +23,9 @@ type Store interface {
 
 // Memory is an in-memory Store for tests.
 type Memory struct {
-	mu  sync.Mutex
-	key ed25519.PrivateKey
+	mu    sync.Mutex
+	key   ed25519.PrivateKey
+	fpKey []byte
 }
 
 func (m *Memory) Save(key ed25519.PrivateKey) error {

@@ -1,0 +1,229 @@
+package runner
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"path/filepath"
+	"sort"
+	"sync/atomic"
+	"time"
+
+	"datashield/agent/internal/client"
+	"datashield/agent/internal/discovery"
+	"datashield/agent/internal/keystore"
+	"datashield/agent/internal/secrets"
+	"datashield/agent/internal/upload"
+)
+
+// ScanInterval is the time between the starts of two scans in `run`. It is a constant on purpose
+// (no setting) for this release.
+const ScanInterval = 6 * time.Hour
+
+// ErrScanInProgress means another scan is still running in this process.
+var ErrScanInProgress = errors.New("a scan is already running")
+
+// Scanner finds the AI tools on this device, scans the folders they reach for secrets and
+// uploads one complete findings batch.
+type Scanner struct {
+	Env      discovery.Env
+	Keys     keystore.FingerprintKeys // the fingerprint key; made on the first scan
+	Uploader *upload.Uploader         // nil is fine for dry runs
+	Log      *slog.Logger
+
+	// Replaceable in tests.
+	Now       func() time.Time
+	Sleep     func(ctx context.Context, d time.Duration) error
+	Discover  func(discovery.Env) (discovery.Report, error)
+	ScanFiles func(ctx context.Context, roots []string, opt secrets.Options) ([]secrets.Finding, error)
+
+	running atomic.Bool
+}
+
+// ScanOptions change one scan.
+type ScanOptions struct {
+	// DryRun discovers and scans but sends nothing. When no fingerprint key is stored yet (or the
+	// store can't be read) it uses a temporary key and saves nothing.
+	DryRun bool
+}
+
+// ScanOutcome is what one scan did.
+type ScanOutcome struct {
+	Prepared     upload.Prepared
+	Report       discovery.Report
+	Roots        []string // folders scanned
+	Result       *upload.Result
+	KeyCreated   bool // the fingerprint key was made by this scan
+	TemporaryKey bool // dry run without a stored key: fingerprints won't match real uploads
+	Took         time.Duration
+}
+
+// Once runs one scan: discover, scan the reached folders, build the batch and, unless DryRun,
+// upload it. Only one scan runs at a time; a second call meanwhile gets ErrScanInProgress.
+func (s *Scanner) Once(ctx context.Context, opt ScanOptions) (ScanOutcome, error) {
+	if !s.running.CompareAndSwap(false, true) {
+		return ScanOutcome{}, ErrScanInProgress
+	}
+	defer s.running.Store(false)
+	var out ScanOutcome
+
+	key, err := s.fingerprintKey(opt, &out)
+	if err != nil {
+		return out, err
+	}
+	now := s.now
+	started := now()
+	discover := s.Discover
+	if discover == nil {
+		discover = discovery.Discover
+	}
+	report, err := discover(s.Env)
+	if err != nil {
+		return out, err
+	}
+	out.Report = report
+	out.Roots = ScanRoots(report, s.Env.Home)
+	scan := s.ScanFiles
+	if scan == nil {
+		scan = secrets.Scan
+	}
+	findings, err := scan(ctx, out.Roots, secrets.Options{FingerprintKey: key})
+	if err != nil {
+		return out, err // only a cancelled context; an incomplete scan is never uploaded
+	}
+	finished := now()
+	out.Took = finished.Sub(started)
+	out.Prepared, err = upload.Build(upload.Input{
+		StartedAt: started, FinishedAt: finished, Report: report, Findings: findings,
+	})
+	if err != nil || opt.DryRun {
+		return out, err
+	}
+	if s.Uploader == nil {
+		return out, errors.New("no uploader configured")
+	}
+	res, err := s.Uploader.Send(ctx, out.Prepared)
+	if err != nil {
+		return out, err
+	}
+	out.Result = &res
+	return out, nil
+}
+
+func (s *Scanner) fingerprintKey(opt ScanOptions, out *ScanOutcome) ([]byte, error) {
+	if opt.DryRun {
+		if s.Keys != nil {
+			if key, err := s.Keys.LoadFingerprintKey(); err == nil {
+				return key, nil
+			}
+		}
+		out.TemporaryKey = true
+		key := make([]byte, keystore.FingerprintKeySize)
+		_, err := randRead(key)
+		return key, err
+	}
+	if s.Keys == nil {
+		return nil, errors.New("no fingerprint key store")
+	}
+	key, created, err := keystore.LoadOrCreateFingerprintKey(s.Keys)
+	if err != nil {
+		return nil, fmt.Errorf("fingerprint key: %w", err)
+	}
+	out.KeyCreated = created
+	return key, nil
+}
+
+// Run scans now and then every ScanInterval (measured from the start of the previous scan; a
+// scan that overruns is followed at once by the next) until ctx ends. Upload errors are retried
+// by the uploader with growing waits; if it still fails, the next scheduled scan makes a new
+// batch. Two 401 answers in a row return ErrRevoked.
+func (s *Scanner) Run(ctx context.Context) error {
+	sleep := s.Sleep
+	if sleep == nil {
+		sleep = sleepCtx
+	}
+	log := s.log()
+	for {
+		start := s.now()
+		out, err := s.Once(ctx, ScanOptions{})
+		switch {
+		case ctx.Err() != nil:
+			return nil
+		case errors.Is(err, client.ErrUnauthorized):
+			log.Error("device credentials refused twice during upload; stopping")
+			return ErrRevoked
+		case err != nil:
+			log.Warn("scan failed; will try again at the next scheduled scan", "error", err.Error())
+		default:
+			log.Info("scan uploaded", "status", out.Result.Response.Status,
+				"summary", out.Prepared.Summary.String(), "took", out.Took.Round(time.Second).String())
+		}
+		wait := max(start.Add(ScanInterval).Sub(s.now()), 0)
+		if err := sleep(ctx, wait); err != nil {
+			return nil
+		}
+	}
+}
+
+func (s *Scanner) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
+}
+
+func (s *Scanner) log() *slog.Logger {
+	if s.Log != nil {
+		return s.Log
+	}
+	return slog.Default()
+}
+
+// ScanRoots lists the folders to scan: every folder any server reaches, cleaned and without
+// repeats. A reach of the whole disk is scanned as the home folder instead (the scanner would
+// otherwise walk the system); the reach itself is still reported as the whole disk.
+func ScanRoots(r discovery.Report, home string) []string {
+	seen := map[string]bool{}
+	var roots []string
+	for _, t := range r.Tools {
+		for _, srv := range t.Servers {
+			for _, reach := range srv.Reaches {
+				p := filepath.Clean(reach.Path)
+				if p == string(filepath.Separator) {
+					if home == "" {
+						continue
+					}
+					p = filepath.Clean(home)
+				}
+				if !filepath.IsAbs(p) || seen[p] {
+					continue
+				}
+				seen[p] = true
+				roots = append(roots, p)
+			}
+		}
+	}
+	sort.Strings(roots)
+	return roots
+}
+
+// RunAll runs the heartbeat and the scan schedule side by side until ctx ends. If either job
+// finds the device revoked, both stop and ErrRevoked is returned.
+func RunAll(ctx context.Context, h *Heartbeater, s *Scanner) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	errs := make(chan error, 2)
+	go func() { errs <- h.Run(ctx) }()
+	go func() { errs <- s.Run(ctx) }()
+	first := <-errs
+	cancel()
+	second := <-errs
+	if errors.Is(first, ErrRevoked) || errors.Is(second, ErrRevoked) {
+		return ErrRevoked
+	}
+	if first != nil {
+		return first
+	}
+	return second
+}
