@@ -54,6 +54,8 @@ def test_app_role_cannot_bypass_rls(app_engine):
         "accessors",
         "access_edges",
         "findings",
+        "device_upload_batches",
+        "device_token_uses",
     ],
 )
 def test_no_context_means_no_rows(app_engine, tenants, table):

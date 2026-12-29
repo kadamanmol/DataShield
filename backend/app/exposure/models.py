@@ -137,6 +137,7 @@ class AccessEdge(Base):
     confidence: Mapped[str] = mapped_column(String(20))
     first_seen_at: Mapped[datetime] = mapped_column(server_default=func.now())
     last_seen_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    resolved_at: Mapped[datetime | None]  # NULL = currently observed (migration 0003)
 
 
 class Finding(Base):
@@ -165,7 +166,7 @@ class Finding(Base):
         primary_key=True, default=uuid.uuid4, server_default=text("gen_random_uuid()")
     )
     organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"))
-    rule_id: Mapped[str] = mapped_column(String(20))
+    rule_id: Mapped[str] = mapped_column(String(64))
     rule_version: Mapped[str] = mapped_column(String(20))
     severity: Mapped[str] = mapped_column(String(10))
     status: Mapped[str] = mapped_column(String(20), default="open", server_default=text("'open'"))
