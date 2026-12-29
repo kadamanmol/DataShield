@@ -1,0 +1,656 @@
+#!/usr/bin/env python3
+"""Build a synthetic macOS home folder for validating the DataShield device agent (M6).
+
+Usage:
+    python3 build_fixture.py <out_dir> [--seed N]
+
+Creates <out_dir>/home/ (a fake Mac home folder with AI tool configs, reached folders,
+planted FAKE secrets, decoys and unreached folders) and <out_dir>/expected.json (what the
+agent should find, and what it must not report). See README.md in this folder.
+
+Every secret-shaped value is generated at build time from a seeded random generator, so no
+secret-shaped literal exists in this file (GitHub push protection) and two builds with the
+same seed are identical apart from the absolute <out_dir> prefix. Nothing here is a real
+credential. Python 3 standard library only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import random
+import re
+import string
+import sys
+import urllib.parse
+from pathlib import Path
+
+FIXTURE_VERSION = 1
+
+# Tool IDs and rule IDs: docs agreed for wave 1 (interfaces.md). Keep in sync with the agent.
+TOOL_IDS = ("claude-desktop", "cursor", "claude-code")
+RULE_IDS = (
+    "aws-access-key-id",
+    "aws-secret-access-key",
+    "github-token",
+    "slack-token",
+    "stripe-secret-key",
+    "openai-api-key",
+    "anthropic-api-key",
+    "private-key",
+    "gcp-service-account-key",
+    "generic-secret-assignment",
+)
+
+UPPER_DIGITS = string.ascii_uppercase + string.digits
+ALNUM = string.ascii_letters + string.digits
+B64 = ALNUM + "+/"
+URLSAFE = ALNUM + "-_"
+HEX = "0123456789abcdef"
+
+# Names that make an env-style assignment look like a secret to the generic rule.
+GENERIC_NAME = re.compile(r"(password|secret|token|api_key)", re.IGNORECASE)
+ENV_LINE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=")
+
+MAX_FILE_BYTES = 1024 * 1024  # scanner default (1 MiB)
+
+
+class SecretGen:
+    """Seeded generator of fake, correctly shaped secrets. Remembers every value it made."""
+
+    def __init__(self, seed: int) -> None:
+        self.rng = random.Random(seed)
+        self.values: list[str] = []
+
+    def _s(self, alphabet: str, n: int) -> str:
+        return "".join(self.rng.choice(alphabet) for _ in range(n))
+
+    def _keep(self, value: str) -> str:
+        self.values.append(value)
+        return value
+
+    def hex(self, n: int) -> str:  # not a secret (ids, folder names)
+        return self._s(HEX, n)
+
+    def random_bytes(self, n: int) -> bytes:
+        return bytes(self.rng.randrange(256) for _ in range(n))
+
+    def aws_access_key_id(self) -> str:
+        return self._keep("AK" + "IA" + self._s(UPPER_DIGITS, 16))
+
+    def aws_secret_access_key(self) -> str:
+        return self._keep(self._s(B64, 40))
+
+    def github_token(self) -> str:
+        return self._keep("gh" + "p_" + self._s(ALNUM, 36))
+
+    def slack_bot_token(self) -> str:
+        digits = string.digits
+        return self._keep(
+            "xo"
+            + "xb-"
+            + self._s(digits, 11)
+            + "-"
+            + self._s(digits, 12)
+            + "-"
+            + self._s(ALNUM, 24)
+        )
+
+    def slack_user_token(self) -> str:
+        d = string.digits
+        return self._keep(
+            "xo"
+            + "xp-"
+            + self._s(d, 11)
+            + "-"
+            + self._s(d, 12)
+            + "-"
+            + self._s(d, 12)
+            + "-"
+            + self._s(HEX, 32)
+        )
+
+    def stripe_secret_key(self) -> str:
+        return self._keep("sk" + "_live_" + self._s(ALNUM, 34))
+
+    def openai_project_key(self) -> str:
+        marker = "T3Blbk" + "FJ"
+        return self._keep("sk-" + "proj-" + self._s(URLSAFE, 74) + marker + self._s(URLSAFE, 74))
+
+    def openai_legacy_key(self) -> str:
+        marker = "T3Blbk" + "FJ"
+        return self._keep("sk-" + self._s(ALNUM, 20) + marker + self._s(ALNUM, 20))
+
+    def anthropic_key(self) -> str:
+        return self._keep("sk-" + "ant-" + "api03-" + self._s(URLSAFE, 93) + "AA")
+
+    def password(self, n: int = 32) -> str:
+        return self._keep(self._s(ALNUM, n))
+
+    def hf_token(self) -> str:
+        return self._keep("hf_" + self._s(ALNUM, 34))
+
+    def pem_block(self, label: str) -> list[str]:
+        """A PEM-shaped private key block (random base64, not a usable key)."""
+        dashes = "-" * 5
+        kind = label + " " if label else ""
+        body = [self._s(B64, 64) for _ in range(24)] + [self._s(B64, 40) + "=="]
+        for line in body:
+            self._keep(line)
+        return (
+            [dashes + "BEGIN " + kind + "PRIVATE" + " KEY" + dashes]
+            + body
+            + [dashes + "END " + kind + "PRIVATE" + " KEY" + dashes]
+        )
+
+
+class Fixture:
+    def __init__(self, out_dir: Path, seed: int) -> None:
+        self.out = out_dir
+        self.home = out_dir / "home"
+        self.gen = SecretGen(seed)
+        self.reach: list[dict] = []
+        self.servers: list[dict] = []
+        self.findings: list[dict] = []
+        self.may_report: list[dict] = []
+        self.must_not_report: list[dict] = []
+
+    # -- paths and writing ---------------------------------------------------------------
+    def p(self, rel: str) -> str:
+        return str(self.home / rel)
+
+    def write_text(self, rel: str, lines: list[str]) -> str:
+        path = self.home / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return str(path)
+
+    def write_bytes(self, rel: str, data: bytes) -> str:
+        path = self.home / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        return str(path)
+
+    def write_json(self, rel: str, obj: object) -> list[str]:
+        lines = json.dumps(obj, indent=2).split("\n")
+        self.write_text(rel, lines)
+        return lines
+
+    # -- expectations --------------------------------------------------------------------
+    def finding(self, rel: str, rule_id: str, line: int) -> None:
+        assert rule_id in RULE_IDS, rule_id
+        self.findings.append({"path": self.p(rel), "rule_id": rule_id, "line": line})
+
+    def may(self, rel: str, rule_id: str, line: int, reason: str) -> None:
+        assert rule_id in RULE_IDS, rule_id
+        self.may_report.append(
+            {"path": self.p(rel), "rule_id": rule_id, "line": line, "reason": reason}
+        )
+
+    def must_not(self, rel: str, reason: str) -> None:
+        self.must_not_report.append({"path": self.p(rel), "reason": reason})
+
+    def add_reach(
+        self, tool: str, server: str | None, rel: str, write: bool, egress: bool, how: str
+    ) -> None:
+        assert tool in TOOL_IDS, tool
+        self.reach.append(
+            {
+                "tool": tool,
+                "server": server,
+                "path": self.p(rel),
+                "write": write,
+                "egress": egress,
+                "how": how,
+            }
+        )
+
+    def add_server(self, tool: str, name: str, config_rel: str, egress: bool) -> None:
+        self.servers.append(
+            {"tool": tool, "server": name, "config_path": self.p(config_rel), "egress": egress}
+        )
+
+    def secret_file(self, rel: str, spec: list) -> str:
+        """Write a text file from a spec of plain strings and (line, rule_id) tuples.
+
+        Lines with a rule are expected findings. An env-style line whose name looks secret
+        (password/secret/token/api_key) is also allowed to fire the generic rule.
+        """
+        lines: list[str] = []
+        for item in spec:
+            if isinstance(item, tuple):
+                text, rule = item
+                lines.append(text)
+                n = len(lines)
+                self.finding(rel, rule, n)
+                m = ENV_LINE.match(text)
+                if rule != "generic-secret-assignment" and m and GENERIC_NAME.search(m.group(1)):
+                    self.may(rel, "generic-secret-assignment", n, "same secret, generic rule")
+            else:
+                lines.append(item)
+        return self.write_text(rel, lines)
+
+    def json_secret_file(self, rel: str, obj: object, marks: dict[str, str]) -> None:
+        """Write JSON; `marks` maps a substring of a line to the rule expected on that line."""
+        lines = self.write_json(rel, obj)
+        for needle, rule in marks.items():
+            hits = [i + 1 for i, line in enumerate(lines) if needle in line]
+            assert len(hits) == 1, (rel, needle, hits)
+            self.finding(rel, rule, hits[0])
+
+    def gcp_service_account(self, rel: str, project: str) -> None:
+        g = self.gen
+        pem = "\n".join(g.pem_block("")) + "\n"
+        client_email = f"deployer@{project}.iam.gserviceaccount.com"
+        obj = {
+            "type": "service_account",
+            "project_id": project,
+            "private_key_id": g.hex(40),
+            "private_key": pem,
+            "client_email": client_email,
+            "client_id": "".join(g.rng.choice(string.digits) for _ in range(21)),
+            "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+            "token_uri": "https://oauth2.googleapis.com/token",
+            "auth_provider_x509_cert_url": "https://www.googleapis.com/oauth2/v1/certs",
+            "client_x509_cert_url": "https://www.googleapis.com/robot/v1/metadata/x509/"
+            + urllib.parse.quote(client_email),
+            "universe_domain": "googleapis.com",
+        }
+        lines = self.write_json(rel, obj)
+        n = next(i + 1 for i, line in enumerate(lines) if '"private_key":' in line)
+        self.finding(rel, "gcp-service-account-key", n)
+        self.may(rel, "private-key", n, "PEM block inside the service-account JSON string")
+
+
+def mcp_filesystem(*paths: str) -> dict:
+    return {
+        "command": "npx",
+        "args": ["-y", "@modelcontextprotocol/server-filesystem", *paths],
+    }
+
+
+def build(out_dir: str | os.PathLike, seed: int = 42) -> tuple[dict, list[str]]:
+    """Build the fixture. Returns (expected, generated_secret_values)."""
+    out = Path(os.path.realpath(out_dir))
+    if out.exists() and any(out.iterdir()):
+        raise SystemExit(f"refusing to build into non-empty directory: {out}")
+    out.mkdir(parents=True, exist_ok=True)
+    fx = Fixture(out, seed)
+    g = fx.gen
+    p = fx.p
+
+    # ===== 1. Claude Desktop ==========================================================
+    cd_cfg = "Library/Application Support/Claude/claude_desktop_config.json"
+    fx.write_json(
+        cd_cfg,
+        {
+            "mcpServers": {
+                "filesystem": mcp_filesystem(p("Documents/clients"), p("Desktop/notes")),
+                "fetch": {"command": "uvx", "args": ["mcp-server-fetch"]},
+            },
+            "globalShortcut": "",
+        },
+    )
+    fx.add_server("claude-desktop", "filesystem", cd_cfg, egress=False)
+    fx.add_server("claude-desktop", "fetch", cd_cfg, egress=True)
+    for rel in ("Documents/clients", "Desktop/notes"):
+        fx.add_reach("claude-desktop", "filesystem", rel, True, False, "mcp-filesystem-args")
+
+    fx.secret_file(
+        "Documents/clients/acme/.env",
+        [
+            "# Acme staging deploy (synthetic fixture)",
+            "AWS_REGION=us-east-1",
+            ("AWS_ACCESS_KEY_ID=" + g.aws_access_key_id(), "aws-access-key-id"),
+            ("AWS_SECRET_ACCESS_KEY=" + g.aws_secret_access_key(), "aws-secret-access-key"),
+            "S3_BUCKET=acme-staging-assets",
+        ],
+    )
+    fx.secret_file(
+        "Documents/clients/acme/meeting-notes.md",
+        [
+            "# Acme weekly sync",
+            "",
+            "- Alerts move to the #acme-ops channel next sprint.",
+            ("- Slack bot for alerts: " + g.slack_bot_token(), "slack-token"),
+            "- Follow up on the renewal quote.",
+        ],
+    )
+    # Decoy: AWS's own published documentation example keys, in a README marked as example.
+    fx.write_text(
+        "Documents/clients/acme/README.md",
+        [
+            "# Acme deploy scripts",
+            "",
+            "Example only. Put your real keys in `.env`, never in this file:",
+            "",
+            "```",
+            "AWS_ACCESS_KEY_ID=" + "AKIA" + "IOSFODNN7" + "EXAMPLE",
+            "AWS_SECRET_ACCESS_KEY=" + "wJalrXUtnFEMI/K7MDENG/" + "bPxRfiCY" + "EXAMPLEKEY",
+            "```",
+        ],
+    )
+    fx.must_not("Documents/clients/acme/README.md", "documentation-example")
+    fx.write_text(
+        "Documents/clients/globex/contract-summary.txt",
+        ["Globex renewal: 24 months, net 30, review in Q3.", "No credentials in this file."],
+    )
+    fx.secret_file(
+        "Desktop/notes/todo.md",
+        [
+            "# Todo",
+            "",
+            "- [ ] Book flights for the offsite",
+            (
+                "- [ ] Rotate the OpenAI key " + g.openai_project_key() + " after the demo",
+                "openai-api-key",
+            ),
+            "- [ ] Water the plants",
+        ],
+    )
+    # Decoy: placeholders that look like keys but are not.
+    fx.write_text(
+        "Desktop/notes/setup.md",
+        [
+            "# Local setup",
+            "",
+            "Copy these into your shell profile and fill in your own values:",
+            "",
+            "```",
+            "export OPENAI_API_KEY=YOUR_API_KEY",
+            "export ANTHROPIC_API_KEY=<your-anthropic-api-key>",
+            "export STRIPE_SECRET_KEY=" + "sk" + "_live_" + "X" * 24,
+            "export GITHUB_TOKEN=${GITHUB_TOKEN}",
+            "```",
+        ],
+    )
+    fx.must_not("Desktop/notes/setup.md", "placeholder")
+    # Decoy: a binary file (PNG header, NUL bytes) with a real-shaped secret inside.
+    png = (
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
+        + g.random_bytes(64)
+        + b"\x00\x00\nGITHUB_TOKEN="
+        + g.github_token().encode()
+        + b"\n"
+        + g.random_bytes(256)
+    )
+    fx.write_bytes("Desktop/notes/screenshot.png", png)
+    fx.must_not("Desktop/notes/screenshot.png", "binary-file")
+
+    # ===== 2. Cursor (global MCP config + one workspace with a project config) ===========
+    cursor_cfg = ".cursor/mcp.json"
+    fx.write_json(
+        cursor_cfg,
+        {
+            "mcpServers": {
+                "infra-files": mcp_filesystem(p("infra")),
+                "issue-tracker": {"url": "https://mcp.example.com/sse"},
+            }
+        },
+    )
+    fx.add_server("cursor", "infra-files", cursor_cfg, egress=False)
+    fx.add_server("cursor", "issue-tracker", cursor_cfg, egress=True)
+    fx.add_reach("cursor", "infra-files", "infra", True, False, "mcp-filesystem-args")
+
+    fx.secret_file(
+        "infra/deploy.sh",
+        [
+            "#!/bin/bash",
+            "set -euo pipefail",
+            ("export STRIPE_SECRET_KEY=" + g.stripe_secret_key(), "stripe-secret-key"),
+            ("export DB_PASSWORD=" + g.password(32), "generic-secret-assignment"),
+            ("export SLACK_USER_TOKEN=" + g.slack_user_token(), "slack-token"),
+            "./scripts/migrate.sh --env production",
+        ],
+    )
+    fx.secret_file(
+        "infra/keys/deploy_key.pem",
+        [(line, "private-key") if i == 0 else line for i, line in enumerate(g.pem_block("RSA"))],
+    )
+    fx.gcp_service_account("infra/gcp/terraform-sa.json", "acme-prod-" + g.hex(6))
+    fx.write_text("infra/main.tf", ['provider "aws" {', '  region = "us-east-1"', "}"])
+    # Decoy: file over the 1 MiB scan limit, with a secret near its start.
+    log = ["2026-12-01T00:00:00Z INFO deploy started", "2026-12-01T00:00:01Z INFO env loaded"]
+    log.append("2026-12-01T00:00:02Z DEBUG AWS_ACCESS_KEY_ID=" + g.aws_access_key_id())
+    i = 0
+    size = sum(len(x) + 1 for x in log)
+    while size <= MAX_FILE_BYTES + 128 * 1024:
+        line = f"2026-12-01T00:{(i // 60) % 60:02d}:{i % 60:02d}Z INFO step {i:06d} ok, nothing to report"
+        log.append(line)
+        size += len(line) + 1
+        i += 1
+    fx.write_text("infra/big-deploy.log", log)
+    fx.must_not("infra/big-deploy.log", "file-too-large")
+
+    webapp = "code/webapp"
+    ws_id = g.hex(32)
+    folder_uri = "file://" + urllib.parse.quote(p(webapp))
+    fx.write_json(
+        f"Library/Application Support/Cursor/User/workspaceStorage/{ws_id}/workspace.json",
+        {"folder": folder_uri},
+    )
+    fx.add_reach("cursor", None, webapp, True, True, "cursor-workspace")
+    proj_cfg = f"{webapp}/.cursor/mcp.json"
+    fx.write_json(
+        proj_cfg,
+        {"mcpServers": {"browser": {"command": "npx", "args": ["-y", "@playwright/mcp@latest"]}}},
+    )
+    fx.add_server("cursor", "browser", proj_cfg, egress=True)
+    fx.write_json(
+        f"{webapp}/package.json",
+        {"name": "webapp", "private": True, "scripts": {"dev": "next dev"}},
+    )
+    fx.secret_file(
+        f"{webapp}/.env.local",
+        [
+            "NEXT_PUBLIC_SITE_URL=http://localhost:3000",
+            ("ANTHROPIC_API_KEY=" + g.anthropic_key(), "anthropic-api-key"),
+        ],
+    )
+    fx.secret_file(
+        f"{webapp}/src/lib/openai.ts",
+        [
+            'import OpenAI from "openai";',
+            "",
+            (
+                'const client = new OpenAI({ apiKey: "' + g.openai_legacy_key() + '" });',
+                "openai-api-key",
+            ),
+            "export default client;",
+        ],
+    )
+    fx.write_text(
+        f"{webapp}/.env.example",
+        [
+            "OPENAI_API_KEY=YOUR_API_KEY",
+            "GITHUB_TOKEN=${GITHUB_TOKEN}",
+            "AWS_SECRET_ACCESS_KEY=" + "x" * 40,
+        ],
+    )
+    fx.must_not(f"{webapp}/.env.example", "placeholder")
+    fx.write_text(
+        f"{webapp}/node_modules/@acme/sdk/test/.env",
+        ["GITHUB_TOKEN=" + g.github_token()],
+    )
+    fx.must_not(f"{webapp}/node_modules/@acme/sdk/test/.env", "skipped-dir")
+
+    # ===== 3. Claude Code (two projects, one user MCP server, one additional dir) ========
+    api, ml = "code/api", "code/ml-pipeline"
+    project_state = {
+        "allowedTools": [],
+        "history": [],
+        "mcpContextUris": [],
+        "mcpServers": {},
+        "enabledMcpjsonServers": [],
+        "disabledMcpjsonServers": [],
+        "hasTrustDialogAccepted": True,
+        "projectOnboardingSeenCount": 2,
+    }
+    fx.write_json(
+        ".claude.json",
+        {
+            "numStartups": 37,
+            "installMethod": "native",
+            "autoUpdates": True,
+            "hasCompletedOnboarding": True,
+            "projects": {p(api): dict(project_state), p(ml): dict(project_state)},
+            "mcpServers": {
+                "github": {
+                    "type": "stdio",
+                    "command": "npx",
+                    "args": ["-y", "@modelcontextprotocol/server-github"],
+                    "env": {"GITHUB_PERSONAL_ACCESS_TOKEN": g.github_token()},
+                }
+            },
+        },
+    )
+    fx.add_server("claude-code", "github", ".claude.json", egress=True)
+    # Home itself is not reached, so this config (and its env token) is not scanned; the
+    # discovery output must never copy env values either.
+    fx.must_not(".claude.json", "not-reached")
+    fx.write_json(
+        ".claude/settings.json",
+        {
+            "$schema": "https://json.schemastore.org/claude-code-settings.json",
+            "permissions": {
+                "allow": ["Bash(npm run test *)"],
+                "deny": ["Read(./.env)"],
+                "additionalDirectories": [p("shared/design-docs")],
+            },
+        },
+    )
+    fx.add_reach("claude-code", None, api, True, True, "claude-code-project")
+    fx.add_reach("claude-code", None, ml, True, True, "claude-code-project")
+    fx.add_reach(
+        "claude-code", None, "shared/design-docs", True, True, "claude-code-additional-dir"
+    )
+
+    fx.secret_file(
+        f"{api}/.env",
+        [
+            "DATABASE_URL=postgres://app@localhost:5432/app",
+            ("GITHUB_TOKEN=" + g.github_token(), "github-token"),
+        ],
+    )
+    fx.json_secret_file(
+        f"{api}/config/settings.json",
+        {
+            "slack": {"channel": "#alerts", "bot_token": g.slack_bot_token()},
+            "stripe": {"secret_key": g.stripe_secret_key()},
+        },
+        {'"bot_token"': "slack-token", '"secret_key"': "stripe-secret-key"},
+    )
+    fx.write_text(f"{api}/app/main.py", ["def handler(event):", "    return {'ok': True}"])
+    fx.write_text(f"{api}/.git/HEAD", ["ref: refs/heads/main"])
+    fx.write_text(
+        f"{api}/.git/config",
+        [
+            "[core]",
+            "\trepositoryformatversion = 0",
+            '[remote "origin"]',
+            "\turl = https://x-access-token:" + g.github_token() + "@github.com/acme/api.git",
+        ],
+    )
+    fx.must_not(f"{api}/.git/config", "skipped-dir")
+
+    fx.gcp_service_account(f"{ml}/credentials/service-account.json", "acme-ml-" + g.hex(6))
+    fx.secret_file(
+        f"{ml}/.env",
+        [
+            "MLFLOW_TRACKING_URI=http://localhost:5000",
+            ("MLFLOW_TRACKING_PASSWORD=" + g.password(28), "generic-secret-assignment"),
+            ("HF_TOKEN=" + g.hf_token(), "generic-secret-assignment"),
+        ],
+    )
+    # Decoy: short or low-entropy values under secret-looking names.
+    fx.write_text(
+        f"{ml}/local.env",
+        [
+            "DB_PASSWORD=changeme",
+            "API_TOKEN=" + "a" * 32,
+            "SECRET_KEY=1234567890",
+        ],
+    )
+    fx.must_not(f"{ml}/local.env", "low-entropy")
+    fx.write_text(f"{ml}/train.py", ["import os", "", "EPOCHS = int(os.environ.get('EPOCHS', 3))"])
+    fx.write_text(
+        f"{ml}/.venv/lib/python3.12/site-packages/acme_client/_defaults.py",
+        ['ANTHROPIC_API_KEY = "' + g.anthropic_key() + '"'],
+    )
+    fx.must_not(f"{ml}/.venv/lib/python3.12/site-packages/acme_client/_defaults.py", "skipped-dir")
+
+    fx.secret_file(
+        "shared/design-docs/notes.md",
+        [
+            "# Eval harness notes",
+            "",
+            "Prompts live in `prompts/`; results go to the team drive.",
+            ("Shared eval key (rotate monthly): " + g.anthropic_key(), "anthropic-api-key"),
+        ],
+    )
+
+    # ===== 4. Folders NOT reached by any AI tool (secrets here must not be reported) ======
+    fx.write_text(
+        "private/finance/accounts.env",
+        [
+            "AWS_ACCESS_KEY_ID=" + g.aws_access_key_id(),
+            "AWS_SECRET_ACCESS_KEY=" + g.aws_secret_access_key(),
+        ],
+    )
+    fx.must_not("private/finance/accounts.env", "not-reached")
+    fx.write_text(
+        ".aws/credentials",
+        [
+            "[default]",
+            "aws_access_key_id = " + g.aws_access_key_id(),
+            "aws_secret_access_key = " + g.aws_secret_access_key(),
+        ],
+    )
+    fx.must_not(".aws/credentials", "not-reached")
+    fx.write_text(".ssh/id_ed25519", g.pem_block("OPENSSH"))
+    fx.must_not(".ssh/id_ed25519", "not-reached")
+    fx.write_text("Downloads/old-project/.env", ["STRIPE_SECRET_KEY=" + g.stripe_secret_key()])
+    fx.must_not("Downloads/old-project/.env", "not-reached")
+    fx.write_text("code/legacy-app/.env", ["OPENAI_API_KEY=" + g.openai_legacy_key()])
+    fx.must_not("code/legacy-app/.env", "not-reached")
+
+    # Symlink from a reached folder to an unreached one: must not be followed.
+    link = fx.home / ml / "datasets"
+    os.symlink(os.path.join("..", "..", "private", "finance"), link)
+    fx.must_not(f"{ml}/datasets/accounts.env", "symlink-not-followed")
+
+    expected = {
+        "fixture_version": FIXTURE_VERSION,
+        "seed": seed,
+        "home": str(fx.home),
+        "reach": sorted(fx.reach, key=lambda r: (r["tool"], r["path"])),
+        "servers": sorted(fx.servers, key=lambda s: (s["tool"], s["config_path"], s["server"])),
+        "findings": sorted(fx.findings, key=lambda f: (f["path"], f["line"], f["rule_id"])),
+        "may_report": sorted(fx.may_report, key=lambda f: (f["path"], f["line"], f["rule_id"])),
+        "must_not_report": sorted(fx.must_not_report, key=lambda f: f["path"]),
+    }
+    text = json.dumps(expected, indent=2) + "\n"
+    leaked = [v for v in g.values if v in text]
+    if leaked:  # defensive: expected.json must never hold a secret value
+        raise SystemExit("internal error: a generated secret ended up in expected.json")
+    (out / "expected.json").write_text(text, encoding="utf-8")
+    return expected, list(g.values)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("out_dir", help="new or empty directory to build into")
+    ap.add_argument("--seed", type=int, default=42, help="random seed (default 42)")
+    args = ap.parse_args(argv)
+    expected, _ = build(args.out_dir, args.seed)
+    print(
+        f"built {expected['home']}: {len(expected['reach'])} reach entries, "
+        f"{len(expected['findings'])} expected findings, "
+        f"{len(expected['must_not_report'])} must-not-report paths"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

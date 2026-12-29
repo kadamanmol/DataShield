@@ -1,0 +1,127 @@
+# Device fixture (M6): a fake Mac home folder with planted fake secrets
+
+This folder builds a reproducible, synthetic macOS home folder for validating the
+DataShield device agent (AI tool discovery, M3, and the secret scanner, M4), plus the
+results the agent should produce. The M6 validation run uses it to measure what the
+agent **finds**, what it **misses** and what it reports **wrongly**.
+
+Everything in the fixture is fabricated. Secret values are random strings in the right
+shape, generated at build time from a seeded generator; none is a working credential, and
+no secret-shaped value is written in any committed file (GitHub push protection). Only the
+build script, its tests and this README are committed; the built tree is not.
+
+## Build
+
+```sh
+cd synthetic-environment/device
+python3 build_fixture.py out            # default seed 42
+python3 build_fixture.py /tmp/fx --seed 7
+```
+
+The output directory must be new or empty. The script resolves it to its real path (on
+macOS `/tmp` is a link to `/private/tmp`) and writes absolute paths under it into the AI
+tool configs and into `expected.json`. The same seed gives the same tree and the same
+`expected.json`, apart from the output directory prefix. Python 3 standard library only.
+
+Tests (from the repository root):
+
+```sh
+python3 -m unittest discover -s synthetic-environment/device -v
+```
+
+## What the fixture contains
+
+All paths below are under `<out>/home/`.
+
+### AI tool configs (real macOS locations and formats)
+
+| Tool (ID) | Config file | What it grants |
+|---|---|---|
+| Claude Desktop (`claude-desktop`) | `Library/Application Support/Claude/claude_desktop_config.json` | `filesystem` MCP server (`@modelcontextprotocol/server-filesystem`) on `Documents/clients` and `Desktop/notes` (read and write, local only); `fetch` server (`mcp-server-fetch`, can send data out, no folder) |
+| Cursor (`cursor`) | `.cursor/mcp.json` | `infra-files` filesystem server on `infra`; `issue-tracker` remote server by URL (sends data out, no folder) |
+| Cursor (`cursor`) | `Library/Application Support/Cursor/User/workspaceStorage/<id>/workspace.json` | Workspace `code/webapp`: Cursor's own agent can read and write it |
+| Cursor (`cursor`) | `code/webapp/.cursor/mcp.json` | Project server `browser` (Playwright MCP, sends data out, no folder) |
+| Claude Code (`claude-code`) | `.claude.json` | Projects `code/api` and `code/ml-pipeline`; user-scope MCP server `github` whose `env` holds a fake token |
+| Claude Code (`claude-code`) | `.claude/settings.json` | `permissions.additionalDirectories`: `shared/design-docs` |
+
+### Reached folders and planted secrets
+
+| Folder | Reached by | Files with planted secrets (rule IDs) |
+|---|---|---|
+| `Documents/clients` | Claude Desktop `filesystem` | `acme/.env` (aws-access-key-id, aws-secret-access-key), `acme/meeting-notes.md` (slack-token) |
+| `Desktop/notes` | Claude Desktop `filesystem` | `todo.md` (openai-api-key, project-key format) |
+| `infra` | Cursor `infra-files` | `deploy.sh` with `export` lines (stripe-secret-key, generic-secret-assignment, slack-token), `keys/deploy_key.pem` (private-key), `gcp/terraform-sa.json` (gcp-service-account-key) |
+| `code/webapp` | Cursor workspace | `.env.local` (anthropic-api-key), `src/lib/openai.ts` (openai-api-key, legacy format) |
+| `code/api` | Claude Code project | `.env` (github-token), `config/settings.json` (slack-token, stripe-secret-key) |
+| `code/ml-pipeline` | Claude Code project | `credentials/service-account.json` (gcp-service-account-key), `.env` (generic-secret-assignment twice) |
+| `shared/design-docs` | Claude Code additional directory | `notes.md` (anthropic-api-key) |
+
+Every rule ID from the wave-1 interface list appears at least once.
+
+### Decoys (must not be reported)
+
+| Path | Reason code | Why it exists |
+|---|---|---|
+| `Documents/clients/acme/README.md` | `documentation-example` | AWS's published example key pair in a README marked "Example only"; scanners must not flag vendor examples |
+| `Desktop/notes/setup.md`, `code/webapp/.env.example` | `placeholder` | `YOUR_API_KEY`, `<your-...>`, `${VAR}`, and all-`X`/all-`x` values in key shapes |
+| `code/ml-pipeline/local.env` | `low-entropy` | Secret-looking names with short or repetitive values (`changeme`, 32 times `a`, `1234567890`) |
+| `Desktop/notes/screenshot.png` | `binary-file` | PNG header and NUL bytes with a token embedded; binary files are skipped |
+| `infra/big-deploy.log` | `file-too-large` | Just over 1 MiB with a key on line 3; files above the size limit are skipped, not partly read |
+| `code/api/.git/config` | `skipped-dir` | Token inside a git remote URL under `.git/` |
+| `code/webapp/node_modules/@acme/sdk/test/.env` | `skipped-dir` | Secret inside `node_modules/` |
+| `code/ml-pipeline/.venv/.../_defaults.py` | `skipped-dir` | Secret inside a Python virtual environment |
+| `code/ml-pipeline/datasets/accounts.env` | `symlink-not-followed` | `datasets` is a relative symlink to the unreached `private/finance`; symlinks are not followed |
+| `private/finance/accounts.env`, `.aws/credentials`, `.ssh/id_ed25519`, `Downloads/old-project/.env`, `code/legacy-app/.env` | `not-reached` | Real-shaped secrets in folders no AI tool reaches; the agent scans reached folders only (`code/legacy-app` checks that reaching two projects does not mean reaching all of `code/`) |
+| `.claude.json` | `not-reached` | The home folder is not reached, so its fake token is not a finding; discovery must also never copy MCP `env` values |
+
+## expected.json
+
+```json
+{
+  "fixture_version": 1,
+  "seed": 42,
+  "home": "<out>/home",
+  "reach": [{"tool", "server", "path", "write", "egress", "how"}],
+  "servers": [{"tool", "server", "config_path", "egress"}],
+  "findings": [{"path", "rule_id", "line"}],
+  "may_report": [{"path", "rule_id", "line", "reason"}],
+  "must_not_report": [{"path", "reason"}]
+}
+```
+
+All paths are absolute and under `<out>/home`. It never contains a secret value.
+
+- `reach`: every folder an AI tool can reach. `server` is the MCP server name, or `null`
+  when the tool itself reaches the folder (Cursor workspace, Claude Code project or
+  additional directory). `how` uses the discovery package's values
+  (`mcp-filesystem-args`, `cursor-workspace`, `claude-code-project`,
+  `claude-code-additional-dir`). Filesystem servers are `write: true, egress: false`;
+  the tools' own agents are `write: true, egress: true` (web fetch, shell).
+- `servers`: every MCP server in the configs and whether it can send data out, including
+  servers that reach no folder.
+- `findings`: secrets the scanner must report. `line` is 1-based; for a GCP service
+  account it is the line of the `"private_key"` field, for a PEM file the `BEGIN` line.
+- `may_report`: extra findings that are neither required nor wrong: the generic rule on
+  an env-style line whose specific rule is expected (for example
+  `AWS_SECRET_ACCESS_KEY=...`), and `private-key` on a service account's `private_key`
+  line.
+- `must_not_report`: paths where any finding is a false positive.
+
+## How wave 2 uses it (M6 validation run)
+
+1. Build the fixture: `python3 build_fixture.py /tmp/fx`.
+2. Run the agent's discovery and scan with `HOME` pointed at the fixture, for example
+   `HOME=/tmp/fx/home datashield-agent scan --json` (exact command set by the wave-2
+   wiring work; it must not upload anything for this run).
+3. Compare the agent's output with `/tmp/fx/expected.json`:
+   - **Reach**: match on `(tool, path)`; report missing and extra entries, and wrong
+     `write` or `egress` flags. The agent nests reaches under servers; a reach the tool
+     itself makes is expected under `server: null`, so the comparison maps the agent's
+     pseudo-server for tool-native reach (whatever name discovery uses) to `null`.
+   - **Findings**: match on `(path, rule_id)`. Found = expected and reported; a reported
+     line that differs is "found, wrong line", not a miss. Missed = expected and not
+     reported. False positive = reported, not expected and not in `may_report`; any
+     finding under a `must_not_report` path counts as a false positive with that reason.
+   - **Privacy checks**: no generated secret value appears in the agent's output or upload
+     body (rebuild with the same seed to get the values in memory, as the tests do).
+4. Record the counts (found, missed, false positives per reason) in the validation report.
