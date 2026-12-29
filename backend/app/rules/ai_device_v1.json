@@ -1,0 +1,34 @@
+{
+  "ruleset": "ai_device",
+  "version": "1",
+  "rules": [
+    {
+      "id": "AI-001",
+      "title": "Secret reachable by an AI tool",
+      "subject": "file",
+      "severity": "highest_open_secret",
+      "fix": "Move the secret out of the folder, for example into the Keychain or a secret manager, or remove the folder from the tool's allowed folders."
+    },
+    {
+      "id": "AI-002",
+      "title": "AI tool can read your whole home folder",
+      "subject": "folder",
+      "severity": "medium_high_if_tool_egress",
+      "fix": "Give the tool only the project folders it needs instead of your whole home folder."
+    },
+    {
+      "id": "AI-003",
+      "title": "AI tool can change a folder that holds secrets",
+      "subject": "folder",
+      "severity": "medium_high_if_high_secret",
+      "fix": "Give the tool read-only access where it allows that, or move the secrets out of the folder."
+    },
+    {
+      "id": "AI-004",
+      "title": "Secret reachable by an AI tool that can send data out",
+      "subject": "file",
+      "severity": "high_medium_if_all_secrets_low",
+      "fix": "Move the secret out of reach, or remove the server that sends data out. If the tool may already have read the secret, rotate it."
+    }
+  ]
+}

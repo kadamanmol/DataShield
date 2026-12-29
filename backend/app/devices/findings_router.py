@@ -17,6 +17,7 @@ from app.devices import ratelimit
 from app.devices.dependencies import DeviceContext, get_device
 from app.devices.findings_schemas import MAX_BODY_BYTES, FindingsUpload, FindingsUploadResponse
 from app.devices.findings_service import ingest
+from app.rules.ai_device import RiskCounts
 
 log = logging.getLogger("datashield.devices")
 
@@ -46,6 +47,17 @@ async def read_limited_body(request: Request) -> bytes:
             raise _too_large()
         parts.append(part)
     return b"".join(parts)
+
+
+def _risk_counts(risks: RiskCounts | None) -> dict:
+    """Risk counts for the audit trail: numbers per rule only, never paths or tools."""
+    if risks is None:
+        return {}
+    return {
+        "risks": risks.risks,
+        "resolved_risks": risks.resolved_risks,
+        "risks_by_rule": dict(sorted(risks.by_rule.items())),
+    }
 
 
 @router.post("/findings", response_model=FindingsUploadResponse)
@@ -79,6 +91,7 @@ def upload_findings(
                 "batch_id": str(body.batch_id),
                 "complete": body.complete,
                 **result.counts.model_dump(),
+                **_risk_counts(result.risks),
             },
             request_id=getattr(request.state, "request_id", None),
         )
