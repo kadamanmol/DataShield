@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "remote-http": { "type": "http", "url": "https://api.example.com/mcp", "headers": { "X-Api-Key": "placeholder-mcpjson-header" } },
+    "broken": "not an object",
+    "nocmd": { "args": ["x"] }
+  }
+}

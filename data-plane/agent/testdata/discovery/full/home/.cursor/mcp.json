@@ -1,0 +1,6 @@
+{
+  "mcpServers": {
+    "browser": { "command": "npx", "args": ["-y", "@playwright/mcp@latest"] },
+    "fs-home": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "${userHome}"] }
+  }
+}
