@@ -1,0 +1,100 @@
+// Package config reads and writes the agent's settings file.
+//
+// The file holds no secrets: only the server address and the ids the server gave at enrollment.
+// The private key lives in the key store (the macOS Keychain).
+package config
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+)
+
+// Config is what the agent remembers between runs.
+type Config struct {
+	ServerURL      string `json:"server_url"`
+	DeviceID       string `json:"device_id"`
+	CredentialID   string `json:"credential_id"`
+	OrganizationID string `json:"organization_id"`
+}
+
+// ErrNotEnrolled means there is no settings file yet.
+var ErrNotEnrolled = errors.New("this device is not enrolled; run `datashield-agent enroll`")
+
+// DefaultPath is ~/Library/Application Support/DataShield/agent.json on macOS
+// (os.UserConfigDir picks the right folder on each platform).
+func DefaultPath() (string, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "DataShield", "agent.json"), nil
+}
+
+// Load reads the settings file.
+func Load(path string) (Config, error) {
+	var c Config
+	raw, err := os.ReadFile(path) // #nosec G304 -- path is the agent's own settings file
+	if errors.Is(err, os.ErrNotExist) {
+		return c, ErrNotEnrolled
+	}
+	if err != nil {
+		return c, err
+	}
+	if err := json.Unmarshal(raw, &c); err != nil {
+		return c, fmt.Errorf("settings file %s is not valid: %w", path, err)
+	}
+	if c.DeviceID == "" || c.CredentialID == "" || c.ServerURL == "" {
+		return c, ErrNotEnrolled
+	}
+	return c, nil
+}
+
+// Save writes the settings file atomically with owner-only permissions.
+func Save(path string, c Config) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	raw, err := json.MarshalIndent(c, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, append(raw, '\n'), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+// Remove deletes the settings file. A missing file is not an error.
+func Remove(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// ValidateServerURL accepts https URLs, and plain http only for localhost (local development).
+func ValidateServerURL(raw string) (string, error) {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return "", fmt.Errorf("server URL %q is not a valid URL", raw)
+	}
+	switch u.Scheme {
+	case "https":
+	case "http":
+		h := u.Hostname()
+		if h != "localhost" && h != "127.0.0.1" && h != "::1" {
+			return "", errors.New("server URL must use https (http is allowed only for localhost)")
+		}
+	default:
+		return "", errors.New("server URL must start with https://")
+	}
+	u.Path = ""
+	u.RawQuery = ""
+	u.Fragment = ""
+	return u.String(), nil
+}

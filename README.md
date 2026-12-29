@@ -27,7 +27,8 @@ built milestone by milestone.
 | CI (ruff, bandit, pytest on real Postgres) | done; passing on GitHub |
 | Docker Compose / Dockerfile | written; **not yet run** (authored where Docker was unavailable) |
 | Device enrollment, device login, shared exposure tables (M1 backend) | done, tested |
-| Next.js dashboard shell | **Milestone 2** |
+| macOS device agent: enroll, Keychain key, heartbeats, LaunchAgent (M2, `data-plane/agent`) | done, tested; builds unsigned |
+| Dashboard: login, organization switcher, Devices page (M1 pages) | **next** |
 
 ## Quick start
 
@@ -44,7 +45,8 @@ Without Docker (needs local PostgreSQL 16 with a superuser matching `.env`, and 
 cd backend && pip install -e ".[dev]"
 cd ..
 make backend-dev              # migrate + run API with autoreload
-make test                     # 61 tests, real PostgreSQL
+make test                     # 63 backend tests, real PostgreSQL
+cd data-plane/agent && make test   # Go agent tests
 make lint
 ```
 
@@ -72,5 +74,5 @@ password `synthetic-demo-password`.
 
 ## Layout
 
-`backend/` control-plane API · `frontend/` (M2) · `data-plane/` (device agent, phase 3) · `workers/`, `ml/` (later phases) ·
+`backend/` control-plane API · `frontend/` (dashboard, next) · `data-plane/` (device agent in `data-plane/agent`) · `workers/`, `ml/` (later phases) ·
 `infrastructure/` · `synthetic-environment/` · `docs/` · `.github/workflows/`

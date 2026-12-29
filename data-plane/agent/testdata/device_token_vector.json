@@ -1,0 +1,10 @@
+{
+  "_comment": "Shared device-token test vector. Go (devicetoken) must produce token exactly; the backend must accept it. Test key only; never use it for anything real.",
+  "credential_id": "0b5f8a3e-6c1d-4e2a-9f7b-1a2b3c4d5e6f",
+  "device_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "iat": 1798500000,
+  "jti": "00112233445566778899aabbccddeeff",
+  "public_key_b64": "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
+  "seed_hex": "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+  "token": "eyJhbGciOiJFZERTQSIsImtpZCI6IjBiNWY4YTNlLTZjMWQtNGUyYS05ZjdiLTFhMmIzYzRkNWU2ZiIsInR5cCI6IkpXVCJ9.eyJhdWQiOiJkYXRhc2hpZWxkLWRldmljZS1hcGkiLCJleHAiOjE3OTg1MDAxMjAsImlhdCI6MTc5ODUwMDAwMCwianRpIjoiMDAxMTIyMzM0NDU1NjY3Nzg4OTlhYWJiY2NkZGVlZmYiLCJzdWIiOiI3YzllNjY3OS03NDI1LTQwZGUtOTQ0Yi1lMDdmYzFmOTBhZTcifQ.i42_e8C3LiBZ3271nGZiGdwPT8xy4NsGMapPn0LCTmS-NE6FOl8cNSYZ57AqKDWZ5KrJtlVykP7IwepnwLrbCA"
+}

@@ -33,7 +33,7 @@
 3. Add cross-tenant cases to `tests/test_rls.py`. `test_every_tenant_owned_table_has_forced_rls`
    fails CI automatically if step 2 is forgotten.
 
-## Devices (M1)
+## Devices (M1 backend, M2 agent)
 Devices are machines, not users, so they never use the 15-minute user tokens.
 1. An admin creates a one-time enrollment token (`POST /v1/organizations/{org_id}/device-enrollment-tokens`).
    It is shown once; only its SHA-256 is stored. Default lifetime: 60 minutes.
@@ -56,6 +56,12 @@ forced RLS hides every tenant row. Two read-only policies allow exactly that and
 
 **Tenant-scoped foreign keys.** New tables reference each other through `(organization_id, id)`
 pairs, so a row can never point at another tenant's device, asset or accessor.
+
+**On the device (M2 agent).** The private key's seed is stored only in the user's login Keychain
+(item `dev.datashield.agent`, no other app granted silent access) and is saved only after the server
+accepts the enrollment. The settings file holds ids and the server URL, never secrets, with mode 0600.
+The agent signs a fresh token for every call (2-minute lifetime, random `jti`) and talks only https,
+except to localhost. A Go/Python test vector proves both sides agree on the token format.
 
 **Known gap:** device token `jti` values are not yet checked for replay (tokens live at most 300
 seconds over TLS). Replay protection is planned with the events endpoint in M5.

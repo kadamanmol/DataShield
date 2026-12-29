@@ -1,0 +1,201 @@
+// Command datashield-agent is the DataShield device agent.
+//
+//	datashield-agent enroll --server https://api.example.com --token dsenr_...
+//	datashield-agent run
+//	datashield-agent status
+//	datashield-agent version
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"os/exec"
+	"os/signal"
+	"runtime"
+	"strings"
+	"syscall"
+	"time"
+
+	"datashield/agent/internal/client"
+	"datashield/agent/internal/config"
+	"datashield/agent/internal/keystore"
+	"datashield/agent/internal/runner"
+)
+
+// version is set at build time with -ldflags "-X main.version=...".
+var version = "dev"
+
+const usage = `DataShield device agent
+
+Usage:
+  datashield-agent enroll --server URL [--token TOKEN] [--name NAME]
+  datashield-agent run
+  datashield-agent status
+  datashield-agent version
+
+The enrollment token can also be given in DATASHIELD_ENROLLMENT_TOKEN, which keeps it out of
+your shell history.
+`
+
+func main() {
+	os.Exit(realMain(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+func realMain(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprint(stderr, usage)
+		return 2
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	var err error
+	switch args[0] {
+	case "enroll":
+		err = cmdEnroll(ctx, args[1:], stdout)
+	case "run":
+		err = cmdRun(ctx, stderr)
+	case "status":
+		err = cmdStatus(ctx, stdout)
+	case "version", "--version", "-v":
+		fmt.Fprintln(stdout, version)
+	case "help", "--help", "-h":
+		fmt.Fprint(stdout, usage)
+	default:
+		fmt.Fprintf(stderr, "unknown command %q\n\n%s", args[0], usage)
+		return 2
+	}
+	if errors.Is(err, runner.ErrRevoked) {
+		fmt.Fprintln(stderr, err)
+		return 0 // a clean stop: launchd must not restart a revoked agent
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+	return 0
+}
+
+func cmdEnroll(ctx context.Context, args []string, stdout io.Writer) error {
+	fs := flag.NewFlagSet("enroll", flag.ContinueOnError)
+	server := fs.String("server", "", "control plane URL, for example https://api.example.com")
+	token := fs.String("token", "", "one-time enrollment token from your admin")
+	name := fs.String("name", "", "device name shown to admins (default: this computer's name)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *token == "" {
+		*token = os.Getenv("DATASHIELD_ENROLLMENT_TOKEN")
+	}
+	if *server == "" || *token == "" {
+		return errors.New("enroll needs --server and an enrollment token (--token or DATASHIELD_ENROLLMENT_TOKEN)")
+	}
+	serverURL, err := config.ValidateServerURL(*server)
+	if err != nil {
+		return err
+	}
+	cfgPath, err := config.DefaultPath()
+	if err != nil {
+		return err
+	}
+	d := thisDevice()
+	if *name != "" {
+		d.Name = *name
+	}
+	cfg, err := runner.Enroll(ctx, client.New(serverURL), keystore.Default(), cfgPath, serverURL, *token, d)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "Enrolled %q as device %s.\nSettings: %s\n", d.Name, cfg.DeviceID, cfgPath)
+	return nil
+}
+
+func load() (config.Config, keystore.Store, error) {
+	cfgPath, err := config.DefaultPath()
+	if err != nil {
+		return config.Config{}, nil, err
+	}
+	cfg, err := config.Load(cfgPath)
+	return cfg, keystore.Default(), err
+}
+
+func cmdRun(ctx context.Context, stderr io.Writer) error {
+	cfg, ks, err := load()
+	if err != nil {
+		return err
+	}
+	key, err := ks.Load()
+	if err != nil {
+		return fmt.Errorf("%w (enroll again to make a new key)", err)
+	}
+	h := &runner.Heartbeater{
+		Client: client.New(cfg.ServerURL),
+		Key:    key,
+		Config: cfg,
+		Device: thisDevice(),
+		Log:    slog.New(slog.NewTextHandler(stderr, nil)),
+	}
+	return h.Run(ctx)
+}
+
+func cmdStatus(ctx context.Context, stdout io.Writer) error {
+	cfg, ks, err := load()
+	if errors.Is(err, config.ErrNotEnrolled) {
+		fmt.Fprintln(stdout, "Not enrolled.")
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "Server:  %s\nDevice:  %s\n", cfg.ServerURL, cfg.DeviceID)
+	key, err := ks.Load()
+	if err != nil {
+		fmt.Fprintln(stdout, "Key:     missing (enroll again)")
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	h := &runner.Heartbeater{Client: client.New(cfg.ServerURL), Key: key, Config: cfg, Device: thisDevice()}
+	switch err := h.Once(ctx); {
+	case err == nil:
+		fmt.Fprintln(stdout, "Status:  connected")
+	case errors.Is(err, client.ErrUnauthorized):
+		fmt.Fprintln(stdout, "Status:  not accepted (revoked, or this computer's clock is off)")
+	default:
+		fmt.Fprintf(stdout, "Status:  server unreachable (%v)\n", err)
+	}
+	return nil
+}
+
+func thisDevice() runner.Device {
+	name, _ := os.Hostname()
+	return runner.Device{
+		Name:         strings.TrimSuffix(name, ".local"),
+		Platform:     platform(),
+		OSVersion:    osVersion(),
+		AgentVersion: version,
+	}
+}
+
+func platform() string {
+	if runtime.GOOS == "darwin" {
+		return "macos"
+	}
+	return runtime.GOOS
+}
+
+func osVersion() string {
+	if runtime.GOOS != "darwin" {
+		return ""
+	}
+	out, err := exec.Command("/usr/bin/sw_vers", "-productVersion").Output() // #nosec G204 -- fixed command
+	if err != nil {
+		return ""
+	}
+	return "macOS " + strings.TrimSpace(string(out))
+}
