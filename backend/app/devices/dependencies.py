@@ -2,8 +2,8 @@
 
 The tenant is derived ONLY from the device's credential row, never from anything the device
 sends. Order matters: look up the credential through the narrow lookup policy, verify the
-signature, clear the lookup setting, then set the organization context and load the device
-under ordinary RLS.
+signature, clear the lookup setting, then set the organization context, record the token's
+jti (a reused jti is refused: replay protection) and load the device under ordinary RLS.
 """
 
 import logging
@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.database.session import get_db, set_org_context
 from app.devices.models import Device, DeviceCredential
+from app.devices.replay import TokenReplayed, record_token_use
 from app.devices.security import DeviceTokenError, read_credential_id, verify_device_token
 
 log = logging.getLogger("datashield.devices")
@@ -65,8 +66,19 @@ def get_device(
     if device_id != cred.device_id:
         raise _unauthorized()
 
-    set_org_context(db, cred.organization_id)
+    credential_id, organization_id = cred.id, cred.organization_id
+    set_org_context(db, organization_id)
+    try:
+        record_token_use(db, creds.credentials, credential_id, organization_id)
+    except TokenReplayed:
+        db.rollback()
+        log.warning("device token refused: jti reused or unusable credential=%s", credential_id)
+        raise _unauthorized() from None
+    # Commit the use now, so it counts even if the request fails later. The commit ends the
+    # transaction and with it the transaction-local tenant setting, so set it again.
+    db.commit()
+    set_org_context(db, organization_id)
     device = db.execute(select(Device).where(Device.id == device_id)).scalar_one_or_none()
     if device is None or device.status != "active":
         raise _unauthorized()
-    return DeviceContext(db, device, cred.organization_id, cred.id)
+    return DeviceContext(db, device, organization_id, credential_id)
