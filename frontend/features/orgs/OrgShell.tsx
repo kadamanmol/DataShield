@@ -1,0 +1,75 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { createContext, useContext, useId } from "react";
+
+import { useOrganizations } from "@/hooks/useOrganizations";
+import type { Organization } from "@/lib/types";
+
+import { SyntheticBadge } from "./SyntheticBadge";
+
+const CurrentOrgContext = createContext<Organization | null>(null);
+
+/** The organization picked in the URL (/orgs/[orgId]/...), with the caller's role. */
+export function useCurrentOrg(): Organization | null {
+  return useContext(CurrentOrgContext);
+}
+
+/** Wraps every /orgs/[orgId] page: organization switcher plus the current org in context. */
+export function OrgShell({ orgId, children }: { orgId: string; children: React.ReactNode }) {
+  const { organizations, error } = useOrganizations();
+  const router = useRouter();
+  const selectId = useId();
+
+  if (error) {
+    return (
+      <p className="alert alert-error" role="alert">
+        {error}
+      </p>
+    );
+  }
+  if (organizations === null) {
+    return (
+      <p className="muted" role="status">
+        Loading…
+      </p>
+    );
+  }
+  const current = organizations.find((o) => o.id === orgId) ?? null;
+  if (!current) {
+    return (
+      <section className="narrow">
+        <h1>Organization not found</h1>
+        <p>
+          It doesn&apos;t exist or you aren&apos;t a member. <Link href="/orgs">Choose another organization</Link>.
+        </p>
+      </section>
+    );
+  }
+
+  return (
+    <CurrentOrgContext.Provider value={current}>
+      <div className="org-bar">
+        <label htmlFor={selectId} className="field-label">
+          Organization
+        </label>
+        <select
+          id={selectId}
+          value={current.id}
+          onChange={(e) => router.push(`/orgs/${encodeURIComponent(e.target.value)}/devices`)}
+        >
+          {organizations.map((o) => (
+            <option key={o.id} value={o.id}>
+              {o.name}
+              {o.is_synthetic ? " (synthetic)" : ""}
+            </option>
+          ))}
+        </select>
+        <span className="muted small">Your role: {current.role}</span>
+        {current.is_synthetic && <SyntheticBadge />}
+      </div>
+      {children}
+    </CurrentOrgContext.Provider>
+  );
+}

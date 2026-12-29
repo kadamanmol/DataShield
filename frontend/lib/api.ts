@@ -1,0 +1,169 @@
+// Client for the DataShield control plane API.
+//
+// The browser calls same-origin /api/*; next.config.ts rewrites that to BACKEND_URL, so the
+// backend needs no CORS change. Errors come back as
+// {"error": {"code", "message", "request_id", "details"?}} (backend/app/common/errors.py).
+
+import { clearToken, getToken, setToken } from "./auth";
+import type { Device, EnrollmentToken, ErrorDetail, Organization, TokenResponse } from "./types";
+
+export const API_BASE = "/api";
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly requestId: string | null;
+  readonly details: ErrorDetail[] | undefined;
+
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    requestId: string | null = null,
+    details?: ErrorDetail[],
+  ) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+    this.requestId = requestId;
+    this.details = details;
+  }
+}
+
+const FALLBACK_MESSAGES: Record<number, string> = {
+  401: "Your session has ended. Please sign in again.",
+  403: "You don't have permission to do that.",
+  404: "Not found.",
+  429: "Too many requests. Please wait a moment and try again.",
+};
+
+/** Turn any non-2xx response into an ApiError, using the backend's error envelope if present. */
+export async function parseError(response: Response): Promise<ApiError> {
+  const requestIdHeader = response.headers.get("x-request-id");
+  let body: unknown = null;
+  try {
+    body = await response.json();
+  } catch {
+    // not JSON (proxy error page, empty body, ...)
+  }
+  const envelope =
+    body && typeof body === "object" && "error" in body
+      ? (body as { error: unknown }).error
+      : null;
+  if (envelope && typeof envelope === "object") {
+    const e = envelope as Record<string, unknown>;
+    const message =
+      typeof e.message === "string" && e.message
+        ? e.message
+        : (FALLBACK_MESSAGES[response.status] ?? `Request failed (${response.status})`);
+    return new ApiError(
+      response.status,
+      typeof e.code === "string" ? e.code : "error",
+      message,
+      typeof e.request_id === "string" ? e.request_id : requestIdHeader,
+      Array.isArray(e.details) ? (e.details as ErrorDetail[]) : undefined,
+    );
+  }
+  const message =
+    FALLBACK_MESSAGES[response.status] ??
+    (response.status >= 500
+      ? "The DataShield server had a problem. Please try again."
+      : `Request failed (${response.status})`);
+  return new ApiError(response.status, "error", message, requestIdHeader);
+}
+
+type UnauthorizedHandler = () => void;
+let onUnauthorized: UnauthorizedHandler | null = null;
+
+/** Called (after the token is cleared) whenever an authenticated request gets a 401. */
+export function setUnauthorizedHandler(handler: UnauthorizedHandler | null): void {
+  onUnauthorized = handler;
+}
+
+interface RequestOptions {
+  method?: "GET" | "POST" | "PATCH" | "DELETE";
+  body?: unknown;
+  /** Send the access token and treat 401 as "signed out" (default true). */
+  auth?: boolean;
+  signal?: AbortSignal;
+}
+
+export async function apiFetch<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const { method = "GET", body, auth = true, signal } = options;
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+
+  if (auth) {
+    const token = getToken();
+    if (!token) {
+      clearToken();
+      onUnauthorized?.();
+      throw new ApiError(401, "unauthorized", FALLBACK_MESSAGES[401]);
+    }
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      credentials: "same-origin",
+      cache: "no-store",
+      signal,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") throw err;
+    throw new ApiError(0, "network_error", "Can't reach the DataShield server. Check your connection and try again.");
+  }
+
+  if (!response.ok) {
+    const error = await parseError(response);
+    if (auth && response.status === 401) {
+      clearToken();
+      onUnauthorized?.();
+    }
+    throw error;
+  }
+  if (response.status === 204) return undefined as T;
+  return (await response.json()) as T;
+}
+
+const seg = (value: string) => encodeURIComponent(value);
+
+// ---------------------------------------------------------------- endpoints
+
+export async function login(email: string, password: string): Promise<void> {
+  const res = await apiFetch<TokenResponse>("/v1/auth/login", {
+    method: "POST",
+    body: { email, password },
+    auth: false,
+  });
+  setToken(res.access_token, res.expires_in);
+}
+
+export function logout(): void {
+  clearToken(); // access tokens are short-lived JWTs; there is no server-side session to end
+}
+
+export function listOrganizations(signal?: AbortSignal): Promise<Organization[]> {
+  return apiFetch<Organization[]>("/v1/organizations", { signal });
+}
+
+export function listDevices(orgId: string, signal?: AbortSignal): Promise<Device[]> {
+  return apiFetch<Device[]>(`/v1/organizations/${seg(orgId)}/devices`, { signal });
+}
+
+export function createEnrollmentToken(orgId: string): Promise<EnrollmentToken> {
+  return apiFetch<EnrollmentToken>(`/v1/organizations/${seg(orgId)}/device-enrollment-tokens`, {
+    method: "POST",
+  });
+}
+
+export function revokeDevice(orgId: string, deviceId: string): Promise<Device> {
+  return apiFetch<Device>(`/v1/organizations/${seg(orgId)}/devices/${seg(deviceId)}/revoke`, {
+    method: "POST",
+  });
+}
