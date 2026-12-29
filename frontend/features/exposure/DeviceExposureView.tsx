@@ -11,11 +11,13 @@ import {
   isFileEvidence,
   isFolderEvidence,
   isWorstCase,
+  normalizeExposure,
   pluralize,
   ruleName,
   serverLabel,
   severityLabel,
   toolName,
+  uniqueKeys,
 } from "@/lib/exposure";
 import { formatDateTime, formatRelative, platformLabel } from "@/lib/format";
 import type {
@@ -53,8 +55,10 @@ type LoadState =
   | { kind: "error"; message: string }
   | { kind: "ready"; data: DeviceExposure };
 
-function Time({ iso, relative = false }: { iso: string | null; relative?: boolean }) {
-  if (!iso) return <>never</>;
+function Time({ iso, relative = false, empty = "never" }: { iso: string | null; relative?: boolean; empty?: string }) {
+  if (!iso) return <>{empty}</>;
+  // An unparseable date is shown as a dash, never put in the machine-readable attribute.
+  if (Number.isNaN(new Date(iso).getTime())) return <>—</>;
   return (
     <time dateTime={iso} title={formatDateTime(iso)}>
       {relative ? formatRelative(iso) : formatDateTime(iso)}
@@ -76,7 +80,11 @@ export function DeviceExposureView({ orgId, deviceId }: { orgId: string; deviceI
   useEffect(() => {
     const controller = new AbortController();
     getDeviceExposure(orgId, deviceId, status, controller.signal)
-      .then((exposure) => {
+      .then((raw) => {
+        // A newer request (another status filter, a reload) replaced this one: drop the stale answer,
+        // or it would overwrite the newer data and leave the page stuck on "Loading…".
+        if (controller.signal.aborted) return;
+        const exposure = normalizeExposure(raw);
         setData(exposure);
         setResult({ key: requestKey, outcome: { kind: "ready", data: exposure } });
       })
@@ -136,7 +144,7 @@ export function DeviceExposureView({ orgId, deviceId }: { orgId: string; deviceI
   }
 
   const { device, summary, tools, findings, risks } = data;
-  const scanned = device.last_upload_at !== null;
+  const scanned = device.last_upload_at != null;
   // A backend with the AI rules sends `risks`: then "Fix these first" lists its open AI-004 risks.
   // An older backend doesn't, and the page falls back to working out the worst case itself.
   const fixFirst = risks ? fixFirstRisks(risks) : null;
@@ -198,6 +206,7 @@ export function DeviceExposureView({ orgId, deviceId }: { orgId: string; deviceI
 
 function WorstCase({ findings, tools }: { findings: ExposureFinding[]; tools: ExposureTool[] }) {
   const shown = findings.slice(0, 5);
+  const keys = uniqueKeys(shown, (f) => f.id);
   return (
     <section className="panel panel-danger" aria-labelledby="worst-case-heading">
       <h2 id="worst-case-heading">Fix these first</h2>
@@ -208,8 +217,8 @@ function WorstCase({ findings, tools }: { findings: ExposureFinding[]; tools: Ex
         in a folder that an AI tool can read, and that tool can also send data off this device.
       </p>
       <ul className="plain-list">
-        {shown.map((f) => (
-          <li key={f.id}>
+        {shown.map((f, i) => (
+          <li key={keys[i]}>
             <strong>{ruleName(f.rule_id)}</strong> in <code className="path">{location(f)}</code>, reachable by{" "}
             {f.reachable_by
               .filter(canSendOut)
@@ -233,6 +242,7 @@ function WorstCase({ findings, tools }: { findings: ExposureFinding[]; tools: Ex
 /** "Fix these first" from the API's open AI-004 risks (high first). */
 function FixFirstRisks({ risks, tools }: { risks: ExposureRisk[]; tools: ExposureTool[] }) {
   const shown = risks.slice(0, 5);
+  const keys = uniqueKeys(shown, (r) => r.id);
   return (
     <section className="panel panel-danger" aria-labelledby="worst-case-heading">
       <h2 id="worst-case-heading">Fix these first</h2>
@@ -241,11 +251,11 @@ function FixFirstRisks({ risks, tools }: { risks: ExposureRisk[]; tools: Exposur
         AI tool can read, and that tool can also send data off this device.
       </p>
       <ul className="plain-list">
-        {shown.map((r) => {
+        {shown.map((r, i) => {
           const evidence = isFileEvidence(r.evidence) ? r.evidence : null;
           const senders = evidence?.reachable_by.filter(canSendOut) ?? [];
           return (
-            <li key={r.id}>
+            <li key={keys[i]}>
               <SeverityBadge severity={r.severity} />{" "}
               <strong>{evidence ? secretNames(evidence) : r.title}</strong> in{" "}
               <code className="path">{riskFileLocation(r)}</code>
@@ -325,6 +335,7 @@ function RisksSection({
   busy: boolean;
   scanned: boolean;
 }) {
+  const keys = uniqueKeys(risks, (r) => r.id);
   return (
     <section aria-labelledby="risks-heading" className="section" aria-busy={busy}>
       <div className="section-header">
@@ -341,8 +352,14 @@ function RisksSection({
         <p className="muted">{scanned ? EMPTY_RISKS[status] : "Nothing yet: no scan has been uploaded."}</p>
       ) : (
         <ul className="plain-list risk-list" aria-label={`${STATUS_OPTIONS.find((o) => o.value === status)?.label} risks`}>
-          {risks.map((r) => (
-            <RiskItem key={r.id} risk={r} tools={tools} showStatus={status !== "open"} />
+          {risks.map((r, i) => (
+            <RiskItem
+              key={keys[i]}
+              risk={r}
+              tools={tools}
+              // Under "Open" a risk with another status (e.g. a newer backend's "suppressed") says so.
+              showStatus={status !== "open" || r.status !== "open"}
+            />
           ))}
         </ul>
       )}
@@ -398,7 +415,7 @@ function RiskItem({ risk, tools, showStatus }: { risk: ExposureRisk; tools: Expo
         </div>
       </dl>
       <p className="muted small">
-        First seen <Time iso={risk.first_seen_at} /> · Last seen <Time iso={risk.last_seen_at} />
+        First seen <Time iso={risk.first_seen_at} empty="—" /> · Last seen <Time iso={risk.last_seen_at} empty="—" />
       </p>
     </li>
   );
@@ -406,6 +423,7 @@ function RiskItem({ risk, tools, showStatus }: { risk: ExposureRisk; tools: Expo
 
 function FileEvidence({ evidence, tools }: { evidence: FileRiskEvidence; tools: ExposureTool[] }) {
   const secrets = evidence.secrets;
+  const accessKeys = uniqueKeys(evidence.reachable_by, (a) => `${a.tool_id}/${a.server}`);
   return (
     <>
       <p className="risk-line">
@@ -429,8 +447,8 @@ function FileEvidence({ evidence, tools }: { evidence: FileRiskEvidence; tools: 
         <>
           <p className="risk-line">Readable by:</p>
           <ul className="plain-list access-list" aria-label="AI tools that can read this file">
-            {evidence.reachable_by.map((a) => (
-              <li key={`${a.tool_id}/${a.server}`}>
+            {evidence.reachable_by.map((a, i) => (
+              <li key={accessKeys[i]}>
                 {toolName(a.tool_id, tools)} · {serverLabel(a.server)}
                 {a.write ? " · can change files" : ""}
                 {a.egress ? (
@@ -498,13 +516,16 @@ function SummaryCards({ summary }: { summary: DeviceExposure["summary"] }) {
             <SeverityBreakdown counts={summary.by_severity} />
           </dd>
         </div>
-        {summary.open_risks !== undefined && (
+        {summary.open_risks != null && (
           <div className="card">
             <dt>Open risks</dt>
             <dd className="card-value">{summary.open_risks}</dd>
-            <dd>
-              <SeverityBreakdown counts={summary.risks_by_severity ?? { high: 0, medium: 0, low: 0 }} />
-            </dd>
+            {/* Without the breakdown, show none rather than a "None" that contradicts the count. */}
+            {summary.risks_by_severity && (
+              <dd>
+                <SeverityBreakdown counts={summary.risks_by_severity} />
+              </dd>
+            )}
           </div>
         )}
       </dl>
@@ -513,62 +534,71 @@ function SummaryCards({ summary }: { summary: DeviceExposure["summary"] }) {
 }
 
 function ToolsSection({ tools }: { tools: ExposureTool[] }) {
+  const keys = uniqueKeys(tools, (t) => t.tool_id);
   return (
     <section aria-labelledby="tools-heading" className="section">
       <h2 id="tools-heading">AI tools and what they can reach</h2>
       {tools.length === 0 ? (
         <p className="muted">The last scan found no AI tools on this device.</p>
       ) : (
-        tools.map((tool) => (
-          <article key={tool.tool_id} className="panel tool" aria-labelledby={`tool-${tool.tool_id}`}>
-            <h3 id={`tool-${tool.tool_id}`}>
-              {tool.name}
-              {tool.egress && (
-                <>
-                  {" "}
-                  <EgressBadge />
-                </>
-              )}
-            </h3>
-            {tool.servers.length === 0 ? (
-              <p className="muted small">No servers or folders found for this tool.</p>
-            ) : (
-              <ul className="plain-list servers">
-                {tool.servers.map((server) => (
-                  <li key={server.name} className="server">
-                    <h4>
-                      {serverLabel(server.name)} {server.egress && <EgressBadge />}
-                    </h4>
-                    {server.reaches.length === 0 ? (
-                      <p className="muted small">No folders found.</p>
-                    ) : (
-                      <ul className="plain-list reaches" aria-label={`Folders ${serverLabel(server.name)} can reach`}>
-                        {server.reaches.map((reach) => (
-                          <li key={reach.folder_path} className="reach">
-                            <code className="path">{reach.folder_path}</code>{" "}
-                            <span className="badge-row">
-                              <AccessBadge write={reach.write} />
-                              {reach.open_findings > 0 ? (
-                                <span className="badge badge-high">
-                                  {pluralize(reach.open_findings, "open finding")}
-                                </span>
-                              ) : (
-                                <span className="badge badge-ok">no open findings</span>
-                              )}
-                            </span>
-                            <span className="muted small reach-how">{howLabel(reach.how)}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </article>
-        ))
+        tools.map((tool, i) => <ToolPanel key={keys[i]} tool={tool} />)
       )}
     </section>
+  );
+}
+
+function ToolPanel({ tool }: { tool: ExposureTool }) {
+  // A generated id: a tool id may hold spaces or repeat, which would break aria-labelledby.
+  const headingId = useId();
+  const serverKeys = uniqueKeys(tool.servers, (s) => s.name);
+  return (
+    <article className="panel tool" aria-labelledby={headingId}>
+      <h3 id={headingId}>
+        {tool.name}
+        {tool.egress && (
+          <>
+            {" "}
+            <EgressBadge />
+          </>
+        )}
+      </h3>
+      {tool.servers.length === 0 ? (
+        <p className="muted small">No servers or folders found for this tool.</p>
+      ) : (
+        <ul className="plain-list servers">
+          {tool.servers.map((server, i) => {
+            const reachKeys = uniqueKeys(server.reaches, (r) => r.folder_path);
+            return (
+              <li key={serverKeys[i]} className="server">
+                <h4>
+                  {serverLabel(server.name)} {server.egress && <EgressBadge />}
+                </h4>
+                {server.reaches.length === 0 ? (
+                  <p className="muted small">No folders found.</p>
+                ) : (
+                  <ul className="plain-list reaches" aria-label={`Folders ${serverLabel(server.name)} can reach`}>
+                    {server.reaches.map((reach, j) => (
+                      <li key={reachKeys[j]} className="reach">
+                        <code className="path">{reach.folder_path}</code>{" "}
+                        <span className="badge-row">
+                          <AccessBadge write={reach.write} />
+                          {reach.open_findings > 0 ? (
+                            <span className="badge badge-high">{pluralize(reach.open_findings, "open finding")}</span>
+                          ) : (
+                            <span className="badge badge-ok">no open findings</span>
+                          )}
+                        </span>
+                        <span className="muted small reach-how">{howLabel(reach.how)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </article>
   );
 }
 
@@ -595,6 +625,8 @@ function FindingsSection({
   scanned: boolean;
   isFlagged: (f: ExposureFinding) => boolean;
 }) {
+  const rowKeys = uniqueKeys(findings, (f) => f.id);
+  const accessKeys = (f: ExposureFinding) => uniqueKeys(f.reachable_by, (a) => `${a.tool_id}/${a.server}`);
   return (
     <section aria-labelledby="findings-heading" className="section" aria-busy={busy}>
       <div className="section-header">
@@ -627,10 +659,11 @@ function FindingsSection({
               </tr>
             </thead>
             <tbody>
-              {findings.map((f) => {
+              {findings.map((f, i) => {
                 const worst = isFlagged(f);
+                const rowAccessKeys = accessKeys(f);
                 return (
-                  <tr key={f.id} className={worst ? "row-danger" : undefined}>
+                  <tr key={rowKeys[i]} className={worst ? "row-danger" : undefined}>
                     <td>
                       <span className="badge-row">
                         <SeverityBadge severity={f.severity} />
@@ -647,8 +680,8 @@ function FindingsSection({
                         <span className="muted">No AI tool now</span>
                       ) : (
                         <ul className="plain-list access-list">
-                          {f.reachable_by.map((a) => (
-                            <li key={`${a.tool_id}/${a.server}`}>
+                          {f.reachable_by.map((a, i) => (
+                            <li key={rowAccessKeys[i]}>
                               {toolName(a.tool_id, tools)} · {serverLabel(a.server)}
                               {a.write ? " · can change files" : ""}
                               {a.egress ? (
@@ -671,10 +704,10 @@ function FindingsSection({
                     </td>
                     {status !== "open" && <td>{statusLabel(f.status)}</td>}
                     <td>
-                      <Time iso={f.first_seen_at} />
+                      <Time iso={f.first_seen_at} empty="—" />
                     </td>
                     <td>
-                      <Time iso={f.last_seen_at} />
+                      <Time iso={f.last_seen_at} empty="—" />
                     </td>
                   </tr>
                 );
