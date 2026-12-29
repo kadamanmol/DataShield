@@ -5,7 +5,16 @@
 // {"error": {"code", "message", "request_id", "details"?}} (backend/app/common/errors.py).
 
 import { clearToken, getToken, setToken } from "./auth";
-import type { Device, EnrollmentToken, ErrorDetail, Organization, TokenResponse } from "./types";
+import type {
+  Device,
+  DeviceExposure,
+  EnrollmentToken,
+  ErrorDetail,
+  ExposureDeviceSummary,
+  FindingStatusFilter,
+  Organization,
+  TokenResponse,
+} from "./types";
 
 export const API_BASE = "/api";
 
@@ -166,4 +175,21 @@ export function revokeDevice(orgId: string, deviceId: string): Promise<Device> {
   return apiFetch<Device>(`/v1/organizations/${seg(orgId)}/devices/${seg(deviceId)}/revoke`, {
     method: "POST",
   });
+}
+
+export function listExposureDevices(orgId: string, signal?: AbortSignal): Promise<ExposureDeviceSummary[]> {
+  return apiFetch<ExposureDeviceSummary[]>(`/v1/organizations/${seg(orgId)}/exposure/devices`, { signal });
+}
+
+export function getDeviceExposure(
+  orgId: string,
+  deviceId: string,
+  status: FindingStatusFilter = "open",
+  signal?: AbortSignal,
+): Promise<DeviceExposure> {
+  const query = new URLSearchParams({ status }).toString();
+  return apiFetch<DeviceExposure>(
+    `/v1/organizations/${seg(orgId)}/devices/${seg(deviceId)}/exposure?${query}`,
+    { signal },
+  );
 }

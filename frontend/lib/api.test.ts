@@ -4,7 +4,9 @@ import {
   ApiError,
   apiFetch,
   createEnrollmentToken,
+  getDeviceExposure,
   listDevices,
+  listExposureDevices,
   login,
   logout,
   parseError,
@@ -121,6 +123,22 @@ describe("authenticated requests", () => {
     await revokeDevice("org-1", "d1");
     expect(fetchMock.mock.calls[1][0]).toBe("/api/v1/organizations/org-1/devices/d1/revoke");
     expect(fetchMock.mock.calls[1][1]?.method).toBe("POST");
+  });
+
+  it("uses the exposure read endpoints, asking for open findings by default", async () => {
+    setToken("jwt-1", 900);
+    fetchMock.mockImplementation(async () => jsonResponse(200, []));
+    await listExposureDevices("org-1");
+    await getDeviceExposure("org-1", "dev-1");
+    await getDeviceExposure("org-1", "dev-1", "resolved");
+    await getDeviceExposure("org-1", "dev-1", "all");
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "/api/v1/organizations/org-1/exposure/devices",
+      "/api/v1/organizations/org-1/devices/dev-1/exposure?status=open",
+      "/api/v1/organizations/org-1/devices/dev-1/exposure?status=resolved",
+      "/api/v1/organizations/org-1/devices/dev-1/exposure?status=all",
+    ]);
+    expect(fetchMock.mock.calls.every(([, init]) => (init?.method ?? "GET") === "GET")).toBe(true);
   });
 
   it("encodes path segments", async () => {

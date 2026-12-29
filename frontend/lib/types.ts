@@ -45,3 +45,90 @@ export const ADMIN_ROLES: readonly Role[] = ["owner", "admin"];
 export function canManageDevices(role: Role | null | undefined): boolean {
   return role != null && ADMIN_ROLES.includes(role);
 }
+
+// ------------------------------------------------ exposure ("What your AI can reach")
+// GET /v1/organizations/{org_id}/exposure/devices and
+// GET /v1/organizations/{org_id}/devices/{device_id}/exposure. Fingerprints and secret values
+// are never returned.
+
+export type Severity = "high" | "medium" | "low";
+export type FindingStatus = "open" | "resolved";
+/** Query parameter of the device exposure endpoint (default "open"). */
+export type FindingStatusFilter = FindingStatus | "all";
+
+export interface SeverityCounts {
+  high: number;
+  medium: number;
+  low: number;
+}
+
+export interface ExposureDeviceSummary {
+  device_id: string;
+  name: string;
+  platform: string;
+  status: "active" | "revoked" | string;
+  last_seen_at: string | null;
+  last_upload_at: string | null;
+  tools: number;
+  folders: number;
+  open_findings: number;
+  by_severity: SeverityCounts;
+}
+
+export interface ExposureReach {
+  folder_path: string;
+  write: boolean;
+  how: string;
+  open_findings: number;
+}
+
+export interface ExposureServer {
+  name: string; // "(built-in)" is the tool's own agent
+  egress: boolean; // can send data off the device
+  reaches: ExposureReach[];
+}
+
+export interface ExposureTool {
+  tool_id: string; // "claude-desktop" | "cursor" | "claude-code" | other
+  name: string;
+  servers: ExposureServer[];
+}
+
+export interface ExposureAccess {
+  tool_id: string;
+  server: string;
+  write: boolean;
+  egress: boolean;
+}
+
+export interface ExposureFinding {
+  id: string;
+  rule_id: string;
+  severity: Severity | string;
+  path: string;
+  line: number | null;
+  folder_path: string | null;
+  status: FindingStatus | string;
+  first_seen_at: string;
+  last_seen_at: string;
+  reachable_by: ExposureAccess[];
+}
+
+export interface DeviceExposure {
+  device: {
+    id: string;
+    name: string;
+    platform: string;
+    status: "active" | "revoked" | string;
+    last_seen_at: string | null;
+    last_upload_at: string | null;
+  };
+  summary: {
+    tools: number;
+    folders: number;
+    open_findings: number;
+    by_severity: SeverityCounts;
+  };
+  tools: ExposureTool[];
+  findings: ExposureFinding[];
+}

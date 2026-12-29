@@ -399,3 +399,169 @@ select {
   gap: 0.5rem;
   margin-top: 1rem;
 }
+
+/* Organization sections */
+.org-nav ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  list-style: none;
+  margin: -0.75rem 0 1.5rem;
+  padding: 0 0 0.5rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.org-nav a {
+  display: inline-block;
+  padding: 0.25rem 0;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.org-nav a[aria-current="page"] {
+  color: var(--text);
+  border-bottom: 3px solid var(--primary);
+}
+
+/* Exposure ("What your AI can reach") */
+.lead {
+  max-width: 75ch;
+  margin: 0 0 1.5rem;
+}
+
+.breadcrumb {
+  margin: 0 0 0.5rem;
+}
+
+.device-meta {
+  margin: -0.5rem 0 1rem;
+}
+
+.section {
+  margin-bottom: 2rem;
+}
+
+.section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.section-header h2 {
+  margin: 0;
+}
+
+.filter {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.badge-high {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.badge-high-solid {
+  background: var(--danger);
+  color: #fff;
+}
+
+.badge-row {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  vertical-align: middle;
+}
+
+.panel-danger {
+  border-color: var(--danger);
+  border-left-width: 6px;
+}
+
+.panel-danger h2 {
+  color: var(--danger);
+}
+
+.plain-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.panel-danger .plain-list li {
+  margin-bottom: 0.4rem;
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 1rem;
+  margin: 0 0 2rem;
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1rem 1.25rem;
+}
+
+.card dt {
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.card dd {
+  margin: 0;
+}
+
+.card-value {
+  font-size: 1.75rem;
+  font-weight: 700;
+}
+
+.tool h3 {
+  font-size: 1.05rem;
+  margin: 0 0 0.75rem;
+}
+
+.server + .server {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.server h4 {
+  font-size: 0.95rem;
+  margin: 0 0 0.5rem;
+}
+
+.reach {
+  padding: 0.35rem 0;
+}
+
+.reach-how {
+  display: block;
+}
+
+.path {
+  overflow-wrap: anywhere;
+}
+
+.table td.wrap {
+  white-space: normal;
+  min-width: 14rem;
+}
+
+.access-list li + li {
+  margin-top: 0.25rem;
+}
+
+.table tr.row-danger > * {
+  background: var(--danger-bg);
+}

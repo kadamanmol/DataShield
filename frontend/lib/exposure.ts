@@ -1,0 +1,75 @@
+// Plain-language labels for the exposure ("What your AI can reach") pages.
+
+import type { ExposureFinding, ExposureTool, Severity } from "./types";
+
+/** Secret rule IDs from the agent's scanner (docs: interfaces, internal/secrets). */
+const RULE_NAMES: Record<string, string> = {
+  "aws-access-key-id": "AWS access key ID",
+  "aws-secret-access-key": "AWS secret access key",
+  "github-token": "GitHub token",
+  "slack-token": "Slack token",
+  "stripe-secret-key": "Stripe secret key",
+  "openai-api-key": "OpenAI API key",
+  "anthropic-api-key": "Anthropic API key",
+  "private-key": "Private key (PEM)",
+  "gcp-service-account-key": "Google Cloud service account key",
+  "generic-secret-assignment": "Password, token or secret in a settings file",
+};
+
+/** A readable name for a scanner rule; unknown IDs are shown as they are. */
+export function ruleName(ruleId: string): string {
+  return RULE_NAMES[ruleId] ?? ruleId;
+}
+
+const TOOL_NAMES: Record<string, string> = {
+  "claude-desktop": "Claude Desktop",
+  cursor: "Cursor",
+  "claude-code": "Claude Code",
+};
+
+/** Tool name from the device's tool list, then the known IDs, then the raw ID. */
+export function toolName(toolId: string, tools: ExposureTool[] = []): string {
+  return tools.find((t) => t.tool_id === toolId)?.name ?? TOOL_NAMES[toolId] ?? toolId;
+}
+
+export const BUILT_IN_SERVER = "(built-in)";
+
+/** "(built-in)" is the tool's own agent, not an MCP server. */
+export function serverLabel(server: string): string {
+  return server === BUILT_IN_SERVER ? "Built-in agent" : server;
+}
+
+const HOW_LABELS: Record<string, string> = {
+  "mcp-filesystem-args": "Folder given to a file server",
+  "claude-code-project": "Claude Code project",
+  "claude-code-additional-dir": "Extra folder added to Claude Code",
+  "cursor-workspace": "Folder opened in Cursor",
+};
+
+/** How the tool got access to a folder, in plain words; unknown values shown as they are. */
+export function howLabel(how: string): string {
+  return HOW_LABELS[how] ?? how;
+}
+
+const SEVERITY_LABELS: Record<Severity, string> = { high: "High", medium: "Medium", low: "Low" };
+
+export function severityLabel(severity: string): string {
+  return SEVERITY_LABELS[severity as Severity] ?? severity;
+}
+
+/** The worst case: an open high-severity secret that a server able to send data out can reach. */
+export function isWorstCase(finding: ExposureFinding): boolean {
+  return (
+    finding.status === "open" &&
+    finding.severity === "high" &&
+    finding.reachable_by.some((access) => access.egress)
+  );
+}
+
+export function pluralize(count: number, one: string, many: string = `${one}s`): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+export function deviceExposureHref(orgId: string, deviceId: string): string {
+  return `/orgs/${encodeURIComponent(orgId)}/devices/${encodeURIComponent(deviceId)}/exposure`;
+}

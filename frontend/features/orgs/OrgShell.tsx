@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useId } from "react";
 
 import { useOrganizations } from "@/hooks/useOrganizations";
@@ -20,6 +20,7 @@ export function useCurrentOrg(): Organization | null {
 export function OrgShell({ orgId, children }: { orgId: string; children: React.ReactNode }) {
   const { organizations, error } = useOrganizations();
   const router = useRouter();
+  const pathname = usePathname() ?? "";
   const selectId = useId();
 
   if (error) {
@@ -57,7 +58,7 @@ export function OrgShell({ orgId, children }: { orgId: string; children: React.R
         <select
           id={selectId}
           value={current.id}
-          onChange={(e) => router.push(`/orgs/${encodeURIComponent(e.target.value)}/devices`)}
+          onChange={(e) => router.push(`/orgs/${encodeURIComponent(e.target.value)}/${section(pathname)}`)}
         >
           {organizations.map((o) => (
             <option key={o.id} value={o.id}>
@@ -69,7 +70,41 @@ export function OrgShell({ orgId, children }: { orgId: string; children: React.R
         <span className="muted small">Your role: {current.role}</span>
         {current.is_synthetic && <SyntheticBadge />}
       </div>
+      <OrgNav orgId={current.id} pathname={pathname} />
       {children}
     </CurrentOrgContext.Provider>
+  );
+}
+
+/** Exposure pages: /orgs/[orgId]/exposure and a device's /orgs/[orgId]/devices/[deviceId]/exposure. */
+function isExposurePath(pathname: string): boolean {
+  return /\/exposure\/?$/.test(pathname);
+}
+
+/** The top-level section of the current page, kept when switching organization. */
+function section(pathname: string): "devices" | "exposure" {
+  return isExposurePath(pathname) ? "exposure" : "devices";
+}
+
+function OrgNav({ orgId, pathname }: { orgId: string; pathname: string }) {
+  const base = `/orgs/${encodeURIComponent(orgId)}`;
+  // A device's exposure view lives under /devices/... but belongs to the exposure section.
+  const inExposure = isExposurePath(pathname);
+  const links = [
+    { href: `${base}/devices`, label: "Devices", current: !inExposure },
+    { href: `${base}/exposure`, label: "What your AI can reach", current: inExposure },
+  ];
+  return (
+    <nav aria-label="Organization sections" className="org-nav">
+      <ul>
+        {links.map((l) => (
+          <li key={l.href}>
+            <Link href={l.href} aria-current={l.current ? "page" : undefined}>
+              {l.label}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </nav>
   );
 }
