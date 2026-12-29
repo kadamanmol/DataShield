@@ -26,6 +26,7 @@ built milestone by milestone.
 | Synthetic seed data (`is_synthetic` flag in the data layer) | done |
 | CI (ruff, bandit, pytest on real Postgres) | done; passing on GitHub |
 | Docker Compose / Dockerfile | written; **not yet run** (authored where Docker was unavailable) |
+| Device enrollment, device login, shared exposure tables (M1 backend) | written; **tests not yet run** |
 | Next.js dashboard shell | **Milestone 2** |
 
 ## Quick start

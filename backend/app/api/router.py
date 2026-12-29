@@ -1,8 +1,12 @@
 from fastapi import APIRouter
 
 from app.auth.router import router as auth_router
+from app.devices.router import admin_router as device_admin_router
+from app.devices.router import agent_router as device_agent_router
 from app.organizations.router import router as organizations_router
 
 api_router = APIRouter(prefix="/v1")
 api_router.include_router(auth_router)
 api_router.include_router(organizations_router)
+api_router.include_router(device_admin_router)
+api_router.include_router(device_agent_router)

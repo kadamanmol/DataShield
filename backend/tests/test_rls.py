@@ -41,7 +41,21 @@ def test_app_role_cannot_bypass_rls(app_engine):
     assert _scalar(app_engine, "SELECT current_user") == "datashield_app"
 
 
-@pytest.mark.parametrize("table", ["organizations", "memberships", "audit_logs"])
+@pytest.mark.parametrize(
+    "table",
+    [
+        "organizations",
+        "memberships",
+        "audit_logs",
+        "devices",
+        "device_enrollment_tokens",
+        "device_credentials",
+        "assets",
+        "accessors",
+        "access_edges",
+        "findings",
+    ],
+)
 def test_no_context_means_no_rows(app_engine, tenants, table):
     assert _scalar(app_engine, f"SELECT count(*) FROM {table}") == 0  # noqa: S608
 

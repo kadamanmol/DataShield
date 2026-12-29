@@ -28,6 +28,7 @@ os.environ.update(
     JWT_SECRET="test-only-jwt-secret-at-least-32-characters-long",
     REDIS_URL=os.environ.get("TEST_REDIS_URL", "redis://localhost:6379/0"),
     ALLOW_SELF_REGISTRATION="true",
+    DEVICE_ENROLL_RATE_LIMIT_PER_MINUTE="1000",  # tests enroll many devices from one client
 )
 
 import pytest  # noqa: E402

@@ -26,22 +26,39 @@
 - `users` is global identity data (no RLS). The API never exposes cross-tenant user listings.
 
 ## Adding a tenant-owned table (checklist)
-1. `organization_id UUID NOT NULL REFERENCES organizations(id)` + index.
+1. `organization_id UUID NOT NULL REFERENCES organizations(id)` + index. References to other tenant
+   tables use `(organization_id, id)` pairs (tenant-scoped foreign keys).
 2. In the migration: explicit minimal `GRANT`s to `datashield_app`; `ENABLE` **and** `FORCE` RLS;
    policies using `app_current_org()`.
 3. Add cross-tenant cases to `tests/test_rls.py`. `test_every_tenant_owned_table_has_forced_rls`
    fails CI automatically if step 2 is forgotten.
 
-## Collectors (planned, phase 3)
-Device agents and, later, cloud scanners are machines, not users, so they do not use 15-minute
-user tokens. Planned design (see `docs/product/architecture-two-tracks.md`):
-- Registration with a one-time token issued from the dashboard; each collector then gets its own
-  credential, which can be rotated and revoked.
-- Every event is signed, versioned and idempotent. The tenant is derived from the collector's
-  registration, never from `organization_id` in the event body.
-- Secret values never leave the device; only type and fingerprint are sent. Paths can be hashed.
-- New tables (devices, assets, accessors, access edges, findings) follow the tenant-owned table
-  checklist above.
+## Devices (M1)
+Devices are machines, not users, so they never use the 15-minute user tokens.
+1. An admin creates a one-time enrollment token (`POST /v1/organizations/{org_id}/device-enrollment-tokens`).
+   It is shown once; only its SHA-256 is stored. Default lifetime: 60 minutes.
+2. The agent creates an Ed25519 key pair; the private key never leaves the device. It calls
+   `POST /v1/devices/enroll` with the token and its public key. The server claims the token atomically
+   (`UPDATE ... WHERE used_at IS NULL`), so it works exactly once. Wrong, used and expired tokens all get
+   the same 401. The endpoint is rate-limited per client IP in Redis (fails open if Redis is down).
+3. Every later call carries a JWT the device signs itself: `alg` pinned to EdDSA, `kid` = credential id,
+   `sub` = device id, device-only audience, `iat`/`exp`/`jti` required, lifetime at most 300 seconds.
+   The server stores only public keys, so a database leak does not leak device logins.
+4. The tenant comes only from the credential row, never from the request body.
+5. Revoking a device marks it and all its credentials revoked; its next call gets 401.
+
+**Pre-tenant lookups.** Enrollment and device login must find one row before the tenant is known, while
+forced RLS hides every tenant row. Two read-only policies allow exactly that and nothing more:
+`device_enrollment_tokens_lookup` (row whose `token_hash` equals the transaction-local
+`app.lookup_token_hash`) and `device_credentials_lookup` (row whose `id` equals
+`app.lookup_credential_id`). The server sets the value, reads one row, clears it, then sets
+`app.current_org_id` as usual. No table loses forced RLS and no role bypasses it.
+
+**Tenant-scoped foreign keys.** New tables reference each other through `(organization_id, id)`
+pairs, so a row can never point at another tenant's device, asset or accessor.
+
+**Known gap:** device token `jti` values are not yet checked for replay (tokens live at most 300
+seconds over TLS). Replay protection is planned with the events endpoint in M5.
 
 ## Known gaps (deliberate, tracked)
 - No refresh tokens / OIDC yet (access token only, 15 min). No rate limiting or lockout yet.
