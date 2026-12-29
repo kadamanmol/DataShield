@@ -73,6 +73,8 @@ password `synthetic-demo-password`.
 
 ## Documentation
 
+- [System design and bottlenecks: the full design doc, with M1/M2 designs and diagrams](docs/product/system-design-and-bottlenecks.md)
+- [Run DataShield on your Mac (backend, dashboard, agent) and the M6 check](docs/product/system-design-and-bottlenecks.md#run-datashield-on-your-mac-m6-check)
 - [Two-track architecture (current direction)](docs/product/architecture-two-tracks.md)
 - [AI device exposure feature specification (MVP)](docs/product/features/ai-device-exposure.md)
 - [Technical implementation blueprint](docs/product/technical-blueprint.md)
