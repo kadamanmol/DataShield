@@ -565,3 +565,43 @@ select {
 .table tr.row-danger > * {
   background: var(--danger-bg);
 }
+
+/* Risks (AI rules AI-001 to AI-004) */
+.risk-list > li {
+  margin-bottom: 0.75rem;
+}
+
+.risk-title {
+  font-size: 1.05rem;
+  margin: 0 0 0.75rem;
+}
+
+.rule-id {
+  font-weight: 400;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.risk-details {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0 0 0.5rem;
+}
+
+.risk-details > div {
+  display: grid;
+  grid-template-columns: 4rem 1fr;
+  gap: 0.75rem;
+}
+
+.risk-details dt {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.risk-details dd {
+  margin: 0;
+}
+
+.risk-line {
+  margin: 0 0 0.35rem;
+}

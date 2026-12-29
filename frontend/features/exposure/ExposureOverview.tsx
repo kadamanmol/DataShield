@@ -103,6 +103,18 @@ function EmptyState({ orgId, waiting }: { orgId: string; waiting: number }) {
   );
 }
 
+/** Open risks (AI rules) with their high/medium/low counts. */
+function RiskCell({ device }: { device: ExposureDeviceSummary }) {
+  const open = device.open_risks ?? 0;
+  if (open === 0) return <span className="muted">None</span>;
+  return (
+    <>
+      <span className="visually-hidden">{pluralize(open, "open risk")}: </span>
+      <SeverityBreakdown counts={device.risks_by_severity ?? { high: 0, medium: 0, low: 0 }} />
+    </>
+  );
+}
+
 function ExposureTable({ orgId, devices }: { orgId: string; devices: ExposureDeviceSummary[] }) {
   return (
     <div className="table-wrap">
@@ -114,6 +126,7 @@ function ExposureTable({ orgId, devices }: { orgId: string; devices: ExposureDev
             <th scope="col">Status</th>
             <th scope="col">AI tools</th>
             <th scope="col">Folders reached</th>
+            <th scope="col">Risks</th>
             <th scope="col">Open findings</th>
             <th scope="col">By severity</th>
             <th scope="col">Last upload</th>
@@ -133,6 +146,7 @@ function ExposureTable({ orgId, devices }: { orgId: string; devices: ExposureDev
                 </td>
                 <td>{scanned ? d.tools : "—"}</td>
                 <td>{scanned ? d.folders : "—"}</td>
+                <td>{scanned && d.open_risks !== undefined ? <RiskCell device={d} /> : "—"}</td>
                 <td>{scanned ? d.open_findings : "—"}</td>
                 <td>{scanned ? <SeverityBreakdown counts={d.by_severity} /> : "—"}</td>
                 <td>

@@ -1,6 +1,14 @@
 // Plain-language labels for the exposure ("What your AI can reach") pages.
 
-import type { ExposureAccess, ExposureFinding, ExposureTool, Severity } from "./types";
+import type {
+  ExposureAccess,
+  ExposureFinding,
+  ExposureRisk,
+  ExposureTool,
+  FileRiskEvidence,
+  FolderRiskEvidence,
+  Severity,
+} from "./types";
 
 /** Secret rule IDs from the agent's scanner (docs: interfaces, internal/secrets). */
 const RULE_NAMES: Record<string, string> = {
@@ -69,6 +77,28 @@ export function canSendOut(access: ExposureAccess): boolean {
 /** The worst case: an open high-severity secret that an AI tool able to send data out can read. */
 export function isWorstCase(finding: ExposureFinding): boolean {
   return finding.status === "open" && finding.severity === "high" && finding.reachable_by.some(canSendOut);
+}
+
+/** The rule that fires for an open secret an AI tool can read and send out (it replaces AI-001). */
+export const SEND_OUT_RULE = "AI-004";
+
+const SEVERITY_RANK: Record<string, number> = { high: 0, medium: 1, low: 2 };
+
+/** Open AI-004 risks, high first (stable, so the API's order is kept within a severity). */
+export function fixFirstRisks(risks: ExposureRisk[]): ExposureRisk[] {
+  return risks
+    .filter((r) => r.status === "open" && r.rule_id === SEND_OUT_RULE)
+    .map((r, i) => ({ r, i }))
+    .sort((a, b) => (SEVERITY_RANK[a.r.severity] ?? 3) - (SEVERITY_RANK[b.r.severity] ?? 3) || a.i - b.i)
+    .map(({ r }) => r);
+}
+
+export function isFileEvidence(e: ExposureRisk["evidence"]): e is FileRiskEvidence {
+  return Array.isArray((e as FileRiskEvidence).secrets);
+}
+
+export function isFolderEvidence(e: ExposureRisk["evidence"]): e is FolderRiskEvidence {
+  return typeof (e as FolderRiskEvidence).folder_path === "string";
 }
 
 export function pluralize(count: number, one: string, many: string = `${one}s`): string {

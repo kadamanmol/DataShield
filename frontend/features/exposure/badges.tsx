@@ -58,3 +58,12 @@ export function DeviceStatusBadge({ status }: { status: string }) {
   const cls = status === "active" ? "badge badge-ok" : status === "revoked" ? "badge badge-muted" : "badge";
   return <span className={cls}>{status === "active" ? "Active" : status === "revoked" ? "Revoked" : status}</span>;
 }
+
+/** On a folder risk: the tool that reaches the folder can send data off the device. */
+export function ToolCanSendOutBadge() {
+  return (
+    <span className="badge badge-high" title="This AI tool has a server that can send data off the device">
+      tool can send data out
+    </span>
+  );
+}

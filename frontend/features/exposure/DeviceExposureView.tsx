@@ -1,14 +1,43 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useId, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useId, useState } from "react";
 
 import { ApiError, getDeviceExposure } from "@/lib/api";
-import { canSendOut, howLabel, isWorstCase, pluralize, ruleName, serverLabel, toolName } from "@/lib/exposure";
+import {
+  canSendOut,
+  fixFirstRisks,
+  howLabel,
+  isFileEvidence,
+  isFolderEvidence,
+  isWorstCase,
+  pluralize,
+  ruleName,
+  serverLabel,
+  severityLabel,
+  toolName,
+} from "@/lib/exposure";
 import { formatDateTime, formatRelative, platformLabel } from "@/lib/format";
-import type { DeviceExposure, ExposureFinding, ExposureTool, FindingStatusFilter } from "@/lib/types";
+import type {
+  DeviceExposure,
+  ExposureAccess,
+  ExposureFinding,
+  ExposureRisk,
+  ExposureTool,
+  FileRiskEvidence,
+  FindingStatusFilter,
+  FolderRiskEvidence,
+} from "@/lib/types";
 
-import { AccessBadge, DeviceStatusBadge, EgressBadge, SeverityBadge, SeverityBreakdown, ToolEgressBadge } from "./badges";
+import {
+  AccessBadge,
+  DeviceStatusBadge,
+  EgressBadge,
+  SeverityBadge,
+  SeverityBreakdown,
+  ToolCanSendOutBadge,
+  ToolEgressBadge,
+} from "./badges";
 import { messageFor } from "./ExposureOverview";
 import { ScanHint } from "./ScanHint";
 
@@ -106,9 +135,17 @@ export function DeviceExposureView({ orgId, deviceId }: { orgId: string; deviceI
     );
   }
 
-  const { device, summary, tools, findings } = data;
+  const { device, summary, tools, findings, risks } = data;
   const scanned = device.last_upload_at !== null;
-  const worst = findings.filter(isWorstCase);
+  // A backend with the AI rules sends `risks`: then "Fix these first" lists its open AI-004 risks.
+  // An older backend doesn't, and the page falls back to working out the worst case itself.
+  const fixFirst = risks ? fixFirstRisks(risks) : null;
+  const fixFirstPaths = new Set(fixFirst?.map((r) => r.subject.path));
+  const isFlagged = (f: ExposureFinding) =>
+    fixFirst ? f.status === "open" && fixFirstPaths.has(f.path) : isWorstCase(f);
+  const worst = fixFirst ? [] : findings.filter(isWorstCase);
+
+  const filter = <StatusFilter status={status} onStatusChange={setStatus} />;
 
   return (
     <div>
@@ -136,19 +173,24 @@ export function DeviceExposureView({ orgId, deviceId }: { orgId: string; deviceI
         </section>
       ) : (
         <>
+          {fixFirst && fixFirst.length > 0 && <FixFirstRisks risks={fixFirst} tools={tools} />}
           {worst.length > 0 && <WorstCase findings={worst} tools={tools} />}
           <SummaryCards summary={summary} />
-          <ToolsSection tools={tools} />
         </>
       )}
+
+      {risks && <RisksSection risks={risks} tools={tools} status={status} filter={filter} busy={busy} scanned={scanned} />}
+
+      {scanned && <ToolsSection tools={tools} />}
 
       <FindingsSection
         findings={findings}
         tools={tools}
         status={status}
-        onStatusChange={setStatus}
+        filter={risks ? null : filter}
         busy={busy}
         scanned={scanned}
+        isFlagged={isFlagged}
       />
     </div>
   );
@@ -188,6 +230,248 @@ function WorstCase({ findings, tools }: { findings: ExposureFinding[]; tools: Ex
   );
 }
 
+/** "Fix these first" from the API's open AI-004 risks (high first). */
+function FixFirstRisks({ risks, tools }: { risks: ExposureRisk[]; tools: ExposureTool[] }) {
+  const shown = risks.slice(0, 5);
+  return (
+    <section className="panel panel-danger" aria-labelledby="worst-case-heading">
+      <h2 id="worst-case-heading">Fix these first</h2>
+      <p>
+        {risks.length === 1 ? "1 file with secrets is" : `${risks.length} files with secrets are`} in a folder that an
+        AI tool can read, and that tool can also send data off this device.
+      </p>
+      <ul className="plain-list">
+        {shown.map((r) => {
+          const evidence = isFileEvidence(r.evidence) ? r.evidence : null;
+          const senders = evidence?.reachable_by.filter(canSendOut) ?? [];
+          return (
+            <li key={r.id}>
+              <SeverityBadge severity={r.severity} />{" "}
+              <strong>{evidence ? secretNames(evidence) : r.title}</strong> in{" "}
+              <code className="path">{riskFileLocation(r)}</code>
+              {senders.length > 0 && <>, reachable by {senders.map((a) => sendOutLabel(a, tools)).join(", ")}</>}
+            </li>
+          );
+        })}
+      </ul>
+      {risks.length > shown.length && (
+        <p className="small">And {risks.length - shown.length} more, listed under Risks below.</p>
+      )}
+    </section>
+  );
+}
+
+function sendOutLabel(a: ExposureAccess, tools: ExposureTool[]): string {
+  return `${toolName(a.tool_id, tools)} (${serverLabel(a.server)}${a.egress ? "" : ", sends out through another server"})`;
+}
+
+/** The secret types in a file, in plain words, without repeats. */
+function secretNames(evidence: FileRiskEvidence): string {
+  const names = [...new Set(evidence.secrets.map((s) => ruleName(s.rule_id)))];
+  return names.length > 0 ? names.join(", ") : "Secret";
+}
+
+/** The file, with ":line" when it holds exactly one secret on a known line. */
+function riskFileLocation(r: ExposureRisk): string {
+  const secrets = isFileEvidence(r.evidence) ? r.evidence.secrets : [];
+  return secrets.length === 1 && secrets[0].line != null ? `${r.subject.path}:${secrets[0].line}` : r.subject.path;
+}
+
+function StatusFilter({
+  status,
+  onStatusChange,
+}: {
+  status: FindingStatusFilter;
+  onStatusChange: (s: FindingStatusFilter) => void;
+}) {
+  const selectId = useId();
+  return (
+    <div className="filter">
+      <label htmlFor={selectId}>Show</label>
+      <select id={selectId} value={status} onChange={(e) => onStatusChange(e.target.value as FindingStatusFilter)}>
+        {STATUS_OPTIONS.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+const EMPTY_RISKS: Record<FindingStatusFilter, string> = {
+  open: "No risks found in the last scan.",
+  resolved: "No resolved risks yet.",
+  all: "No risks yet.",
+};
+
+function statusLabel(status: string): string {
+  return status === "resolved" ? "Resolved" : status === "open" ? "Open" : status;
+}
+
+/** The AI rules' findings (AI-001 to AI-004): what is risky, why, and how to fix it. */
+function RisksSection({
+  risks,
+  tools,
+  status,
+  filter,
+  busy,
+  scanned,
+}: {
+  risks: ExposureRisk[];
+  tools: ExposureTool[];
+  status: FindingStatusFilter;
+  filter: ReactNode;
+  busy: boolean;
+  scanned: boolean;
+}) {
+  return (
+    <section aria-labelledby="risks-heading" className="section" aria-busy={busy}>
+      <div className="section-header">
+        <h2 id="risks-heading">Risks</h2>
+        {filter}
+      </div>
+      <p className="muted small">The filter applies to risks and to the secrets list below.</p>
+      {busy && (
+        <p className="muted small" role="status">
+          Loading…
+        </p>
+      )}
+      {risks.length === 0 ? (
+        <p className="muted">{scanned ? EMPTY_RISKS[status] : "Nothing yet: no scan has been uploaded."}</p>
+      ) : (
+        <ul className="plain-list risk-list" aria-label={`${STATUS_OPTIONS.find((o) => o.value === status)?.label} risks`}>
+          {risks.map((r) => (
+            <RiskItem key={r.id} risk={r} tools={tools} showStatus={status !== "open"} />
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function RiskItem({ risk, tools, showStatus }: { risk: ExposureRisk; tools: ExposureTool[]; showStatus: boolean }) {
+  const headingId = useId();
+  const { subject, evidence } = risk;
+  return (
+    <li className="panel risk" aria-labelledby={headingId}>
+      <h3 id={headingId} className="risk-title">
+        <SeverityBadge severity={risk.severity} /> {risk.title}{" "}
+        <span className="muted small rule-id">{risk.rule_id}</span>
+        {showStatus && (
+          <>
+            {" "}
+            <span className={risk.status === "resolved" ? "badge badge-ok" : "badge"}>{statusLabel(risk.status)}</span>
+          </>
+        )}
+      </h3>
+      <dl className="risk-details">
+        <div>
+          <dt>Where</dt>
+          <dd>
+            {subject.kind === "folder" ? (
+              <>
+                {subject.tool_id ? toolName(subject.tool_id, tools) : "AI tool"}
+                {subject.server ? ` · ${serverLabel(subject.server)}` : ""} ·{" "}
+                <code className="path">{subject.path}</code>
+              </>
+            ) : (
+              <code className="path">{subject.path}</code>
+            )}
+          </dd>
+        </div>
+        <div>
+          <dt>Why</dt>
+          <dd>
+            {isFileEvidence(evidence) ? (
+              <FileEvidence evidence={evidence} tools={tools} />
+            ) : isFolderEvidence(evidence) ? (
+              <FolderEvidence evidence={evidence} />
+            ) : (
+              <span className="muted">No details.</span>
+            )}
+          </dd>
+        </div>
+        <div>
+          <dt>Fix</dt>
+          <dd>{risk.fix}</dd>
+        </div>
+      </dl>
+      <p className="muted small">
+        First seen <Time iso={risk.first_seen_at} /> · Last seen <Time iso={risk.last_seen_at} />
+      </p>
+    </li>
+  );
+}
+
+function FileEvidence({ evidence, tools }: { evidence: FileRiskEvidence; tools: ExposureTool[] }) {
+  const secrets = evidence.secrets;
+  return (
+    <>
+      <p className="risk-line">
+        {pluralize(secrets.length, "secret")} in this file
+        {secrets.length > 0 && (
+          <>
+            :{" "}
+            {secrets
+              .map(
+                (s) =>
+                  `${ruleName(s.rule_id)} (${s.line != null ? `line ${s.line}, ` : ""}${severityLabel(s.severity).toLowerCase()})`,
+              )
+              .join(", ")}
+          </>
+        )}
+        .
+      </p>
+      {evidence.reachable_by.length === 0 ? (
+        <p className="muted risk-line">No AI tool can read it now.</p>
+      ) : (
+        <>
+          <p className="risk-line">Readable by:</p>
+          <ul className="plain-list access-list" aria-label="AI tools that can read this file">
+            {evidence.reachable_by.map((a) => (
+              <li key={`${a.tool_id}/${a.server}`}>
+                {toolName(a.tool_id, tools)} · {serverLabel(a.server)}
+                {a.write ? " · can change files" : ""}
+                {a.egress ? (
+                  <>
+                    {" "}
+                    <EgressBadge />
+                  </>
+                ) : (
+                  a.tool_egress && (
+                    <>
+                      {" "}
+                      <ToolEgressBadge />
+                    </>
+                  )
+                )}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </>
+  );
+}
+
+function FolderEvidence({ evidence }: { evidence: FolderRiskEvidence }) {
+  return (
+    <p className="risk-line">
+      <span className="badge-row">
+        <AccessBadge write={evidence.write} />
+        {evidence.egress && <ToolCanSendOutBadge />}
+        {evidence.open_secrets > 0 ? (
+          <span className="badge badge-high">{pluralize(evidence.open_secrets, "open secret")} under it</span>
+        ) : (
+          <span className="badge badge-ok">no open secrets under it</span>
+        )}
+      </span>{" "}
+      <span className="muted small">{howLabel(evidence.how)}</span>
+    </p>
+  );
+}
+
 function location(f: ExposureFinding): string {
   return f.line != null ? `${f.path}:${f.line}` : f.path;
 }
@@ -214,6 +498,15 @@ function SummaryCards({ summary }: { summary: DeviceExposure["summary"] }) {
             <SeverityBreakdown counts={summary.by_severity} />
           </dd>
         </div>
+        {summary.open_risks !== undefined && (
+          <div className="card">
+            <dt>Open risks</dt>
+            <dd className="card-value">{summary.open_risks}</dd>
+            <dd>
+              <SeverityBreakdown counts={summary.risks_by_severity ?? { high: 0, medium: 0, low: 0 }} />
+            </dd>
+          </div>
+        )}
       </dl>
     </section>
   );
@@ -289,36 +582,24 @@ function FindingsSection({
   findings,
   tools,
   status,
-  onStatusChange,
+  filter,
   busy,
   scanned,
+  isFlagged,
 }: {
   findings: ExposureFinding[];
   tools: ExposureTool[];
   status: FindingStatusFilter;
-  onStatusChange: (s: FindingStatusFilter) => void;
+  filter: ReactNode; // null when the filter is shown above, with the risks
   busy: boolean;
   scanned: boolean;
+  isFlagged: (f: ExposureFinding) => boolean;
 }) {
-  const selectId = useId();
   return (
     <section aria-labelledby="findings-heading" className="section" aria-busy={busy}>
       <div className="section-header">
         <h2 id="findings-heading">Secrets AI can reach</h2>
-        <div className="filter">
-          <label htmlFor={selectId}>Show</label>
-          <select
-            id={selectId}
-            value={status}
-            onChange={(e) => onStatusChange(e.target.value as FindingStatusFilter)}
-          >
-            {STATUS_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        </div>
+        {filter}
       </div>
       {busy && (
         <p className="muted small" role="status">
@@ -347,7 +628,7 @@ function FindingsSection({
             </thead>
             <tbody>
               {findings.map((f) => {
-                const worst = isWorstCase(f);
+                const worst = isFlagged(f);
                 return (
                   <tr key={f.id} className={worst ? "row-danger" : undefined}>
                     <td>
@@ -388,7 +669,7 @@ function FindingsSection({
                         </ul>
                       )}
                     </td>
-                    {status !== "open" && <td>{f.status === "resolved" ? "Resolved" : f.status === "open" ? "Open" : f.status}</td>}
+                    {status !== "open" && <td>{statusLabel(f.status)}</td>}
                     <td>
                       <Time iso={f.first_seen_at} />
                     </td>
