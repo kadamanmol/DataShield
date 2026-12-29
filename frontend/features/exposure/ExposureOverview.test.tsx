@@ -5,7 +5,7 @@ import { setUnauthorizedHandler } from "@/lib/api";
 import { clearToken, setToken } from "@/lib/auth";
 
 import { ExposureOverview } from "./ExposureOverview";
-import { DEVICE, ORG, overviewPath, scannedMac, unscannedMac } from "./fixtures";
+import { DEVICE, ORG, overviewPath, quietMacWithRisks, scannedMac, scannedMacWithRisks, unscannedMac } from "./fixtures";
 import { apiError, fetchMock, json, onGet, resetRoutes } from "./testing";
 
 beforeEach(() => {
@@ -36,6 +36,7 @@ describe("ExposureOverview", () => {
       "Status",
       "AI tools",
       "Folders reached",
+      "Risks",
       "Open findings",
       "By severity",
       "Last upload",
@@ -47,7 +48,8 @@ describe("ExposureOverview", () => {
     expect(first.getByText("macOS")).toBeInTheDocument();
     expect(first.getByText("Active")).toBeInTheDocument();
     const cells = first.getAllByRole("cell").map((c) => c.textContent);
-    expect(cells.slice(1, 4)).toEqual(["3", "4", "5"]);
+    // An older backend sends no risk counts: the Risks column shows a dash.
+    expect(cells.slice(1, 5)).toEqual(["3", "4", "—", "5"]);
     expect(first.getByText("2 high")).toBeInTheDocument();
     expect(first.getByText("2 medium")).toBeInTheDocument();
     expect(first.getByText("1 low")).toBeInTheDocument();
@@ -62,6 +64,34 @@ describe("ExposureOverview", () => {
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe(overviewPath);
     expect((init?.headers as Record<string, string>).Authorization).toBe("Bearer jwt-test");
+  });
+
+  it("shows open risks by severity in a Risks column, keeping the API's order", async () => {
+    // The API sorts by open high risks first; the page keeps that order.
+    onGet(overviewPath, () => json(200, [scannedMacWithRisks, quietMacWithRisks, unscannedMac]));
+    render(<ExposureOverview orgId={ORG} />);
+
+    const table = await screen.findByRole("table");
+    const rows = within(table).getAllByRole("row");
+    expect(rows.slice(1).map((r) => within(r).getByRole("link").textContent)).toEqual([
+      "Dev MacBook",
+      "Design iMac",
+      "Spare Mac mini",
+    ]);
+    const riskIndex = within(rows[0])
+      .getAllByRole("columnheader")
+      .map((h) => h.textContent)
+      .indexOf("Risks");
+    const riskCell = (row: HTMLElement) => within(row).getAllByRole("cell")[riskIndex - 1]; // first column is a row header
+
+    const first = riskCell(rows[1]);
+    expect(first).toHaveTextContent("5 open risks:");
+    expect(within(first).getByText("4 high")).toHaveClass("badge");
+    expect(within(first).getByText("1 medium")).toBeInTheDocument();
+    expect(within(first).queryByText(/low/)).not.toBeInTheDocument();
+
+    expect(riskCell(rows[2])).toHaveTextContent("None");
+    expect(riskCell(rows[3])).toHaveTextContent("—"); // no scan yet
   });
 
   it("explains `datashield-agent scan` when no device has uploaded a scan", async () => {

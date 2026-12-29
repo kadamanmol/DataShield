@@ -73,6 +73,9 @@ export interface ExposureDeviceSummary {
   folders: number;
   open_findings: number;
   by_severity: SeverityCounts;
+  // AI rules (AI-001 to AI-004). Optional: an older backend doesn't send them.
+  open_risks?: number;
+  risks_by_severity?: SeverityCounts;
 }
 
 export interface ExposureReach {
@@ -128,9 +131,60 @@ export interface DeviceExposure {
   summary: {
     tools: number;
     folders: number;
-    open_findings: number;
+    open_findings: number; // secrets only (rule IDs not starting with "AI-")
     by_severity: SeverityCounts;
+    open_risks?: number;
+    risks_by_severity?: SeverityCounts;
   };
   tools: ExposureTool[];
-  findings: ExposureFinding[];
+  findings: ExposureFinding[]; // secrets only
+  /** AI rule risks, filtered by the same status. Absent from an older backend. */
+  risks?: ExposureRisk[];
+}
+
+// ------------------------------------------------ AI rules (risks)
+
+export type RiskRuleId = "AI-001" | "AI-002" | "AI-003" | "AI-004";
+
+export interface RiskSubject {
+  kind: "file" | "folder";
+  path: string;
+  tool_id: string | null; // folder rules only
+  server: string | null; // folder rules only
+}
+
+export interface RiskSecret {
+  rule_id: string;
+  line: number | null;
+  severity: Severity | string;
+}
+
+/** AI-001 and AI-004: one secret file and every tool that can read it. */
+export interface FileRiskEvidence {
+  secrets: RiskSecret[];
+  reachable_by: ExposureAccess[];
+}
+
+/** AI-002 and AI-003: one tool's server and one folder it reaches. */
+export interface FolderRiskEvidence {
+  tool_id: string;
+  server: string;
+  folder_path: string;
+  write: boolean;
+  egress: boolean; // the tool can send data out
+  how: string;
+  open_secrets: number;
+}
+
+export interface ExposureRisk {
+  id: string;
+  rule_id: RiskRuleId | string;
+  title: string;
+  severity: Severity | string;
+  status: FindingStatus | string;
+  fix: string;
+  first_seen_at: string;
+  last_seen_at: string;
+  subject: RiskSubject;
+  evidence: FileRiskEvidence | FolderRiskEvidence;
 }
