@@ -52,6 +52,11 @@ type ruleSpec struct {
 	// RejectCodeValues: also skip unquoted values in source files, code names, values made
 	// only of words and values with non-ASCII letters (see rejectCodeValue).
 	RejectCodeValues bool `json:"reject_code_values"`
+	// NameGroup: the regex group holding the setting's name (0 = none).
+	NameGroup int `json:"name_group"`
+	// RejectNameSuffixes: skip a match whose setting name ends in one of these words, case
+	// ignored (secret_fingerprint, token_hash): those settings hold a hash of a secret.
+	RejectNameSuffixes []string `json:"reject_name_suffixes"`
 }
 
 type ruleFile struct {
@@ -124,6 +129,9 @@ func loadRules(raw []byte) ([]*rule, int, error) {
 		}
 		if s.SecretGroup < 0 || s.SecretGroup > re.NumSubexp() {
 			return nil, 0, fmt.Errorf("rule %s: secret_group %d out of range", s.ID, s.SecretGroup)
+		}
+		if s.NameGroup < 0 || s.NameGroup > re.NumSubexp() || (len(s.RejectNameSuffixes) > 0 && s.NameGroup == 0) {
+			return nil, 0, fmt.Errorf("rule %s: name_group %d out of range or missing", s.ID, s.NameGroup)
 		}
 		r := &rule{ruleSpec: s, re: re}
 		for _, k := range s.Keywords {

@@ -30,8 +30,8 @@ func TestRulesMatchInterface(t *testing.T) {
 	if !reflect.DeepEqual(got, wantRuleIDs) {
 		t.Fatalf("rule ids = %v, want %v", got, wantRuleIDs)
 	}
-	if RulesVersion != 3 {
-		t.Fatalf("RulesVersion = %d, want 3", RulesVersion)
+	if RulesVersion != 4 {
+		t.Fatalf("RulesVersion = %d, want 4", RulesVersion)
 	}
 }
 

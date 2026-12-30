@@ -26,7 +26,7 @@ import sys
 import urllib.parse
 from pathlib import Path
 
-FIXTURE_VERSION = 2
+FIXTURE_VERSION = 3
 
 # Tool IDs and rule IDs: docs agreed for wave 1 (interfaces.md). Keep in sync with the agent.
 TOOL_IDS = ("claude-desktop", "cursor", "claude-code")
@@ -178,9 +178,14 @@ class Fixture:
         return lines
 
     # -- expectations --------------------------------------------------------------------
-    def finding(self, rel: str, rule_id: str, line: int) -> None:
+    def finding(self, rel: str, rule_id: str, line: int, severity: str | None = None) -> None:
+        """An expected finding; `severity`, when given, is checked too."""
         assert rule_id in RULE_IDS, rule_id
-        self.findings.append({"path": self.p(rel), "rule_id": rule_id, "line": line})
+        entry = {"path": self.p(rel), "rule_id": rule_id, "line": line}
+        if severity is not None:
+            assert severity in ("high", "medium", "low"), severity
+            entry["severity"] = severity
+        self.findings.append(entry)
 
     def may(self, rel: str, rule_id: str, line: int, reason: str) -> None:
         assert rule_id in RULE_IDS, rule_id
@@ -212,7 +217,7 @@ class Fixture:
         )
 
     def secret_file(self, rel: str, spec: list) -> str:
-        """Write a text file from a spec of plain strings and (line, rule_id) tuples.
+        """Write a text file from plain strings and (line, rule_id[, severity]) tuples.
 
         Lines with a rule are expected findings. An env-style line whose name looks secret
         (password/secret/token/api_key) is also allowed to fire the generic rule.
@@ -220,10 +225,10 @@ class Fixture:
         lines: list[str] = []
         for item in spec:
             if isinstance(item, tuple):
-                text, rule = item
+                text, rule, *sev = item
                 lines.append(text)
                 n = len(lines)
-                self.finding(rel, rule, n)
+                self.finding(rel, rule, n, *sev)
                 m = ENV_LINE.match(text)
                 if rule != "generic-secret-assignment" and m and GENERIC_NAME.search(m.group(1)):
                     self.may(rel, "generic-secret-assignment", n, "same secret, generic rule")
@@ -232,12 +237,14 @@ class Fixture:
         return self.write_text(rel, lines)
 
     def json_secret_file(self, rel: str, obj: object, marks: dict[str, str]) -> None:
-        """Write JSON; `marks` maps a substring of a line to the rule expected on that line."""
+        """Write JSON; `marks` maps a substring of a line to the rule expected on that line
+        (or to a (rule, severity) pair)."""
         lines = self.write_json(rel, obj)
-        for needle, rule in marks.items():
+        for needle, mark in marks.items():
+            rule, *sev = mark if isinstance(mark, tuple) else (mark,)
             hits = [i + 1 for i, line in enumerate(lines) if needle in line]
             assert len(hits) == 1, (rel, needle, hits)
-            self.finding(rel, rule, hits[0])
+            self.finding(rel, rule, hits[0], *sev)
 
     def gcp_service_account(self, rel: str, project: str) -> None:
         g = self.gen
@@ -516,15 +523,14 @@ def build(out_dir: str | os.PathLike, seed: int = 42) -> tuple[dict, list[str]]:
             "permissions": {
                 "allow": ["Bash(npm run test *)"],
                 "deny": ["Read(./.env)"],
-                "additionalDirectories": [p("shared/design-docs")],
+                "additionalDirectories": [p("shared/design-docs"), p(".codex"), p(".hermes")],
             },
         },
     )
     fx.add_reach("claude-code", None, api, True, True, "claude-code-project")
     fx.add_reach("claude-code", None, ml, True, True, "claude-code-project")
-    fx.add_reach(
-        "claude-code", None, "shared/design-docs", True, True, "claude-code-additional-dir"
-    )
+    for rel in ("shared/design-docs", ".codex", ".hermes"):
+        fx.add_reach("claude-code", None, rel, True, True, "claude-code-additional-dir")
 
     fx.secret_file(
         f"{api}/.env",
@@ -657,6 +663,39 @@ def build(out_dir: str | os.PathLike, seed: int = 42) -> tuple[dict, list[str]]:
         ],
     )
     fx.must_not(f"{ml}/pipeline/settings.py", "code-values")
+
+    # ===== 7. AI-tool folders, from the M6 rescan on a real Mac =========================
+    # Made last so every value above keeps its seed. Login files and .env keys are high;
+    # plugin downloads and an AI tool's installed code are skipped; a setting that holds a
+    # fingerprint of a secret is not a secret.
+    fx.json_secret_file(
+        ".codex/auth.json",
+        {
+            "OPENAI_API_KEY": None,
+            "tokens": {"access_token": g.password(48), "account_id": g.hex(8)},
+            "last_refresh": "2026-12-29T10:00:00Z",
+        },
+        {'"access_token"': ("generic-secret-assignment", "high")},
+    )
+    fx.write_text(
+        ".codex/.tmp/plugins/plugins/vercel/skills/cms/SKILL.md",
+        ["Call the CMS with your token:", "", "    accessToken: " + g.password(40)],
+    )
+    fx.must_not(".codex/.tmp/plugins", "skipped-dir")
+    fx.secret_file(
+        ".hermes/.env",
+        [
+            "HERMES_MODEL=nvidia/llama-3.3",
+            ("NVIDIA_API_KEY=" + g.password(48), "generic-secret-assignment", "high"),
+        ],
+    )
+    fx.write_json(".hermes/state.json", {"secret_fingerprint": g.hex(64), "version": 3})
+    fx.must_not(".hermes/state.json", "fingerprint-name")
+    fx.write_text(
+        ".hermes/hermes-agent/agent/adapter.py",
+        ['auth_token = "' + g.password(40) + '"'],
+    )
+    fx.must_not(".hermes/hermes-agent", "skipped-dir")
 
     expected = {
         "fixture_version": FIXTURE_VERSION,

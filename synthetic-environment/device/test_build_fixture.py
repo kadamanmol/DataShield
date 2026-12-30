@@ -90,14 +90,16 @@ class BuildFixtureTest(unittest.TestCase):
 
     def test_expected_json_shape(self) -> None:
         exp = json.loads(self.expected_text)
-        self.assertEqual(exp["fixture_version"], 2)
+        self.assertEqual(exp["fixture_version"], 3)
         for key in ("reach", "servers", "findings", "may_report", "must_not_report"):
             self.assertIsInstance(exp[key], list, key)
         for r in exp["reach"]:
             self.assertEqual(set(r), {"tool", "server", "path", "write", "egress", "how"}, r)
             self.assertIn(r["tool"], build_fixture.TOOL_IDS)
         for f in exp["findings"]:
-            self.assertEqual(set(f), {"path", "rule_id", "line"})
+            self.assertLessEqual({"path", "rule_id", "line"}, set(f))
+            self.assertLessEqual(set(f), {"path", "rule_id", "line", "severity"})
+            self.assertIn(f.get("severity", "high"), ("high", "medium", "low"))
             self.assertIn(f["rule_id"], build_fixture.RULE_IDS)
             self.assertGreaterEqual(f["line"], 1)
         self.assertEqual({r["tool"] for r in exp["reach"]}, set(build_fixture.TOOL_IDS))

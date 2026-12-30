@@ -83,6 +83,7 @@ func Scan(ctx context.Context, roots []string, opt Options) ([]Finding, error) {
 		seenFiles: map[fileID]bool{},
 		seen:      map[dedupeKey]bool{},
 	}
+	s.places = newPlaceSeverity(s.skipper.home)
 	var err error
 	for _, root := range roots {
 		if err = ctx.Err(); err != nil {
@@ -115,6 +116,7 @@ type scanner struct {
 	opt       Options
 	skipper   *skipper
 	projects  projectCache
+	places    placeSeverity
 	seenDirs  map[fileID]bool
 	seenFiles map[fileID]bool
 	seen      map[dedupeKey]bool
@@ -213,15 +215,22 @@ func (s *scanner) scanFile(path string) error {
 		return err // context cancelled
 	}
 	testDoc := testDocPath(path) && s.projects.inProject(filepath.Dir(path), s.skipper.home)
+	allLow := s.places.allLow(path)
+	broadHigh := !testDoc && s.places.broadRuleHigh(path)
 	for _, mt := range matches {
 		severity := mt.rule.Severity
-		if testDoc {
+		switch {
+		case testDoc:
 			if mt.rule.Fallback {
 				continue // the broad rule is off in project tests and docs
 			}
 			if !keepSeverityInTests[mt.rule.ID] {
 				severity = "low"
 			}
+		case allLow:
+			severity = "low" // tokens for a local server that stop working when it closes
+		case broadHigh && mt.rule.Fallback:
+			severity = "high" // an AI-tool login file or a .env file holds live keys
 		}
 		k := dedupeKey{path, mt.rule.ID, mt.fp}
 		if s.seen[k] {

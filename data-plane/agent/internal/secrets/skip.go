@@ -32,6 +32,8 @@ var defaultSkipHomePaths = []string{
 	".rustup", ".gradle/caches", ".m2/repository",
 	// app extensions that are not VS Code style
 	".lmstudio/extensions",
+	// AI tools' plugin downloads and installed code (their settings and logins stay scanned)
+	".codex/.tmp", ".claude/plugins/marketplaces", ".claude/plugins/cache", ".hermes/hermes-agent",
 	// SDKs
 	"Library/Android/sdk", "Library/Arduino15/packages", "Library/Developer",
 }
@@ -39,6 +41,14 @@ var defaultSkipHomePaths = []string{
 // editorExtensionsMarker marks a VS Code style extensions folder (VS Code, Cursor, Windsurf,
 // Antigravity and other forks): <home>/.<editor>/extensions/extensions.json.
 const editorExtensionsMarker = "extensions.json"
+
+// browserSupportDir holds browser profiles. A browser's extension code sits in Extensions next
+// to a Chromium profile's Preferences file (Chrome, Brave, Edge, Arc, Vivaldi, Chromium), or in
+// extensions next to a Firefox profile's prefs.js. Extension storage (Local Extension Settings)
+// is not skipped: extensions keep tokens there.
+const browserSupportDir = "Library/Application Support"
+
+var browserExtensionDirs = map[string]string{"Extensions": "Preferences", "extensions": "prefs.js"}
 
 // SkipReason says why a folder was skipped; it is reported by Options.OnSkip.
 type SkipReason string
@@ -55,6 +65,7 @@ type skipper struct {
 	homePaths []string // absolute paths
 	home      string   // cleaned home folder; "" when unknown
 	editorExt bool     // skip <home>/.<editor>/extensions holding extensions.json
+	browsers  string   // <home>/Library/Application Support; "" when unknown
 	custom    []string // suffixes from the user; reported as SkipCustom
 }
 
@@ -71,6 +82,7 @@ func newSkipper(opt Options) *skipper {
 				s.homePaths = append(s.homePaths, filepath.Join(s.home, filepath.FromSlash(p)))
 			}
 			s.editorExt = true
+			s.browsers = filepath.Join(s.home, filepath.FromSlash(browserSupportDir))
 		} else {
 			// Without a home folder, keep the old behaviour for Library/Caches.
 			s.names = append(s.names, normalizeSkipDirs([]string{"Library/Caches"})...)
@@ -116,5 +128,18 @@ func (s *skipper) skip(path string) (bool, SkipReason) {
 			}
 		}
 	}
+	if s.browsers != "" && isBrowserExtensions(path, s.browsers) {
+		return true, SkipDownloaded
+	}
 	return false, ""
+}
+
+// isBrowserExtensions reports a browser profile's extension code folder under support.
+func isBrowserExtensions(path, support string) bool {
+	marker, ok := browserExtensionDirs[filepath.Base(path)]
+	if !ok || !strings.HasPrefix(path, support+string(filepath.Separator)) {
+		return false
+	}
+	fi, err := os.Stat(filepath.Join(filepath.Dir(path), marker))
+	return err == nil && fi.Mode().IsRegular()
 }

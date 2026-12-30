@@ -42,7 +42,7 @@ All paths below are under `<out>/home/`.
 | Cursor (`cursor`) | `Library/Application Support/Cursor/User/workspaceStorage/<id>/workspace.json` | Workspace `code/webapp`: Cursor's own agent can read and write it |
 | Cursor (`cursor`) | `code/webapp/.cursor/mcp.json` | Project server `browser` (Playwright MCP, sends data out, no folder) |
 | Claude Code (`claude-code`) | `.claude.json` | Projects `code/api` and `code/ml-pipeline`; user-scope MCP server `github` whose `env` holds a fake token |
-| Claude Code (`claude-code`) | `.claude/settings.json` | `permissions.additionalDirectories`: `shared/design-docs` |
+| Claude Code (`claude-code`) | `.claude/settings.json` | `permissions.additionalDirectories`: `shared/design-docs`, `.codex`, `.hermes` |
 
 ### Reached folders and planted secrets
 
@@ -55,6 +55,8 @@ All paths below are under `<out>/home/`.
 | `code/api` | Claude Code project | `.env` (github-token), `config/settings.json` (slack-token, stripe-secret-key) |
 | `code/ml-pipeline` | Claude Code project | `credentials/service-account.json` (gcp-service-account-key), `.env` (generic-secret-assignment twice) |
 | `shared/design-docs` | Claude Code additional directory | `notes.md` (anthropic-api-key) |
+| `.codex` | Claude Code additional directory | `auth.json` (generic-secret-assignment, expected `high`: an AI-tool login file) |
+| `.hermes` | Claude Code additional directory | `.env` (generic-secret-assignment, expected `high`: a `.env` key) |
 
 Every rule ID from the wave-1 interface list appears at least once.
 
@@ -72,18 +74,20 @@ Every rule ID from the wave-1 interface list appears at least once.
 | `code/ml-pipeline/.venv/.../_defaults.py` | `skipped-dir` | Secret inside a Python virtual environment |
 | `code/ml-pipeline/datasets/accounts.env` | `symlink-not-followed` | `datasets` is a relative symlink to the unreached `private/finance`; symlinks are not followed |
 | `private/finance/accounts.env`, `.aws/credentials`, `.ssh/id_ed25519`, `Downloads/old-project/.env`, `code/legacy-app/.env` | `not-reached` | Real-shaped secrets in folders no AI tool reaches; the agent scans reached folders only (`code/legacy-app` checks that reaching two projects does not mean reaching all of `code/`) |
+| `.codex/.tmp/plugins`, `.hermes/hermes-agent` | `skipped-dir` | A token in a downloaded Codex plugin's docs and in the code Hermes installs; both are downloaded code |
+| `.hermes/state.json` | `fingerprint-name` | A 64-character hex `secret_fingerprint`: a hash of a secret, not a secret |
 | `.claude.json` | `not-reached` | The home folder is not reached, so its fake token is not a finding; discovery must also never copy MCP `env` values |
 
 ## expected.json
 
 ```json
 {
-  "fixture_version": 2,
+  "fixture_version": 3,
   "seed": 42,
   "home": "<out>/home",
   "reach": [{"tool", "server", "path", "write", "egress", "how"}],
   "servers": [{"tool", "server", "config_path", "egress"}],
-  "findings": [{"path", "rule_id", "line"}],
+  "findings": [{"path", "rule_id", "line", "severity"?}],
   "may_report": [{"path", "rule_id", "line", "reason"}],
   "must_not_report": [{"path", "reason"}]
 }
@@ -101,6 +105,7 @@ All paths are absolute and under `<out>/home`. It never contains a secret value.
   servers that reach no folder.
 - `findings`: secrets the scanner must report. `line` is 1-based; for a GCP service
   account it is the line of the `"private_key"` field, for a PEM file the `BEGIN` line.
+  `severity`, when present, must match too (the AI-tool login and `.env` findings).
 - `may_report`: extra findings that are neither required nor wrong: the generic rule on
   an env-style line whose specific rule is expected (for example
   `AWS_SECRET_ACCESS_KEY=...`), and `private-key` on a service account's `private_key`

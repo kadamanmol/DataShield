@@ -29,13 +29,15 @@ const defaultFixtureSeeds = 25
 var fixtureScript = filepath.Join("..", "..", "..", "..", "synthetic-environment", "device", "build_fixture.py")
 
 type fixtureExpected struct {
+	Home  string `json:"home"`
 	Reach []struct {
 		Path string `json:"path"`
 	} `json:"reach"`
 	Findings []struct {
-		Path   string `json:"path"`
-		RuleID string `json:"rule_id"`
-		Line   int    `json:"line"`
+		Path     string `json:"path"`
+		RuleID   string `json:"rule_id"`
+		Line     int    `json:"line"`
+		Severity string `json:"severity"` // checked when set
 	} `json:"findings"`
 	MayReport []struct {
 		Path   string `json:"path"`
@@ -49,8 +51,8 @@ type fixtureExpected struct {
 
 // fixtureResult counts one seed's outcome; the problems are descriptions without values.
 type fixtureResult struct {
-	expected, found, wrongLine, missed, falseAlarms int
-	problems                                        []string
+	expected, found, wrongLine, wrongSeverity, missed, falseAlarms int
+	problems                                                       []string
 }
 
 func buildFixture(t *testing.T, python, script string, seed int) (fixtureExpected, string) {
@@ -74,9 +76,15 @@ func buildFixture(t *testing.T, python, script string, seed int) (fixtureExpecte
 func checkFixture(exp fixtureExpected, got []Finding) fixtureResult {
 	type pr struct{ path, rule string }
 	var res fixtureResult
+	type prl struct {
+		path, rule string
+		line       int
+	}
 	reported := map[pr][]int{}
+	severity := map[prl]string{}
 	for _, f := range got {
 		reported[pr{f.Path, f.RuleID}] = append(reported[pr{f.Path, f.RuleID}], f.Line)
+		severity[prl{f.Path, f.RuleID, f.Line}] = f.Severity
 	}
 	allowed := map[pr]bool{}
 	for _, m := range exp.MayReport {
@@ -97,6 +105,10 @@ func checkFixture(exp fixtureExpected, got []Finding) fixtureResult {
 			res.problems = append(res.problems, fmt.Sprintf("found %s in %s at %v, want line %d", e.RuleID, e.Path, lines, e.Line))
 		default:
 			res.found++
+			if s := severity[prl{e.Path, e.RuleID, e.Line}]; e.Severity != "" && s != e.Severity {
+				res.wrongSeverity++
+				res.problems = append(res.problems, fmt.Sprintf("found %s in %s line %d as %s, want %s", e.RuleID, e.Path, e.Line, s, e.Severity))
+			}
 		}
 	}
 	for _, f := range got {
@@ -154,8 +166,8 @@ func TestFixtureSeeds(t *testing.T) {
 	var mu sync.Mutex
 	var total fixtureResult
 	t.Cleanup(func() {
-		t.Logf("fixture, %d seeds: expected %d, found %d (wrong line %d), missed %d, false alarms %d",
-			len(seeds), total.expected, total.found, total.wrongLine, total.missed, total.falseAlarms)
+		t.Logf("fixture, %d seeds: expected %d, found %d (wrong line %d, wrong severity %d), missed %d, false alarms %d",
+			len(seeds), total.expected, total.found, total.wrongLine, total.wrongSeverity, total.missed, total.falseAlarms)
 	})
 	t.Run("seeds", func(t *testing.T) {
 		for _, seed := range seeds {
@@ -170,7 +182,7 @@ func TestFixtureSeeds(t *testing.T) {
 					roots = append(roots, r.Path)
 				}
 				key := []byte(fmt.Sprintf("fixture-key-%d", seed))
-				got, err := Scan(context.Background(), roots, Options{FingerprintKey: key})
+				got, err := Scan(context.Background(), roots, Options{FingerprintKey: key, Home: exp.Home})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -179,6 +191,7 @@ func TestFixtureSeeds(t *testing.T) {
 				total.expected += res.expected
 				total.found += res.found
 				total.wrongLine += res.wrongLine
+				total.wrongSeverity += res.wrongSeverity
 				total.missed += res.missed
 				total.falseAlarms += res.falseAlarms
 				mu.Unlock()

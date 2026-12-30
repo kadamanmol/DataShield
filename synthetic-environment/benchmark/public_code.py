@@ -6,7 +6,9 @@ downloaded libraries, a project's tests and docs, and code. This script rebuilds
 from public sources so scanner changes can be compared:
 
 - ~/.cache/uv/archive-v0/<package>: 20 pinned Python packages from PyPI (like uv's cache)
-- ~/.hermes/hermes-agent: the open-source hermes-agent repo at a pinned commit
+- ~/code/hermes-agent: the open-source hermes-agent repo at a pinned commit, as a project
+  the user cloned (its tests and docs check the tests-and-docs handling)
+- ~/.hermes/hermes-agent: a copy where Hermes installs itself (skipped as downloaded code)
 - ~/.claude.json: Claude Code opened in the home folder, so the whole home is in reach
 
 It downloads about 240 MB, so it is not part of CI. Usage:
@@ -21,6 +23,7 @@ from __future__ import annotations
 import argparse
 import collections
 import json
+import shutil
 import subprocess
 import sys
 import zipfile
@@ -56,12 +59,16 @@ def build_home(work: Path) -> Path:
         if not dest.exists():
             with zipfile.ZipFile(whl) as z:
                 z.extractall(dest)
-    hermes = home / ".hermes" / "hermes-agent"
+    hermes = home / "code" / "hermes-agent"
     if not hermes.exists():
         hermes.parent.mkdir(parents=True, exist_ok=True)
         run("git", "init", "-q", str(hermes))
         run("git", "fetch", "-q", "--depth", "1", HERMES_REPO, HERMES_COMMIT, cwd=hermes)
         run("git", "checkout", "-q", "FETCH_HEAD", cwd=hermes)
+    installed = home / ".hermes" / "hermes-agent"
+    if not installed.exists():
+        installed.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(hermes, installed, symlinks=True)
     (home / ".claude.json").write_text(json.dumps({"projects": {str(home): {}}}))
     return home
 
@@ -71,6 +78,8 @@ def place(path: str, home: Path) -> str:
     if rel.parts[:2] == (".cache", "uv"):
         return "Python packages (uv cache)"
     if rel.parts[:2] == (".hermes", "hermes-agent"):
+        return "Hermes install (should be skipped)"
+    if rel.parts[:2] == ("code", "hermes-agent"):
         inner = rel.parts[2:]
         name = inner[-1].lower()
         if any(p.lower() in TEST_DOC_DIRS for p in inner[:-1]) or name.startswith("test_") \

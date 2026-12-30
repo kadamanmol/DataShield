@@ -16,7 +16,7 @@ zeroed after use.
 
 ## Rules
 
-Rules live in [`rules.json`](rules.json) (embedded, `"version": 3`). The regexes were
+Rules live in [`rules.json`](rules.json) (embedded, `"version": 4`). The regexes were
 written for this project from the vendors' documented token formats; no third-party rule
 set was copied. `secrets.Rules()` lists id, description and severity.
 
@@ -89,12 +89,29 @@ Values (not reported):
     `x-raft-bridge-token`, `urn:ietf:params:oauth:token-type:access_token`), or a
     relative path of lower-case words (`src/app/tokens`). A password made only of words
     (`correct-horse-battery`) is not found by this rule;
-  - a value with non-ASCII letters (translated interface text).
+  - a value with non-ASCII letters (translated interface text);
+  - a setting whose name ends in `fingerprint`, `hash`, `checksum` or `digest`
+    (`secret_fingerprint`, `token_hash`), which holds a hash of a secret
+    (`reject_name_suffixes` on the name in `name_group`).
 
   `TestCodeValueChecksKeepRandomValues` draws random values in six alphabets (alphanumeric,
   with symbols, base64, base64url, hex, lower case with digits; 16 to 64 characters) and
   checks that none is dropped; at 3 million draws per alphabet, 1 of 18 million was.
   `TestBroadRuleSkipsPublicCodeFalseAlarms` holds 40 lines from public code.
+
+### Severity by place
+
+Where a file sits changes some severities (`severity.go`, from the second M6 rescan):
+
+- `generic-secret-assignment` findings are `high` in AI-tool login files under
+  `Options.Home` (`.codex/auth.json`, `.hermes/auth.json`, `.claude/.credentials.json`,
+  `.gemini/oauth_creds.json`, `.qwen/oauth_creds.json`) and in files named `.env` or
+  `.env.<stage>` (`.env.local`, `.env.production`). `.env.example`, `.env.sample`,
+  `.env.template` and `.env.dist` keep `medium`.
+- Every finding in Jupyter's runtime folder (`Library/Jupyter/runtime`,
+  `.local/share/jupyter/runtime` under `Options.Home`) is `low`: those tokens open a
+  local server and stop working when it closes.
+- Project tests and docs (below) come first, so a `.env` under `tests/` keeps their rules.
 
 ### Tests and docs in code projects
 
@@ -125,9 +142,17 @@ Files and folders:
     `.cache/huggingface/hub`, `.cache/go-build`, `.cache/ms-playwright`, `.npm`,
     `.pnpm-store`, `.yarn/cache`, `go/pkg/mod`, `.cargo/registry`, `.rustup`,
     `.gradle/caches`, `.m2/repository`; `.lmstudio/extensions`; the SDKs
-    `Library/Android/sdk`, `Library/Arduino15/packages`, `Library/Developer`;
+    `Library/Android/sdk`, `Library/Arduino15/packages`, `Library/Developer`; AI tools'
+    plugin downloads and installed code `.codex/.tmp`, `.claude/plugins/marketplaces`,
+    `.claude/plugins/cache`, `.hermes/hermes-agent` (their settings and login files are
+    still scanned);
   - editor extensions: `<home>/.<editor>/extensions` when it holds `extensions.json`
-    (VS Code, Cursor, Windsurf, Antigravity and other forks).
+    (VS Code, Cursor, Windsurf, Antigravity and other forks);
+  - browser extension code under `Library/Application Support`: an `Extensions` folder
+    next to a Chromium profile's `Preferences` file (Chrome, Brave, Edge, Arc, Vivaldi,
+    Chromium), or an `extensions` folder next to a Firefox profile's `prefs.js`.
+    Extension storage (`Local Extension Settings`) is scanned, because extensions keep
+    tokens there.
 
   The rest of `.cache` (`.cache/huggingface/token`), `.config`, `.ssh`, `.aws`,
   `.android`, `Library/Containers` and `Library/Application Support` are scanned, because
@@ -144,9 +169,10 @@ Files and folders:
 
 `TestFixtureSeeds` builds the M6 fake home folder
 (`synthetic-environment/device/build_fixture.py`, needs `python3`; skipped without it)
-for seeds 1–25 and 42, scans every folder in its `expected.json` reach and checks that
-every expected finding is reported at its line, and that nothing else is reported
-outside `may_report`, and nothing under a `must_not_report` path. Set
+for seeds 1–25 and 42, scans every folder in its `expected.json` reach with the fake home
+as `Options.Home`, and checks that every expected finding is reported at its line (and at
+its severity, when `expected.json` gives one), that nothing else is reported outside
+`may_report`, and that nothing is reported under a `must_not_report` path. Set
 `DATASHIELD_FIXTURE_SEEDS=500` for a longer run.
 
 ## Output

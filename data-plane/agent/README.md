@@ -79,8 +79,8 @@ counts only: no secret values, fingerprints or paths.
 
 ## Folders a scan skips
 
-Scans skip downloaded code (package caches, installed libraries, editor extensions, SDKs),
-`.git` and `__pycache__`; the full list is in [`internal/secrets/README.md`](internal/secrets/README.md).
+Scans skip downloaded code (package caches, installed libraries, editor and browser
+extensions, AI tools' plugin downloads, SDKs), `.git` and `__pycache__`; the full list is in [`internal/secrets/README.md`](internal/secrets/README.md).
 The scan summary says how many folders of downloaded code it skipped, and `scan --json`
 lists them under `skipped_dirs` (paths stay on the device; they are not uploaded). The
 optional `scan` section of the settings file changes this:

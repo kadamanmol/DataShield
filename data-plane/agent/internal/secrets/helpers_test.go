@@ -13,10 +13,11 @@ import (
 // literal is ever committed (GitHub push protection would reject it).
 
 const (
-	alnum   = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
-	upper32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
-	digits  = "0123456789"
-	b64     = alnum + "+/"
+	alnum     = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+	upper32   = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+	digits    = "0123456789"
+	b64       = alnum + "+/"
+	hexDigits = "0123456789abcdef"
 )
 
 // gen builds n pseudo-random characters from alphabet with a fixed seed. Values are not

@@ -164,6 +164,13 @@ func TestDefaultSkipsDownloadedCode(t *testing.T) {
 		".antigravity-ide/extensions/ms-python.python/conf.env",
 		"code/app/.venv/lib/python3.12/site-packages/x/conf.env",
 		"code/app/node_modules/x/conf.env",
+		".codex/.tmp/plugins/plugins/x/conf.env",
+		".claude/plugins/marketplaces/x/plugins/y/conf.env",
+		".claude/plugins/cache/x/conf.env",
+		".hermes/hermes-agent/agent/conf.env",
+		"Library/Application Support/Google/Chrome/Default/Extensions/abc/1.0_0/conf.env",
+		"Library/Application Support/BraveSoftware/Brave-Browser/Profile 2/Extensions/abc/conf.env",
+		"Library/Application Support/Firefox/Profiles/p.default/extensions/x/conf.env",
 	}
 	kept := []string{
 		".cache/huggingface/token.env",
@@ -175,12 +182,20 @@ func TestDefaultSkipsDownloadedCode(t *testing.T) {
 		"Library/Application Support/x/conf.env",
 		".cursor/extensions/conf.env", // no extensions.json: not an editor extensions folder
 		"code/app/conf.env",
+		".codex/conf.env",
+		".claude/plugins/conf.env",
+		".hermes/conf.env",
+		"Library/Application Support/Google/Chrome/Default/Local Extension Settings/abc/conf.env",
+		"Library/Application Support/Other/Extensions/conf.env", // no browser profile next to it
 	}
 	for _, rel := range append(append([]string{}, skipped...), kept...) {
 		writeFile(t, filepath.Join(home, rel), secret)
 	}
 	writeFile(t, filepath.Join(home, ".vscode/extensions/extensions.json"), "[]\n")
 	writeFile(t, filepath.Join(home, ".antigravity-ide/extensions/extensions.json"), "[]\n")
+	writeFile(t, filepath.Join(home, "Library/Application Support/Google/Chrome/Default/Preferences"), "{}\n")
+	writeFile(t, filepath.Join(home, "Library/Application Support/BraveSoftware/Brave-Browser/Profile 2/Preferences"), "{}\n")
+	writeFile(t, filepath.Join(home, "Library/Application Support/Firefox/Profiles/p.default/prefs.js"), "// prefs\n")
 
 	var reasons []string
 	opt := Options{Home: home, OnSkip: func(dir string, why SkipReason) {
@@ -265,6 +280,75 @@ func TestTestAndDocsFilesInProjects(t *testing.T) {
 	for i := range want {
 		if got[i] != want[i] {
 			t.Errorf("finding %d: got %v, want %v", i, got[i], want[i])
+		}
+	}
+}
+
+// TestSeverityByPlace: AI-tool login files and .env files make broad-rule findings high,
+// Jupyter's runtime folder makes every finding low, and fingerprint-style names are skipped.
+func TestSeverityByPlace(t *testing.T) {
+	home := t.TempDir()
+	g := newGen(11)
+	v := func() string { return g.s(alnum, 32) }
+	openai := "sk-proj-" + g.s(alnum, 48) + "T3BlbkFJ" + g.s(alnum, 48)
+	files := map[string]string{
+		".codex/auth.json":                "{\n  \"tokens\": {\n    \"access_token\": \"" + v() + "\"\n  }\n}\n",
+		".hermes/auth.json":               "{\n  \"refresh_token\": \"" + v() + "\",\n  \"secret_fingerprint\": \"" + g.s(hexDigits, 64) + "\"\n}\n",
+		"code/app/.env":                   "API_TOKEN=" + v() + "\n",
+		"code/app/.env.local":             "API_TOKEN=" + v() + "\n",
+		"code/app/.env.example":           "API_TOKEN=" + v() + "\n",
+		"notes/conf.env":                  "API_TOKEN=" + v() + "\n",
+		"notes/state.json":                "{\"token_hash\": \"" + g.s(hexDigits, 64) + "\"}\n",
+		"Library/Jupyter/runtime/jp.json": "{\n  \"token\": \"" + g.s(hexDigits, 48) + "\",\n  \"OPENAI_API_KEY\": \"" + openai + "\"\n}\n",
+	}
+	for rel, body := range files {
+		writeFile(t, filepath.Join(home, rel), body)
+	}
+	writeFile(t, filepath.Join(home, "code/app/package.json"), "{}\n")
+
+	sev := func(fs []Finding) []string {
+		var out []string
+		for _, f := range fs {
+			rel, _ := filepath.Rel(home, f.Path)
+			out = append(out, rel+" "+f.RuleID+" "+f.Severity)
+		}
+		sort.Strings(out)
+		return out
+	}
+	want := []string{
+		".codex/auth.json generic-secret-assignment high",
+		".hermes/auth.json generic-secret-assignment high",
+		"Library/Jupyter/runtime/jp.json generic-secret-assignment low",
+		"Library/Jupyter/runtime/jp.json openai-api-key low",
+		"code/app/.env generic-secret-assignment high",
+		"code/app/.env.example generic-secret-assignment medium",
+		"code/app/.env.local generic-secret-assignment high",
+		"notes/conf.env generic-secret-assignment medium",
+	}
+	if got := sev(scanDir(t, Options{Home: home}, home)); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+
+	// Without a home folder the login-file and Jupyter lists can't apply; .env still does.
+	got := sev(scanDir(t, Options{}, home))
+	for _, line := range got {
+		if strings.HasPrefix(line, ".codex/auth.json") && !strings.HasSuffix(line, " medium") {
+			t.Errorf("no home: %s, want medium", line)
+		}
+		if strings.HasPrefix(line, "code/app/.env ") && !strings.HasSuffix(line, " high") {
+			t.Errorf("no home: %s, want high", line)
+		}
+	}
+}
+
+func TestIsEnvFile(t *testing.T) {
+	for name, want := range map[string]bool{
+		".env": true, ".env.local": true, ".env.production": true, ".ENV": true,
+		".env.example": false, ".env.sample": false, ".env.template": false, ".env.dist": false,
+		"local.env": false, "conf.env": false, ".envrc": false, ".env.": false,
+	} {
+		if got := isEnvFile(filepath.Join("/x", name)); got != want {
+			t.Errorf("isEnvFile(%q) = %v, want %v", name, got, want)
 		}
 	}
 }

@@ -140,6 +140,10 @@ func (m *fileMatcher) processLine(lineNo int, line []byte) {
 					}
 					continue
 				}
+				if ng := r.NameGroup; ng > 0 && len(r.RejectNameSuffixes) > 0 && loc[2*ng] >= 0 &&
+					hasNameSuffix(line[loc[2*ng]:loc[2*ng+1]], r.RejectNameSuffixes) {
+					continue
+				}
 				quoted := s > 0 && (line[s-1] == '"' || line[s-1] == '\'')
 				if r.RejectCodeValues && rejectCodeValue(line[s:e], m.codeFile, quoted) {
 					continue
@@ -148,6 +152,17 @@ func (m *fileMatcher) processLine(lineNo int, line []byte) {
 			}
 		}
 	}
+}
+
+// hasNameSuffix reports whether a setting name ends in one of the words, case ignored.
+func hasNameSuffix(name []byte, suffixes []string) bool {
+	lower := bytes.ToLower(name)
+	for _, sfx := range suffixes {
+		if bytes.HasSuffix(lower, []byte(sfx)) {
+			return true
+		}
+	}
+	return false
 }
 
 func overlaps(spans [][2]int, s, e int) bool {
