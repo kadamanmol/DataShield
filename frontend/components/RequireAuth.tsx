@@ -4,9 +4,10 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useSyncExternalStore } from "react";
 
 import { setUnauthorizedHandler } from "@/lib/api";
-import { getToken, subscribe } from "@/lib/auth";
+import { getToken, hasValidToken, subscribe } from "@/lib/auth";
 
-const signedInSnapshot = () => getToken() !== null;
+// The snapshot only reads: an expired token is cleared by getToken in the effect below.
+const signedInSnapshot = () => hasValidToken();
 const serverSnapshot = () => false; // no token on the server: render "Loading…" first
 
 /** Renders children only when signed in; any 401 from the API sends the user to /login. */
