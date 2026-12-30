@@ -49,6 +49,9 @@ type ruleSpec struct {
 	Fallback bool `json:"fallback"`
 	// RejectReferences: skip values that look like variable references or code.
 	RejectReferences bool `json:"reject_references"`
+	// RejectCodeValues: also skip unquoted values in source files, code names, values made
+	// only of words and values with non-ASCII letters (see rejectCodeValue).
+	RejectCodeValues bool `json:"reject_code_values"`
 }
 
 type ruleFile struct {

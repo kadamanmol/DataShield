@@ -78,7 +78,7 @@ Every rule ID from the wave-1 interface list appears at least once.
 
 ```json
 {
-  "fixture_version": 1,
+  "fixture_version": 2,
   "seed": 42,
   "home": "<out>/home",
   "reach": [{"tool", "server", "path", "write", "egress", "how"}],

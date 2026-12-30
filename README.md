@@ -35,7 +35,7 @@ built milestone by milestone.
 | Fake Mac home folder with planted fake secrets (M6 fixtures, `synthetic-environment/device`) | done, tested |
 | Agent `discover` and `scan` commands, scan every 6 hours, findings uploader (M5 agent) | done, tested |
 | "What your AI can reach" pages and their read API (M5) | done, tested |
-| End-to-end run on the fake home folder | 17 of 17 secrets, 7 of 7 folders, no false alarms |
+| End-to-end run on the fake home folder | 18 of 18 secrets, 7 of 7 folders, no false alarms |
 | Validation on a real test Mac (M6) | **next** |
 
 ## Quick start

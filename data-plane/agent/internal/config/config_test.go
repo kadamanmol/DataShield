@@ -51,3 +51,38 @@ func TestValidateServerURL(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadScanSettings(t *testing.T) {
+	dir := t.TempDir()
+	if s, err := LoadScanSettings(filepath.Join(dir, "missing.json")); err != nil || len(s.SkipDirs) != 0 || s.NoDefaultSkips {
+		t.Fatalf("missing file: %+v, %v", s, err)
+	}
+	p := filepath.Join(dir, "agent.json")
+	// Not enrolled, only a scan section: a dry run still gets the settings.
+	if err := os.WriteFile(p, []byte(`{"scan":{"skip_dirs":["vendor"],"no_default_skips":true}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := LoadScanSettings(p)
+	if err != nil || len(s.SkipDirs) != 1 || s.SkipDirs[0] != "vendor" || !s.NoDefaultSkips {
+		t.Fatalf("got %+v, %v", s, err)
+	}
+	if _, err := Load(p); !errors.Is(err, ErrNotEnrolled) {
+		t.Fatalf("Load: %v, want ErrNotEnrolled", err)
+	}
+	if err := os.WriteFile(p, []byte(`{`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadScanSettings(p); err == nil {
+		t.Fatal("invalid file: no error")
+	}
+	// Save keeps the scan section.
+	c := Config{ServerURL: "https://api.example.com", DeviceID: "d", CredentialID: "c",
+		Scan: &ScanSettings{SkipDirs: []string{"vendor"}}}
+	if err := Save(p, c); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load(p)
+	if err != nil || got.Scan == nil || got.Scan.SkipDirs[0] != "vendor" {
+		t.Fatalf("round trip: %+v, %v", got, err)
+	}
+}

@@ -90,7 +90,7 @@ class BuildFixtureTest(unittest.TestCase):
 
     def test_expected_json_shape(self) -> None:
         exp = json.loads(self.expected_text)
-        self.assertEqual(exp["fixture_version"], 1)
+        self.assertEqual(exp["fixture_version"], 2)
         for key in ("reach", "servers", "findings", "may_report", "must_not_report"):
             self.assertIsInstance(exp[key], list, key)
         for r in exp["reach"]:

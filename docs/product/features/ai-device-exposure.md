@@ -57,7 +57,7 @@ The MVP shows reach; seeing actual reads comes later with an MCP proxy.
 | M3 | AI tool discovery and reach map. Built and wired into the agent (`discover` command) |
 | M4 | Secret scanner on reached folders (the core value). Built and wired into the agent (`scan` command) |
 | M5 | Findings upload and the "What your AI can reach" page. Built |
-| M6 | Validation on a test Mac with fake secrets planted in known folders: what is found and what is missed. Fixtures built (`synthetic-environment/device`); the fake-home run finds 17 of 17 with no false alarms. A real test Mac is next |
+| M6 | Validation on a test Mac with fake secrets planted in known folders: what is found and what is missed. Fixtures built (`synthetic-environment/device`); the fake-home run finds 18 of 18 with no false alarms. First real Mac run (Dec 30, 2026): 752 findings, nearly all false alarms in downloaded code, project tests and code names; the scanner now skips downloaded code, lowers known key formats in project tests and docs, and tightens the broad rule (726 to 3 medium or high on the public-code benchmark in `synthetic-environment/benchmark`) |
 
 M1 and M2 can overlap once the registration API's shape is agreed. No
 durations are set yet.

@@ -14,9 +14,11 @@ import (
 	"time"
 
 	"datashield/agent/internal/client"
+	"datashield/agent/internal/config"
 	"datashield/agent/internal/discovery"
 	"datashield/agent/internal/keystore"
 	"datashield/agent/internal/runner"
+	"datashield/agent/internal/secrets"
 	"datashield/agent/internal/upload"
 )
 
@@ -92,6 +94,7 @@ type scanJSON struct {
 	Summary      upload.Summary           `json:"summary"`
 	Upload       *client.FindingsResponse `json:"upload,omitempty"`
 	Batch        *upload.Batch            `json:"batch,omitempty"`
+	Skipped      []runner.SkippedDir      `json:"skipped_dirs,omitempty"`
 }
 
 func cmdScan(ctx context.Context, args []string, stdout, stderr io.Writer) error {
@@ -110,7 +113,11 @@ func cmdScan(ctx context.Context, args []string, stdout, stderr io.Writer) error
 		return err
 	}
 	log := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
-	s := &runner.Scanner{Env: e, Keys: fingerprintKeys(), Log: log}
+	settings, err := scanSettings()
+	if err != nil {
+		return err
+	}
+	s := &runner.Scanner{Env: e, Keys: fingerprintKeys(), Log: log, Settings: settings}
 	if !*dryRun {
 		cfg, ks, err := load()
 		if err != nil {
@@ -134,7 +141,7 @@ func cmdScan(ctx context.Context, args []string, stdout, stderr io.Writer) error
 		return err
 	}
 	if *asJSON {
-		j := scanJSON{DryRun: *dryRun, TemporaryKey: out.TemporaryKey, Summary: out.Prepared.Summary}
+		j := scanJSON{DryRun: *dryRun, TemporaryKey: out.TemporaryKey, Summary: out.Prepared.Summary, Skipped: out.Skipped}
 		if out.Result != nil {
 			j.Upload = &out.Result.Response
 		}
@@ -147,6 +154,22 @@ func cmdScan(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	}
 	printSummary(stdout, out, *dryRun)
 	return nil
+}
+
+func folders(n int) string {
+	if n == 1 {
+		return "1 folder"
+	}
+	return fmt.Sprintf("%d folders", n)
+}
+
+// scanSettings reads the optional "scan" section of the settings file.
+func scanSettings() (config.ScanSettings, error) {
+	path, err := config.DefaultPath()
+	if err != nil {
+		return config.ScanSettings{}, nil
+	}
+	return config.LoadScanSettings(path)
 }
 
 // printSummary writes counts only: never a secret value, a fingerprint or a path.
@@ -166,6 +189,12 @@ func printSummary(w io.Writer, out runner.ScanOutcome, dryRun bool) {
 		}
 		_ = tw.Flush()
 		fmt.Fprintln(w)
+	}
+	if n := out.SkippedCount(secrets.SkipDownloaded); n > 0 {
+		fmt.Fprintf(w, "Skipped %s of downloaded code (packages, caches, editor extensions, SDKs).\n", folders(n))
+	}
+	if n := out.SkippedCount(secrets.SkipCustom); n > 0 {
+		fmt.Fprintf(w, "Skipped %s listed in the settings file.\n", folders(n))
 	}
 	if s.Dropped > 0 {
 		fmt.Fprintf(w, "Left out %d entries the server cannot accept (for example relative paths).\n", s.Dropped)

@@ -26,7 +26,7 @@ import sys
 import urllib.parse
 from pathlib import Path
 
-FIXTURE_VERSION = 1
+FIXTURE_VERSION = 2
 
 # Tool IDs and rule IDs: docs agreed for wave 1 (interfaces.md). Keep in sync with the agent.
 TOOL_IDS = ("claude-desktop", "cursor", "claude-code")
@@ -619,6 +619,44 @@ def build(out_dir: str | os.PathLike, seed: int = 42) -> tuple[dict, list[str]]:
     link = fx.home / ml / "datasets"
     os.symlink(os.path.join("..", "..", "private", "finance"), link)
     fx.must_not(f"{ml}/datasets/accounts.env", "symlink-not-followed")
+
+    # ===== 6. False-alarm decoys from the M6 check on a real Mac ===========================
+    # Made last so every value above keeps its seed. In a code project's tests a known key
+    # format is reported low (still a finding); the broad rule is off in project docs and
+    # skips code names and words in source files.
+    fx.secret_file(
+        f"{api}/tests/test_slack_alerts.py",
+        [
+            "def test_alert_posts():",
+            ('    client = SlackClient(token="' + g.slack_bot_token() + '")', "slack-token"),
+        ],
+    )
+    fx.write_text(
+        f"{api}/docs/setup.md",
+        ["Set the database password:", "", "    DB_PASSWORD=" + g.password()],
+    )
+    fx.must_not(f"{api}/docs/setup.md", "broad-rule-off-in-project-docs")
+    fx.write_text(
+        f"{webapp}/src/lib/session.ts",
+        [
+            "export const session = {",
+            "  token: config.remote?.token,",
+            "  refreshToken: storedRefreshToken,",
+            "  clearTokens: _clearNativeTokens,",
+            '  api_key: "moa-virtual-provider",',
+            "};",
+        ],
+    )
+    fx.must_not(f"{webapp}/src/lib/session.ts", "code-values")
+    fx.write_text(
+        f"{ml}/pipeline/settings.py",
+        [
+            "max_tokens = _compressor_max_tokens",
+            'TOKENS_FILE = "gateway-connection-tokens.json"',
+            'SECRET_HEADER = "x-anonymous-api-secret"',
+        ],
+    )
+    fx.must_not(f"{ml}/pipeline/settings.py", "code-values")
 
     expected = {
         "fixture_version": FIXTURE_VERSION,

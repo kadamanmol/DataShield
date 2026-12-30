@@ -32,6 +32,7 @@ type match struct {
 type fileMatcher struct {
 	key       []byte
 	rules     []*rule
+	codeFile  bool // a source file: see rejectCodeValue
 	matches   []match
 	satisfied map[*rule]bool
 
@@ -137,6 +138,10 @@ func (m *fileMatcher) processLine(lineNo int, line []byte) {
 						m.pemRule, m.pemLine, m.pemLines = r, lineNo, 0
 						m.pemBody = append(m.pemBody[:0], rest...)
 					}
+					continue
+				}
+				quoted := s > 0 && (line[s-1] == '"' || line[s-1] == '\'')
+				if r.RejectCodeValues && rejectCodeValue(line[s:e], m.codeFile, quoted) {
 					continue
 				}
 				m.emit(r, lineNo, line[s:e])

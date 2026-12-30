@@ -77,6 +77,25 @@ counts only: no secret values, fingerprints or paths.
   user names and project names. That is the individual-install design; a hashed-paths mode for
   company rollouts is planned (the server already keys rows by hashes).
 
+## Folders a scan skips
+
+Scans skip downloaded code (package caches, installed libraries, editor extensions, SDKs),
+`.git` and `__pycache__`; the full list is in [`internal/secrets/README.md`](internal/secrets/README.md).
+The scan summary says how many folders of downloaded code it skipped, and `scan --json`
+lists them under `skipped_dirs` (paths stay on the device; they are not uploaded). The
+optional `scan` section of the settings file changes this:
+
+```json
+{
+  "scan": {
+    "skip_dirs": ["vendor", "Library/Containers/com.example.app"],
+    "no_default_skips": false
+  }
+}
+```
+
+`skip_dirs` adds folders to skip; `no_default_skips: true` scans the default folders too.
+
 ## Fingerprint key
 
 A fingerprint is `hex(HMAC-SHA256(key, rule_id + ":" + secret))`. The key is 32 random bytes made

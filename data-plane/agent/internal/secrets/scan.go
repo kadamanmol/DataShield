@@ -22,8 +22,10 @@ import (
 // DefaultMaxFileBytes is the largest file scanned when Options.MaxFileBytes is 0.
 const DefaultMaxFileBytes int64 = 1 << 20
 
-// DefaultSkipDirs are skipped when Options.SkipDirs is nil.
-var DefaultSkipDirs = []string{".git", "node_modules", ".venv", "venv", "__pycache__", "Library/Caches"}
+// DefaultSkipDirs are the folder names skipped wherever they appear when Options.SkipDirs is
+// nil. With Options.Home set, the downloaded-code folders under the home folder are skipped
+// too (skip.go).
+var DefaultSkipDirs = defaultSkipNames
 
 // Options control a scan.
 type Options struct {
@@ -32,9 +34,17 @@ type Options struct {
 	// FingerprintKey keys the HMAC fingerprints. Required; one per device.
 	FingerprintKey []byte
 	// SkipDirs: directories not descended into. An entry matches a directory whose path
-	// ends with it ("node_modules", "Library/Caches"). nil means DefaultSkipDirs; an
-	// empty non-nil slice skips nothing. Roots themselves are never skipped.
+	// ends with it ("node_modules", "Library/Caches"). nil means the defaults: DefaultSkipDirs
+	// and, when Home is set, the downloaded-code folders under it (skip.go); an empty non-nil
+	// slice skips nothing. Roots themselves are never skipped.
 	SkipDirs []string
+	// ExtraSkipDirs are skipped as well as SkipDirs (or the defaults).
+	ExtraSkipDirs []string
+	// Home is the home folder. It places the default downloaded-code folders and bounds the
+	// search for a code project above a test or docs file. "" turns both off.
+	Home string
+	// OnSkip, when set, is called once for each folder the scan does not walk into.
+	OnSkip func(dir string, reason SkipReason)
 }
 
 // Finding is one secret found in a file. It never holds the secret value.
@@ -64,14 +74,11 @@ func Scan(ctx context.Context, roots []string, opt Options) ([]Finding, error) {
 	if opt.MaxFileBytes <= 0 {
 		opt.MaxFileBytes = DefaultMaxFileBytes
 	}
-	skip := opt.SkipDirs
-	if skip == nil {
-		skip = DefaultSkipDirs
-	}
 	s := &scanner{
 		ctx:       ctx,
 		opt:       opt,
-		skipDirs:  normalizeSkipDirs(skip),
+		skipper:   newSkipper(opt),
+		projects:  projectCache{},
 		seenDirs:  map[fileID]bool{},
 		seenFiles: map[fileID]bool{},
 		seen:      map[dedupeKey]bool{},
@@ -106,7 +113,8 @@ type dedupeKey struct{ path, rule, fp string }
 type scanner struct {
 	ctx       context.Context
 	opt       Options
-	skipDirs  []string
+	skipper   *skipper
+	projects  projectCache
 	seenDirs  map[fileID]bool
 	seenFiles map[fileID]bool
 	seen      map[dedupeKey]bool
@@ -125,12 +133,11 @@ func normalizeSkipDirs(in []string) []string {
 }
 
 func (s *scanner) skipDir(path string) bool {
-	for _, d := range s.skipDirs {
-		if path == d || strings.HasSuffix(path, string(filepath.Separator)+d) {
-			return true
-		}
+	skip, why := s.skipper.skip(path)
+	if skip && s.opt.OnSkip != nil {
+		s.opt.OnSkip(path, why)
 	}
-	return false
+	return skip
 }
 
 func (s *scanner) walkRoot(root string) error {
@@ -197,6 +204,7 @@ func (s *scanner) scanFile(path string) error {
 	s.seenFiles[id] = true
 
 	m := newFileMatcher(s.opt.FingerprintKey, compiledRules)
+	m.codeFile = isCodeFile(path)
 	matches, err := m.scanReader(s.ctx, io.LimitReader(f, s.opt.MaxFileBytes))
 	if err != nil {
 		if errors.Is(err, errBinary) {
@@ -204,7 +212,17 @@ func (s *scanner) scanFile(path string) error {
 		}
 		return err // context cancelled
 	}
+	testDoc := testDocPath(path) && s.projects.inProject(filepath.Dir(path), s.skipper.home)
 	for _, mt := range matches {
+		severity := mt.rule.Severity
+		if testDoc {
+			if mt.rule.Fallback {
+				continue // the broad rule is off in project tests and docs
+			}
+			if !keepSeverityInTests[mt.rule.ID] {
+				severity = "low"
+			}
+		}
 		k := dedupeKey{path, mt.rule.ID, mt.fp}
 		if s.seen[k] {
 			continue
@@ -215,7 +233,7 @@ func (s *scanner) scanFile(path string) error {
 			Line:        mt.line,
 			RuleID:      mt.rule.ID,
 			Fingerprint: mt.fp,
-			Severity:    mt.rule.Severity,
+			Severity:    severity,
 		})
 	}
 	return nil

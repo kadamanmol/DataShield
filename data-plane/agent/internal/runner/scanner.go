@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"datashield/agent/internal/client"
+	"datashield/agent/internal/config"
 	"datashield/agent/internal/discovery"
 	"datashield/agent/internal/keystore"
 	"datashield/agent/internal/secrets"
@@ -31,6 +32,7 @@ type Scanner struct {
 	Keys     keystore.FingerprintKeys // the fingerprint key; made on the first scan
 	Uploader *upload.Uploader         // nil is fine for dry runs
 	Log      *slog.Logger
+	Settings config.ScanSettings // folders to skip as well, or none of the defaults
 
 	// Replaceable in tests.
 	Now       func() time.Time
@@ -57,6 +59,24 @@ type ScanOutcome struct {
 	KeyCreated   bool // the fingerprint key was made by this scan
 	TemporaryKey bool // dry run without a stored key: fingerprints won't match real uploads
 	Took         time.Duration
+	Skipped      []SkippedDir // folders the scan did not walk into
+}
+
+// SkippedDir is a folder a scan did not walk into, and why. It stays on the device.
+type SkippedDir struct {
+	Path   string             `json:"path"`
+	Reason secrets.SkipReason `json:"reason"`
+}
+
+// SkippedCount counts the skipped folders with this reason.
+func (o ScanOutcome) SkippedCount(why secrets.SkipReason) int {
+	n := 0
+	for _, d := range o.Skipped {
+		if d.Reason == why {
+			n++
+		}
+	}
+	return n
 }
 
 // Once runs one scan: discover, scan the reached folders, build the batch and, unless DryRun,
@@ -88,7 +108,18 @@ func (s *Scanner) Once(ctx context.Context, opt ScanOptions) (ScanOutcome, error
 	if scan == nil {
 		scan = secrets.Scan
 	}
-	findings, err := scan(ctx, out.Roots, secrets.Options{FingerprintKey: key})
+	sopt := secrets.Options{
+		FingerprintKey: key,
+		Home:           s.Env.Home,
+		ExtraSkipDirs:  s.Settings.SkipDirs,
+		OnSkip: func(dir string, why secrets.SkipReason) {
+			out.Skipped = append(out.Skipped, SkippedDir{Path: dir, Reason: why})
+		},
+	}
+	if s.Settings.NoDefaultSkips {
+		sopt.SkipDirs = []string{}
+	}
+	findings, err := scan(ctx, out.Roots, sopt)
 	if err != nil {
 		return out, err // only a cancelled context; an incomplete scan is never uploaded
 	}

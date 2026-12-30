@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"math"
 	"regexp"
+	"strings"
 )
 
 // Placeholder filtering. A value is skipped (not reported) when its shape is that of a
@@ -437,4 +438,199 @@ func wipe(b []byte) {
 	for i := range b {
 		b[i] = 0
 	}
+}
+
+// Checks of the broad rule (reject_code_values). Each one comes from false alarms seen in
+// public code (README.md, "Broad rule"): a value that a check drops is code, a name or text,
+// not a secret. Random values pass every check (TestFiltersKeepRandomValues).
+
+var (
+	// a code name: snake_case with an underscore, or camelCase / PascalCase (checked below)
+	snakeName   = regexp.MustCompile(`^[a-z]+[0-9]{0,2}(?:_[a-z]+[0-9]{0,2})+$`)
+	camelName   = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]*$`)
+	camelFirst  = regexp.MustCompile(`^[a-z]{2,}[0-9]{0,2}$`)
+	camelWord   = regexp.MustCompile(`^[A-Z][a-z]{2,}[0-9]{0,2}$`)
+	camelDigits = regexp.MustCompile(`^[A-Z][0-9]{1,2}$`)
+	// one word of a value made of plain words: lower case, Title case or a short upper-case
+	// word, with at most two digits after it; or a group of at most four digits
+	plainWord = regexp.MustCompile(`^(?:(?:[a-z]{1,20}|[A-Z][a-z]{1,19}|[A-Z]{1,8})[0-9]{0,2}|[0-9]{1,4}|[a-z]{1,3}[0-9][a-z]{1,3})$`)
+	// printf-style placeholders: %s, %d, %v, %x
+	formatVerb = regexp.MustCompile(`%[sd]`)
+	upperOnly  = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
+	lowerWord  = regexp.MustCompile(`^[a-z]{1,20}[0-9]{0,2}$`)
+)
+
+// rejectCodeValue reports a value of the broad rule that is not a secret: an unquoted value in a
+// source file, a code name, a value made only of words, or text with non-ASCII letters.
+func rejectCodeValue(v []byte, codeFile, quoted bool) bool {
+	if codeFile && !quoted {
+		return true // a variable or an expression; a hard-coded secret is a string literal
+	}
+	for _, c := range v {
+		if c >= 0x80 {
+			return true // translated interface text
+		}
+	}
+	return looksLikeCodeName(v) || madeOfWords(v) || relativePath(v)
+}
+
+// relativePath reports src/app/redesign/tokens: lower-case words with a vowel, joined by /
+// (and - _ . inside the folder names).
+func relativePath(v []byte) bool {
+	if bytes.IndexByte(v, '/') < 0 {
+		return false
+	}
+	parts := bytes.FieldsFunc(v, func(r rune) bool { return strings.ContainsRune("/-_.", r) })
+	if len(parts) < 2 {
+		return false
+	}
+	for _, p := range parts {
+		if !lowerWord.Match(p) || !hasVowel(p) {
+			return false
+		}
+	}
+	return true
+}
+
+// looksLikeCodeName reports identifiers, optional chains, JSX expressions and format strings:
+// startingRouteToken, _compressor_max_tokens, config.remote?.token, {setApiKeyDraft},
+// V1LocalObjectReference, HERMES%dEND.
+func looksLikeCodeName(v []byte) bool {
+	t := bytes.TrimRight(v, ",;)}]")
+	if len(t) == 0 {
+		return true
+	}
+	// {name}, <Name>, _private_name, a.b?.c and NAME%dEND: code once the punctuation goes.
+	if formatVerb.Match(t) {
+		rest := formatVerb.ReplaceAll(t, nil)
+		if upperOnly.Match(rest) || snakeName.Match(rest) {
+			return true
+		}
+	}
+	if t[0] == '{' || t[0] == '<' || t[0] == '_' || bytes.Contains(t, []byte("?.")) {
+		if codeParts(bytes.TrimLeft(t, "{<_")) {
+			return true
+		}
+	}
+	if snakeName.Match(t) && readsLikeWords(t, 25) {
+		return true
+	}
+	return camelOrPascal(t)
+}
+
+// codeParts reports a value whose parts between . and ? all read like names in code.
+func codeParts(v []byte) bool {
+	parts := bytes.FieldsFunc(v, func(r rune) bool { return r == '.' || r == '?' })
+	if len(parts) == 0 {
+		return true
+	}
+	for _, p := range parts {
+		if randomLooking(p) || !(lowerWord.Match(p) || snakeName.Match(p) || camelOrPascal(p) || upperOnly.Match(p)) {
+			return false
+		}
+	}
+	return true
+}
+
+// camelOrPascal reports startingRouteToken, AccountTokenService or V1LocalObjectReference:
+// letters and digits only, split before each upper-case letter into words that all read like
+// words (an upper-case letter followed by two or more lower-case ones, an optional lower-case
+// first word, a letter with one or two digits), at least two words of 4.5 letters on average,
+// with a vowel in each word of four letters or more. Random keys almost
+// always hold two upper-case letters in a row or an upper-case letter with fewer than two
+// lower-case letters after it, so they fail.
+// camelShort are two-letter words that camelCase names use.
+var camelShort = map[string]bool{"In": true, "On": true, "Of": true, "To": true, "By": true, "At": true, "Is": true, "Or": true, "As": true, "Id": true, "Up": true}
+
+// hasVowel: a word of four or more letters in a name has a vowel; random letter runs often
+// don't. Shorter words (Xml, Rpc, Ssh) are let through.
+func hasVowel(w []byte) bool {
+	letters := 0
+	for _, c := range w {
+		if isUpper(c) || isLower(c) {
+			letters++
+			if bytes.IndexByte([]byte("aeiouAEIOU"), c) >= 0 {
+				return true
+			}
+		}
+	}
+	return letters < 4
+}
+
+// readsLikeWords: at least minVowelPct percent of the letters are vowels (a e i o u; English
+// names have about 40%, random letters about 20%) and no five consonants stand in a row.
+func readsLikeWords(t []byte, minVowelPct int) bool {
+	letters, vowels, run := 0, 0, 0
+	for _, c := range t {
+		if !isUpper(c) && !isLower(c) {
+			run = 0
+			continue
+		}
+		letters++
+		if bytes.IndexByte([]byte("aeiouAEIOU"), c) >= 0 {
+			vowels++
+			run = 0
+			continue
+		}
+		if run++; run >= 5 {
+			return false
+		}
+	}
+	return letters > 0 && 100*vowels >= minVowelPct*letters
+}
+
+func camelOrPascal(t []byte) bool {
+	if !camelName.Match(t) {
+		return false
+	}
+	words, letters, start := 0, 0, 0
+	for k := 1; k <= len(t); k++ {
+		if k < len(t) && !isUpper(t[k]) {
+			continue
+		}
+		part := t[start:k]
+		first, last := start == 0, k == len(t)
+		start = k
+		if !last && !camelDigits.Match(part) && bytes.ContainsAny(part, "0123456789") {
+			return false // digits end a name (tokenV2, Base64), not a word inside it
+		}
+		ok := camelWord.Match(part) || camelDigits.Match(part) || camelShort[string(part)] ||
+			(first && camelFirst.Match(part))
+		if !ok || !hasVowel(part) {
+			return false
+		}
+		words++
+		for _, c := range part {
+			if isUpper(c) || isLower(c) {
+				letters++
+			}
+		}
+	}
+	// Words in names average five or more letters; random runs split this way average about
+	// three, so ask for at least 4.5. Names also read like words: about 40% vowels and no long
+	// runs of consonants, where random letters have about 20% vowels.
+	return words >= 2 && 2*letters >= 9*words && readsLikeWords(t, 30)
+}
+
+// madeOfWords reports two or more plain words joined by - _ . : or @, such as
+// moa-virtual-provider, x-raft-bridge-token or gateway-connection-tokens.json.
+func madeOfWords(v []byte) bool {
+	parts := bytes.FieldsFunc(v, func(r rune) bool { return strings.ContainsRune("-_.:@", r) })
+	if len(parts) < 2 {
+		return false
+	}
+	letters := 0
+	for _, p := range parts {
+		if !plainWord.Match(p) || !hasVowel(p) {
+			return false
+		}
+		for _, c := range p {
+			if isUpper(c) || isLower(c) {
+				letters++
+			}
+		}
+	}
+	// Words average 3.5 letters or more (x-raft-bridge-token: 3.75); random runs split on
+	// - and _ are shorter.
+	return 2*letters >= 7*len(parts) && readsLikeWords(v, 25)
 }

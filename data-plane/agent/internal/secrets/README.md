@@ -16,7 +16,7 @@ zeroed after use.
 
 ## Rules
 
-Rules live in [`rules.json`](rules.json) (embedded, `"version": 2`). The regexes were
+Rules live in [`rules.json`](rules.json) (embedded, `"version": 3`). The regexes were
 written for this project from the vendors' documented token formats; no third-party rule
 set was copied. `secrets.Rules()` lists id, description and severity.
 
@@ -76,14 +76,63 @@ Values (not reported):
   random base64 starting with `/`, JWTs and upper-case random keys are still reported. Values stop at
   whitespace, a quote, `#`, `,` or `;`, so passphrases with spaces are not caught.
 - Values below a rule's `min_entropy` (AWS secret key 3.0, Slack 3.0, generic 3.5).
+- `generic-secret-assignment` only (`reject_code_values`, from false alarms in public
+  code during the M6 check):
+  - an unquoted value in a source file (`.py`, `.ts`, `.js`, `.go`, `.java` and other
+    languages, `codeExtensions`): a variable or an expression, because a hard-coded secret
+    is a string literal. `.env`, shell, YAML, JSON and other files need no quotes;
+  - a code name: `startingRouteToken`, `V1LocalObjectReference`, `snake_case_name`,
+    `_private_name`, `config.remote?.token`, `{setApiKeyDraft}`, `NAME%dEND`. camelCase
+    and PascalCase count only when every word reads like a word (vowels, no five
+    consonants in a row, 4.5 letters on average, digits only at the end);
+  - two or more plain words joined by `-`, `_`, `.`, `:` or `@` (`moa-virtual-provider`,
+    `x-raft-bridge-token`, `urn:ietf:params:oauth:token-type:access_token`), or a
+    relative path of lower-case words (`src/app/tokens`). A password made only of words
+    (`correct-horse-battery`) is not found by this rule;
+  - a value with non-ASCII letters (translated interface text).
+
+  `TestCodeValueChecksKeepRandomValues` draws random values in six alphabets (alphanumeric,
+  with symbols, base64, base64url, hex, lower case with digits; 16 to 64 characters) and
+  checks that none is dropped; at 3 million draws per alphabet, 1 of 18 million was.
+  `TestBroadRuleSkipsPublicCodeFalseAlarms` holds 40 lines from public code.
+
+### Tests and docs in code projects
+
+A file under a folder named `test`, `tests`, `__tests__`, `spec`, `fixtures`, `testdata`,
+`docs`, `examples`, `samples`, `i18n` or `locales`, or named like `test_*.py`,
+`*_test.go`, `*.test.ts` or `*.spec.js`, counts as a test or docs file only when a folder
+above it (up to `Options.Home`) holds `.git`, `package.json`, `pyproject.toml`, `go.mod`
+or `Cargo.toml`. Personal notes are not covered, because people paste real keys into them.
+In those files `generic-secret-assignment` is off and the other rules report `low`, except
+`private-key` and `gcp-service-account-key`, which keep their severity.
 
 Files and folders:
 
 - Symlinks inside a root are not followed. A root that is itself a symlink to a folder
   is walked (that is the folder the AI tool reaches); paths keep the root's name.
-- `SkipDirs` (default `.git`, `node_modules`, `.venv`, `venv`, `__pycache__`,
-  `Library/Caches`; an entry matches a folder whose path ends with it). A root itself is
-  never skipped. `nil` means the defaults; an empty slice skips nothing.
+- Folders that `Options.SkipDirs` and `ExtraSkipDirs` name (an entry matches a folder
+  whose path ends with it). `SkipDirs: nil` means the defaults below; an empty slice skips
+  nothing (not even `.git`). A root itself is never skipped. `Options.OnSkip` is called
+  for each skipped folder with its reason.
+- Default folders (`skip.go`), when `SkipDirs` is nil. They hold code someone else wrote
+  that a package manager, editor, app or SDK put there, and most of the files on a
+  developer's Mac:
+  - anywhere: `.git`, `__pycache__` (housekeeping), and `node_modules`, `.venv`, `venv`,
+    `site-packages`, `dist-packages` (downloaded code);
+  - under `Options.Home`: `Library/Caches`; Python's `.local/share/uv`,
+    `.local/pipx/venvs`, `.pyenv/versions`, `anaconda3/pkgs`, `miniconda3/pkgs`,
+    `.conda/pkgs`; the caches `.cache/uv`, `.cache/pip`, `.cache/pypoetry`,
+    `.cache/huggingface/hub`, `.cache/go-build`, `.cache/ms-playwright`, `.npm`,
+    `.pnpm-store`, `.yarn/cache`, `go/pkg/mod`, `.cargo/registry`, `.rustup`,
+    `.gradle/caches`, `.m2/repository`; `.lmstudio/extensions`; the SDKs
+    `Library/Android/sdk`, `Library/Arduino15/packages`, `Library/Developer`;
+  - editor extensions: `<home>/.<editor>/extensions` when it holds `extensions.json`
+    (VS Code, Cursor, Windsurf, Antigravity and other forks).
+
+  The rest of `.cache` (`.cache/huggingface/token`), `.config`, `.ssh`, `.aws`,
+  `.android`, `Library/Containers` and `Library/Application Support` are scanned, because
+  real keys live there. Without `Home`, only the "anywhere" names and `Library/Caches`
+  are skipped.
 - Files larger than `MaxFileBytes` (default 1 MiB), non-regular files, and binary files
   (a NUL byte in the first 8 KiB).
 - The rest of a file after a line longer than 1 MiB (findings before it are kept).
