@@ -135,3 +135,80 @@ func ruleIDs(fs []Finding) []string {
 	}
 	return out
 }
+
+// docGen makes card numbers, Aadhaar numbers, PANs, passport numbers and passport MRZ lines
+// with valid check digits from a fixed seed. None is a real card or document.
+type docGen struct{ g *gen }
+
+const upperLetters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+func newDocGen(seed uint64) docGen { return docGen{newGen(seed)} }
+
+// luhn returns n digits starting with prefix whose last digit makes the Luhn check pass.
+func (d docGen) luhn(prefix string, n int) string {
+	body := prefix + d.g.s(digits, n-1-len(prefix))
+	for c := byte('0'); c <= '9'; c++ {
+		if v := body + string(c); luhnValid([]byte(v)) {
+			return v
+		}
+	}
+	panic("no Luhn digit")
+}
+
+// card is a Luhn-valid number that is not one of the published test cards.
+func (d docGen) card(prefix string, n int) string {
+	for {
+		if v := d.luhn(prefix, n); !knownTestCards[v] {
+			return v
+		}
+	}
+}
+
+func (d docGen) aadhaar() string {
+	body := d.g.s("23456789", 1) + d.g.s(digits, 10)
+	for c := byte('0'); c <= '9'; c++ {
+		if v := body + string(c); verhoeffValid([]byte(v)) {
+			return v
+		}
+	}
+	panic("no Verhoeff digit")
+}
+
+func (d docGen) pan() string {
+	return d.g.s(upperLetters, 3) + d.g.s("PCHFATBLJG", 1) + d.g.s(upperLetters, 1) + d.g.s(digits, 4) + d.g.s(upperLetters, 1)
+}
+
+func (d docGen) passport() string { return d.g.s(upperLetters, 1) + d.g.s(digits, 7) }
+
+// mrzDigit is the ICAO 9303 check digit of a field.
+func mrzDigit(field string) string {
+	for c := byte('0'); c <= '9'; c++ {
+		if mrzCheck([]byte(field), c) {
+			return string(c)
+		}
+	}
+	panic("no MRZ digit")
+}
+
+// mrz returns the two machine-readable lines of a made-up passport page (TD3, 44 each).
+func (d docGen) mrz() (string, string) {
+	pad := func(s string, n int) string { return s + strings.Repeat("<", n-len(s)) }
+	l1 := pad("P<IND"+d.g.s(upperLetters, 6)+"<<"+d.g.s(upperLetters, 5), 44)
+	doc := d.passport() + "<"
+	dob := "9" + d.g.s(digits, 1) + "0" + d.g.s("123456789", 1) + "1" + d.g.s(digits, 1) // YYMMDD
+	exp := "3" + d.g.s(digits, 1) + "0" + d.g.s("123456789", 1) + "2" + d.g.s(digits, 1)
+	personal := strings.Repeat("<", 14)
+	l2 := doc + mrzDigit(doc) + "IND" + dob + mrzDigit(dob) + "M" + exp + mrzDigit(exp) + personal + "<"
+	composite := l2[0:10] + l2[13:20] + l2[21:43]
+	return l1, l2 + mrzDigit(composite)
+}
+
+// spaced writes digits in groups: spaced("1234567890123456", 4, 4, 4, 4).
+func spaced(v string, groups ...int) string {
+	var parts []string
+	for _, n := range groups {
+		parts = append(parts, v[:n])
+		v = v[n:]
+	}
+	return strings.Join(parts, " ")
+}

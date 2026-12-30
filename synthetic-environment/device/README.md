@@ -57,6 +57,7 @@ All paths below are under `<out>/home/`.
 | `shared/design-docs` | Claude Code additional directory | `notes.md` (anthropic-api-key) |
 | `.codex` | Claude Code additional directory | `auth.json` (generic-secret-assignment, expected `high`: an AI-tool login file) |
 | `.hermes` | Claude Code additional directory | `.env` (generic-secret-assignment, expected `high`: a `.env` key) |
+| `Desktop/notes/personal` | Claude Desktop `filesystem` | Made-up cards and IDs with valid check digits: `bank.txt` (card-number, high), `ids.md` (aadhaar-number high, pan-number and passport-number medium), `passport-page.txt` (passport-mrz, high), `Aadhaar card front.jpg` (sensitive-file-name, low; only the name) |
 
 Every rule ID from the wave-1 interface list appears at least once.
 
@@ -75,6 +76,7 @@ Every rule ID from the wave-1 interface list appears at least once.
 | `code/ml-pipeline/datasets/accounts.env` | `symlink-not-followed` | `datasets` is a relative symlink to the unreached `private/finance`; symlinks are not followed |
 | `private/finance/accounts.env`, `.aws/credentials`, `.ssh/id_ed25519`, `Downloads/old-project/.env`, `code/legacy-app/.env` | `not-reached` | Real-shaped secrets in folders no AI tool reaches; the agent scans reached folders only (`code/legacy-app` checks that reaching two projects does not mean reaching all of `code/`) |
 | `.codex/.tmp/plugins`, `.hermes/hermes-agent` | `skipped-dir` | A token in a downloaded Codex plugin's docs and in the code Hermes installs; both are downloaded code |
+| `Desktop/notes/orders.log` | `no-card-word-or-prefix` | Numbers that pass the Luhn check but have no card word nearby, a phone number, and a card word next to a number with no card prefix |
 | `.hermes/state.json` | `fingerprint-name` | A 64-character hex `secret_fingerprint`: a hash of a secret, not a secret |
 | `.claude.json` | `not-reached` | The home folder is not reached, so its fake token is not a finding; discovery must also never copy MCP `env` values |
 
@@ -82,7 +84,7 @@ Every rule ID from the wave-1 interface list appears at least once.
 
 ```json
 {
-  "fixture_version": 3,
+  "fixture_version": 4,
   "seed": 42,
   "home": "<out>/home",
   "reach": [{"tool", "server", "path", "write", "egress", "how"}],

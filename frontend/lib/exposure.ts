@@ -14,7 +14,32 @@ const RULE_NAMES: Record<string, string> = {
   "private-key": "Private key (PEM)",
   "gcp-service-account-key": "Google Cloud service account key",
   "generic-secret-assignment": "Password, token or secret in a settings file",
+  "card-number": "Payment card number",
+  "aadhaar-number": "Aadhaar number",
+  "passport-mrz": "Passport page (machine-readable lines)",
+  "pan-number": "PAN number",
+  "passport-number": "Passport number",
+  "sensitive-file-name": "File named like an ID or card document",
 };
+
+/** Rules that find personal documents (cards and IDs) rather than credentials. */
+const PERSONAL_DOCUMENT_RULES = new Set([
+  "card-number",
+  "aadhaar-number",
+  "passport-mrz",
+  "pan-number",
+  "passport-number",
+  "sensitive-file-name",
+]);
+
+export function isPersonalDocument(ruleId: string): boolean {
+  return PERSONAL_DOCUMENT_RULES.has(ruleId);
+}
+
+/** File-name hints are about the file's name only; they have no meaningful line. */
+export function isNameOnly(ruleId: string): boolean {
+  return ruleId === "sensitive-file-name";
+}
 
 /** A readable name for a scanner rule; unknown IDs are shown as they are. */
 export function ruleName(ruleId: string): string {

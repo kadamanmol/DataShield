@@ -1,10 +1,29 @@
 import { describe, expect, it } from "vitest";
 
-import { deviceExposureHref, howLabel, isWorstCase, ruleName, serverLabel, toolName } from "./exposure";
+import {
+  deviceExposureHref,
+  howLabel,
+  isNameOnly,
+  isPersonalDocument,
+  isWorstCase,
+  ruleName,
+  serverLabel,
+  toolName,
+} from "./exposure";
 import type { ExposureFinding } from "./types";
 
+describe("personal documents", () => {
+  it("marks card and ID rules, and file-name hints as name only", () => {
+    expect(isPersonalDocument("card-number")).toBe(true);
+    expect(isPersonalDocument("sensitive-file-name")).toBe(true);
+    expect(isPersonalDocument("github-token")).toBe(false);
+    expect(isNameOnly("sensitive-file-name")).toBe(true);
+    expect(isNameOnly("card-number")).toBe(false);
+  });
+});
+
 describe("exposure labels", () => {
-  it("names all ten scanner rules in plain language", () => {
+  it("names all sixteen scanner rules in plain language", () => {
     const ids = [
       "aws-access-key-id",
       "aws-secret-access-key",
@@ -16,6 +35,12 @@ describe("exposure labels", () => {
       "private-key",
       "gcp-service-account-key",
       "generic-secret-assignment",
+      "card-number",
+      "aadhaar-number",
+      "passport-mrz",
+      "pan-number",
+      "passport-number",
+      "sensitive-file-name",
     ];
     const names = ids.map(ruleName);
     expect(names).toEqual([
@@ -29,6 +54,12 @@ describe("exposure labels", () => {
       "Private key (PEM)",
       "Google Cloud service account key",
       "Password, token or secret in a settings file",
+      "Payment card number",
+      "Aadhaar number",
+      "Passport page (machine-readable lines)",
+      "PAN number",
+      "Passport number",
+      "File named like an ID or card document",
     ]);
   });
 

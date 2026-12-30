@@ -90,7 +90,7 @@ class BuildFixtureTest(unittest.TestCase):
 
     def test_expected_json_shape(self) -> None:
         exp = json.loads(self.expected_text)
-        self.assertEqual(exp["fixture_version"], 3)
+        self.assertEqual(exp["fixture_version"], 4)
         for key in ("reach", "servers", "findings", "may_report", "must_not_report"):
             self.assertIsInstance(exp[key], list, key)
         for r in exp["reach"]:
@@ -129,8 +129,13 @@ class BuildFixtureTest(unittest.TestCase):
 
     def test_finding_lines_hold_a_generated_secret(self) -> None:
         for f in self.expected["findings"]:
+            if f["rule_id"] == "sensitive-file-name":  # only the file name is read
+                self.assertRegex(Path(f["path"]).name.lower(), "aadhaar|passport|pan card")
+                continue
             lines = Path(f["path"]).read_text(encoding="utf-8").split("\n")
             line = lines[f["line"] - 1]
+            if f["rule_id"] in ("card-number", "aadhaar-number"):  # printed in groups
+                line = line.replace(" ", "")
             if f["rule_id"] == "private-key":
                 self.assertRegex(line, r"^-----BEGIN [A-Z ]*PRIVATE" + " KEY-----$")
             else:

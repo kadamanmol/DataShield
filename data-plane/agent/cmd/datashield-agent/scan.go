@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -51,7 +52,13 @@ func envFlags(fs *flag.FlagSet) func() (discovery.Env, error) {
 				return discovery.Env{}, err
 			}
 		}
-		return discovery.Env{Home: h, ProjectDirs: projects}, nil
+		// An absolute home folder, so a relative --home matches the absolute paths that
+		// discovery reports (the scanner's home-relative skips and severities rely on it).
+		abs, err := filepath.Abs(h)
+		if err != nil {
+			return discovery.Env{}, err
+		}
+		return discovery.Env{Home: abs, ProjectDirs: projects}, nil
 	}
 }
 

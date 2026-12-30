@@ -26,7 +26,7 @@ import sys
 import urllib.parse
 from pathlib import Path
 
-FIXTURE_VERSION = 3
+FIXTURE_VERSION = 4
 
 # Tool IDs and rule IDs: docs agreed for wave 1 (interfaces.md). Keep in sync with the agent.
 TOOL_IDS = ("claude-desktop", "cursor", "claude-code")
@@ -40,6 +40,12 @@ RULE_IDS = (
     "anthropic-api-key",
     "private-key",
     "gcp-service-account-key",
+    "card-number",
+    "aadhaar-number",
+    "passport-mrz",
+    "pan-number",
+    "passport-number",
+    "sensitive-file-name",
     "generic-secret-assignment",
 )
 
@@ -54,6 +60,47 @@ GENERIC_NAME = re.compile(r"(password|secret|token|api_key)", re.IGNORECASE)
 ENV_LINE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=")
 
 MAX_FILE_BYTES = 1024 * 1024  # scanner default (1 MiB)
+
+
+def luhn_ok(digits: str) -> bool:
+    total = 0
+    for i, ch in enumerate(reversed(digits)):
+        x = int(ch)
+        if i % 2:
+            x = x * 2 - 9 if x > 4 else x * 2
+        total += x
+    return total % 10 == 0
+
+
+_VD = [
+    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], [1, 2, 3, 4, 0, 6, 7, 8, 9, 5],
+    [2, 3, 4, 0, 1, 7, 8, 9, 5, 6], [3, 4, 0, 1, 2, 8, 9, 5, 6, 7],
+    [4, 0, 1, 2, 3, 9, 5, 6, 7, 8], [5, 9, 8, 7, 6, 0, 4, 3, 2, 1],
+    [6, 5, 9, 8, 7, 1, 0, 4, 3, 2], [7, 6, 5, 9, 8, 2, 1, 0, 4, 3],
+    [8, 7, 6, 5, 9, 3, 2, 1, 0, 4], [9, 8, 7, 6, 5, 4, 3, 2, 1, 0],
+]
+_VP = [
+    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], [1, 5, 7, 6, 2, 8, 3, 0, 9, 4],
+    [5, 8, 0, 3, 7, 9, 6, 1, 4, 2], [8, 9, 1, 6, 0, 4, 3, 5, 2, 7],
+    [9, 4, 5, 3, 1, 2, 6, 8, 7, 0], [4, 2, 8, 6, 5, 7, 3, 9, 0, 1],
+    [2, 7, 9, 3, 8, 0, 6, 4, 1, 5], [7, 0, 4, 6, 9, 1, 3, 2, 5, 8],
+]
+
+
+def verhoeff_ok(digits: str) -> bool:
+    c = 0
+    for i, ch in enumerate(reversed(digits)):
+        c = _VD[c][_VP[i % 8][int(ch)]]
+    return c == 0
+
+
+def mrz_digit(field: str) -> str:
+    def value(ch: str) -> int:
+        if ch.isdigit():
+            return int(ch)
+        return ord(ch) - ord("A") + 10 if ch.isalpha() else 0
+
+    return str(sum(value(ch) * (7, 3, 1)[i % 3] for i, ch in enumerate(field)) % 10)
 
 
 class SecretGen:
@@ -130,6 +177,46 @@ class SecretGen:
 
     def hf_token(self) -> str:
         return self._keep("hf_" + self._s(ALNUM, 34))
+
+    # -- cards and ID documents (made up, with valid check digits) -----------------------
+    def luhn_number(self, prefix: str, n: int) -> str:
+        body = prefix + self._s(string.digits, n - 1 - len(prefix))
+        for c in string.digits:
+            if luhn_ok(body + c):
+                return body + c
+        raise AssertionError("no Luhn digit")
+
+    def card(self, prefix: str, n: int = 16) -> str:
+        return self._keep(self.luhn_number(prefix, n))
+
+    def aadhaar(self) -> str:
+        body = self._s("23456789", 1) + self._s(string.digits, 10)
+        for c in string.digits:
+            if verhoeff_ok(body + c):
+                return self._keep(body + c)
+        raise AssertionError("no Verhoeff digit")
+
+    def pan(self) -> str:
+        up = string.ascii_uppercase
+        return self._keep(
+            self._s(up, 3) + self._s("PCHFATBLJG", 1) + self._s(up, 1)
+            + self._s(string.digits, 4) + self._s(up, 1)
+        )
+
+    def passport_number(self) -> str:
+        return self._keep(self._s(string.ascii_uppercase, 1) + self._s(string.digits, 7))
+
+    def mrz(self) -> tuple[str, str]:
+        """The two machine-readable lines of a made-up passport page (ICAO TD3)."""
+        up = string.ascii_uppercase
+        line1 = ("P<IND" + self._s(up, 6) + "<<" + self._s(up, 5)).ljust(44, "<")
+        doc = self.passport_number() + "<"
+        dob = "9" + self._s(string.digits, 1) + "0" + self._s("123456789", 1) + "1" + self._s(string.digits, 1)
+        exp = "3" + self._s(string.digits, 1) + "0" + self._s("123456789", 1) + "2" + self._s(string.digits, 1)
+        line2 = doc + mrz_digit(doc) + "IND" + dob + mrz_digit(dob) + "M" + exp + mrz_digit(exp)
+        line2 += "<" * 14 + "<"
+        line2 += mrz_digit(line2[0:10] + line2[13:20] + line2[21:43])
+        return self._keep(line1), self._keep(line2)
 
     def pem_block(self, label: str) -> list[str]:
         """A PEM-shaped private key block (random base64, not a usable key)."""
@@ -696,6 +783,45 @@ def build(out_dir: str | os.PathLike, seed: int = 42) -> tuple[dict, list[str]]:
         ['auth_token = "' + g.password(40) + '"'],
     )
     fx.must_not(".hermes/hermes-agent", "skipped-dir")
+
+    # ===== 8. Cards and ID documents in a reached notes folder (all made up) ===============
+    # Made last so every value above keeps its seed. Look-alikes pass their check digits but
+    # have no card or Aadhaar word nearby, or no card prefix.
+    card = g.card("4")
+    fx.secret_file(
+        "Desktop/notes/personal/bank.txt",
+        [
+            "HDFC savings, debit card",
+            (" ".join(card[i : i + 4] for i in range(0, 16, 4)), "card-number", "high"),
+        ],
+    )
+    aadhaar, pan, passport = g.aadhaar(), g.pan(), g.passport_number()
+    fx.secret_file(
+        "Desktop/notes/personal/ids.md",
+        [
+            "# IDs",
+            ("- Aadhaar: " + " ".join(aadhaar[i : i + 4] for i in range(0, 12, 4)), "aadhaar-number", "high"),
+            ("- PAN: " + pan, "pan-number", "medium"),
+            ("- Passport No: " + passport, "passport-number", "medium"),
+        ],
+    )
+    mrz1, mrz2 = g.mrz()
+    fx.secret_file(
+        "Desktop/notes/personal/passport-page.txt",
+        ["Passport, scanned text", mrz1, (mrz2, "passport-mrz", "high")],
+    )
+    fx.write_bytes("Desktop/notes/personal/Aadhaar card front.jpg", b"\xff\xd8\xff\xe0\x00\x10JFIF\x00")
+    fx.finding("Desktop/notes/personal/Aadhaar card front.jpg", "sensitive-file-name", 1, "low")
+    fx.write_text(
+        "Desktop/notes/orders.log",
+        [
+            "order id " + g.luhn_number("4", 16) + " shipped",
+            "ref " + g.luhn_number("5", 12) + g.luhn_number("2", 4) + " paid",
+            "call +91 98765 43210 about the order",
+            "invoice " + g.luhn_number("9", 16) + " for the card reader",
+        ],
+    )
+    fx.must_not("Desktop/notes/orders.log", "no-card-word-or-prefix")
 
     expected = {
         "fixture_version": FIXTURE_VERSION,

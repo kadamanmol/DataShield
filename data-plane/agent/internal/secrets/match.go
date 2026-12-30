@@ -21,11 +21,15 @@ const (
 
 var pemEnd = []byte("-----END")
 
+// maxContextLines: how many earlier lines a rule's context words may sit on.
+const maxContextLines = 3
+
 // match is one accepted detection inside a file. It holds the fingerprint, never the value.
 type match struct {
-	line int
-	rule *rule
-	fp   string
+	line     int
+	rule     *rule
+	fp       string
+	severity string // overrides the rule's severity when set (a published test card is low)
 }
 
 // fileMatcher runs the rules over the lines of one file.
@@ -35,6 +39,11 @@ type fileMatcher struct {
 	codeFile  bool // a source file: see rejectCodeValue
 	matches   []match
 	satisfied map[*rule]bool
+
+	// the last few lines, lower-cased, for context words; the last line as read, for
+	// rules that look at the line before (a passport's first MRZ line)
+	prevLower [maxContextLines][]byte
+	prevRaw   []byte
 
 	// state of a multi-line PEM block being read
 	pemRule  *rule
@@ -85,7 +94,29 @@ func (m *fileMatcher) scanReader(ctx context.Context, r io.Reader) ([]match, err
 	return m.finish(), nil
 }
 
+// remember keeps a copy of a line for the context and previous-line checks of later lines.
+func (m *fileMatcher) remember(line []byte) {
+	last := m.prevLower[maxContextLines-1][:0]
+	copy(m.prevLower[1:], m.prevLower[:maxContextLines-1])
+	m.prevLower[0] = append(last, bytes.ToLower(line)...)
+	m.prevRaw = append(m.prevRaw[:0], line...)
+}
+
+// hasContext reports whether a context word of r is on this line or one of the lines before.
+func (m *fileMatcher) hasContext(r *rule, lower []byte) bool {
+	if hasContextWord(lower, r.contextKw) {
+		return true
+	}
+	for i := 0; i < r.ContextLines && i < maxContextLines; i++ {
+		if hasContextWord(m.prevLower[i], r.contextKw) {
+			return true
+		}
+	}
+	return false
+}
+
 func (m *fileMatcher) processLine(lineNo int, line []byte) {
+	defer m.remember(line)
 	if m.pemRule != nil {
 		if i := bytes.Index(line, pemEnd); i >= 0 {
 			m.pemBody = append(m.pemBody, line[:i]...)
@@ -114,7 +145,13 @@ func (m *fileMatcher) processLine(lineNo int, line []byte) {
 	for pass := 0; pass < 2; pass++ {
 		fallback := pass == 1
 		for _, r := range m.rules {
-			if r.Fallback != fallback || !hasKeyword(lower, r.keywords) {
+			if r.Fallback != fallback || r.Kind == "file_name" || !hasKeyword(lower, r.keywords) {
+				continue
+			}
+			if len(r.contextKw) > 0 && !m.hasContext(r, lower) {
+				continue
+			}
+			if r.prevRe != nil && !r.prevRe.Match(m.prevRaw) {
 				continue
 			}
 			g := r.SecretGroup
@@ -146,6 +183,9 @@ func (m *fileMatcher) processLine(lineNo int, line []byte) {
 				}
 				quoted := s > 0 && (line[s-1] == '"' || line[s-1] == '\'')
 				if r.RejectCodeValues && rejectCodeValue(line[s:e], m.codeFile, quoted) {
+					continue
+				}
+				if r.Validate != "" && !validators[r.Validate](line[s:e]) {
 					continue
 				}
 				m.emit(r, lineNo, line[s:e])
@@ -184,7 +224,22 @@ func (m *fileMatcher) emit(r *rule, lineNo int, value []byte) {
 		}
 		value = body
 	}
-	if isPlaceholder(value) {
+	severity := ""
+	if r.Normalize == "digits" {
+		value = digitsOnly(value)
+		if r.Validate == "card" && knownTestCards[string(value)] {
+			severity = "low"
+		}
+	}
+	// A value that passed a check-digit test is not a placeholder. An ID number found next
+	// to its context word is checked only for the usual made-up examples (A1234567).
+	switch {
+	case r.Validate != "":
+	case len(r.contextKw) > 0:
+		if looksLikeExampleID(value) {
+			return
+		}
+	case isPlaceholder(value):
 		return
 	}
 	if r.RejectReferences && looksLikeReference(value) {
@@ -193,7 +248,7 @@ func (m *fileMatcher) emit(r *rule, lineNo int, value []byte) {
 	if r.MinEntropy > 0 && shannonEntropy(value) < r.MinEntropy {
 		return
 	}
-	m.matches = append(m.matches, match{line: lineNo, rule: r, fp: fingerprint(m.key, r.ID, value)})
+	m.matches = append(m.matches, match{line: lineNo, rule: r, fp: fingerprint(m.key, r.ID, value), severity: severity})
 }
 
 func (m *fileMatcher) finishPEM() {

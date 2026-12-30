@@ -23,14 +23,17 @@ The MVP shows reach; seeing actual reads comes later with an MCP proxy.
 - AI tools: Claude Desktop, Cursor and Claude Code (they keep their MCP
   settings in files on disk; each tool's settings location must be verified).
   VS Code with AI extensions and Copilot come next.
-- Secrets only: API keys, passwords, tokens, private keys, `.env` files.
+- Secrets: API keys, passwords, tokens, private keys, `.env` files.
+- Payment cards and ID documents in text files (card, Aadhaar, PAN and passport
+  numbers, passport pages), plus image, PDF and office files named like ID documents.
 - One organization, installed by the user, with a signed and notarized
   macOS installer.
 
 **Later**
 
 - Windows and Linux.
-- Personal data and confidential-document classification.
+- Reading PDFs, office files and photos for cards and IDs (sensitive-files steps 2 and
+  3 in the design doc); wider personal data and confidential-document classification.
 - Blocking or redacting what AI reads (local MCP proxy).
 - Seeing what AI actually read.
 - Company-wide rollout through device management.
@@ -57,7 +60,7 @@ The MVP shows reach; seeing actual reads comes later with an MCP proxy.
 | M3 | AI tool discovery and reach map. Built and wired into the agent (`discover` command) |
 | M4 | Secret scanner on reached folders (the core value). Built and wired into the agent (`scan` command) |
 | M5 | Findings upload and the "What your AI can reach" page. Built |
-| M6 | Validation on a test Mac with fake secrets planted in known folders: what is found and what is missed. Fixtures built (`synthetic-environment/device`); the fake-home run finds 20 of 20 with no false alarms. First real Mac run (Dec 30, 2026): 752 findings, nearly all false alarms in downloaded code, project tests and code names; the scanner now skips downloaded code, lowers known key formats in project tests and docs, and tightens the broad rule (726 to 3 medium or high on the public-code benchmark in `synthetic-environment/benchmark`). A rescan on the same Mac gave 72 findings; a second fix skips AI-tool plugin downloads, browser extensions and the code Hermes installs, and raises AI-tool login files and `.env` keys to high |
+| M6 | Validation on a test Mac with fake secrets planted in known folders: what is found and what is missed. Fixtures built (`synthetic-environment/device`); the fake-home run finds 26 of 26 with no false alarms. First real Mac run (Dec 30, 2026): 752 findings, nearly all false alarms in downloaded code, project tests and code names; the scanner now skips downloaded code, lowers known key formats in project tests and docs, and tightens the broad rule (726 to 3 medium or high on the public-code benchmark in `synthetic-environment/benchmark`). A rescan on the same Mac gave 72 findings; a second fix skips AI-tool plugin downloads, browser extensions and the code Hermes installs, and raises AI-tool login files and `.env` keys to high |
 
 M1 and M2 can overlap once the registration API's shape is agreed. No
 durations are set yet.

@@ -196,7 +196,7 @@ func (s *scanner) scanFile(path string) error {
 	}
 	defer f.Close()
 	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Size() > s.opt.MaxFileBytes {
+	if err != nil || !info.Mode().IsRegular() {
 		return nil
 	}
 	id := idOf(path, info)
@@ -204,6 +204,10 @@ func (s *scanner) scanFile(path string) error {
 		return nil // same file reached from another root (or a hard link)
 	}
 	s.seenFiles[id] = true
+	s.fileNameHints(path)
+	if info.Size() > s.opt.MaxFileBytes {
+		return nil
+	}
 
 	m := newFileMatcher(s.opt.FingerprintKey, compiledRules)
 	m.codeFile = isCodeFile(path)
@@ -219,6 +223,9 @@ func (s *scanner) scanFile(path string) error {
 	broadHigh := !testDoc && s.places.broadRuleHigh(path)
 	for _, mt := range matches {
 		severity := mt.rule.Severity
+		if mt.severity != "" {
+			severity = mt.severity
+		}
 		switch {
 		case testDoc:
 			if mt.rule.Fallback {
@@ -246,4 +253,25 @@ func (s *scanner) scanFile(path string) error {
 		})
 	}
 	return nil
+}
+
+// fileNameHints reports image, PDF and office files whose name says they hold an ID document
+// or a card (rules of kind "file_name"). Only the name is read. The finding is on line 1.
+func (s *scanner) fileNameHints(path string) {
+	if !isDocumentFile(path) {
+		return
+	}
+	name := []byte(strings.ToLower(filepath.Base(path)))
+	for _, r := range compiledRules {
+		if r.Kind != "file_name" || !r.re.Match(name) {
+			continue
+		}
+		fp := fingerprint(s.opt.FingerprintKey, r.ID, name)
+		k := dedupeKey{path, r.ID, fp}
+		if s.seen[k] {
+			continue
+		}
+		s.seen[k] = true
+		s.findings = append(s.findings, Finding{Path: path, Line: 1, RuleID: r.ID, Fingerprint: fp, Severity: r.Severity})
+	}
 }

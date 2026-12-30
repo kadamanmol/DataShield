@@ -16,7 +16,7 @@ zeroed after use.
 
 ## Rules
 
-Rules live in [`rules.json`](rules.json) (embedded, `"version": 4`). The regexes were
+Rules live in [`rules.json`](rules.json) (embedded, `"version": 5`). The regexes were
 written for this project from the vendors' documented token formats; no third-party rule
 set was copied. `secrets.Rules()` lists id, description and severity.
 
@@ -31,6 +31,12 @@ set was copied. `secrets.Rules()` lists id, description and severity.
 | `anthropic-api-key` | high | `sk-ant-api..-`, `sk-ant-admin..-` |
 | `private-key` | high | PEM `-----BEGIN … PRIVATE KEY-----` block (RSA, DSA, EC, OpenSSH, PKCS#8, encrypted, PGP), reported at the BEGIN line |
 | `gcp-service-account-key` | high | `"private_key"` in a JSON file that also has `"type": "service_account"`; replaces the `private-key` finding on that line |
+| `card-number` | high | 13 to 19 digits with a card prefix (Visa, Mastercard, American Express, Discover, RuPay, Diners Club, JCB), a valid Luhn check, printed whole or in card groups, with a card word (card, debit, credit, visa, rupay, expiry, CVV…) on the line or the two before; published test cards are `low` |
+| `aadhaar-number` | high | 12 digits (first 2 to 9, optionally 4-4-4) with a valid Verhoeff check and Aadhaar, UIDAI or Government of India nearby |
+| `passport-mrz` | high | The second machine-readable line of a passport page (44 characters) after a first line starting `P`, with valid check digits; replaces `passport-number` on that line |
+| `pan-number` | medium | Indian PAN (`AAAPA9999A`, 4th letter a holder type) with PAN or Income Tax nearby |
+| `passport-number` | medium | A letter and 7 digits with "passport" nearby |
+| `sensitive-file-name` | low | An image, PDF or office file named like an ID document, a card or a bank statement; only the name is read (line 1), even for files too large or binary to scan |
 | `generic-secret-assignment` | medium | `NAME=value` or `name: value` where the name contains password, passwd, secret, token or api_key and the value is 16+ characters with Shannon entropy >= 3.5 bits per character |
 
 Token rules require a clean boundary (no letter, digit, `_` or `-` right before or after),
@@ -98,6 +104,18 @@ Values (not reported):
   with symbols, base64, base64url, hex, lower case with digits; 16 to 64 characters) and
   checks that none is dropped; at 3 million draws per alphabet, 1 of 18 million was.
   `TestBroadRuleSkipsPublicCodeFalseAlarms` holds 40 lines from public code.
+
+### Cards and ID documents
+
+The card and ID rules (`documents.go`) check more than a regex can: check digits (Luhn,
+Verhoeff, the passport MRZ digits), card prefixes and lengths, and a context word that must
+start a word on the same line or one of the two lines before (`context_keywords`,
+`context_lines`; words of three letters or fewer, like `pan` and `cvv`, must be whole
+words). The fingerprint is made from the digits only, so a card written with or without
+spaces is one card. Example IDs with all-same or counting digits (`A1234567`) are skipped.
+`TestNoDocumentsWithoutContext` checks that 20,000 lines of valid card and Aadhaar numbers
+without a context word give nothing. Photos, PDFs and office files are not read yet: only
+their names are checked.
 
 ### Severity by place
 

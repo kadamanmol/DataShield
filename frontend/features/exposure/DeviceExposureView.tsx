@@ -4,7 +4,17 @@ import Link from "next/link";
 import { useCallback, useEffect, useId, useState } from "react";
 
 import { ApiError, getDeviceExposure } from "@/lib/api";
-import { canSendOut, howLabel, isWorstCase, pluralize, ruleName, serverLabel, toolName } from "@/lib/exposure";
+import {
+  canSendOut,
+  howLabel,
+  isNameOnly,
+  isPersonalDocument,
+  isWorstCase,
+  pluralize,
+  ruleName,
+  serverLabel,
+  toolName,
+} from "@/lib/exposure";
 import { formatDateTime, formatRelative, platformLabel } from "@/lib/format";
 import type { DeviceExposure, ExposureFinding, ExposureTool, FindingStatusFilter } from "@/lib/types";
 
@@ -356,11 +366,19 @@ function FindingsSection({
                         {worst && <span className="badge badge-high-solid">Fix first</span>}
                       </span>
                     </td>
-                    <th scope="row">{ruleName(f.rule_id)}</th>
+                    <th scope="row">
+                      {ruleName(f.rule_id)}
+                      {isPersonalDocument(f.rule_id) && (
+                        <>
+                          {" "}
+                          <span className="badge">Personal document</span>
+                        </>
+                      )}
+                    </th>
                     <td className="wrap">
                       <code className="path">{f.path}</code>
                     </td>
-                    <td>{f.line ?? "—"}</td>
+                    <td>{isNameOnly(f.rule_id) ? "name only" : (f.line ?? "—")}</td>
                     <td className="wrap">
                       {f.reachable_by.length === 0 ? (
                         <span className="muted">No AI tool now</span>
