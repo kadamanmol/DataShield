@@ -89,7 +89,9 @@ export const events: RemediationEvent[] = [
   },
 ];
 
-export function queueItem(over: Partial<RemediationListItem> & { finding?: Partial<RemediationListItem["finding"]> } = {}): RemediationListItem {
+export function queueItem(
+  over: Omit<Partial<RemediationListItem>, "finding"> & { finding?: Partial<RemediationListItem["finding"]> } = {},
+): RemediationListItem {
   const { finding, ...rest } = over;
   return {
     ...remediation(),

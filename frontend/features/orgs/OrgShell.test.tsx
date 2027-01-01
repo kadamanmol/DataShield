@@ -79,6 +79,16 @@ describe("OrgShell navigation", () => {
     expect(nav.push).toHaveBeenCalledWith("/orgs/org-2/cloud");
   });
 
+  it("links to the Fix queue and keeps it when switching organization", async () => {
+    const navEl = await renderAt(`/orgs/${ORG}/fixes`);
+    const fixes = within(navEl).getByRole("link", { name: "Fix queue" });
+    expect(fixes).toHaveAttribute("href", `/orgs/${ORG}/fixes`);
+    expect(fixes).toHaveAttribute("aria-current", "page");
+    expect(within(navEl).getByRole("link", { name: "Devices" })).not.toHaveAttribute("aria-current");
+    fireEvent.change(screen.getByRole("combobox", { name: "Organization" }), { target: { value: "org-2" } });
+    expect(nav.push).toHaveBeenCalledWith("/orgs/org-2/fixes");
+  });
+
   it("goes to devices when switching organization from the devices page", async () => {
     await renderAt(`/orgs/${ORG}/devices`);
     fireEvent.change(screen.getByRole("combobox", { name: "Organization" }), { target: { value: "org-2" } });

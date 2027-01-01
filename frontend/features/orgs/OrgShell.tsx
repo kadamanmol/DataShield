@@ -87,9 +87,15 @@ function isCloudPath(pathname: string): boolean {
   return /^\/orgs\/[^/]+\/cloud(\/|$)/.test(pathname);
 }
 
+/** The Fix queue: /orgs/[orgId]/fixes. */
+function isFixesPath(pathname: string): boolean {
+  return /^\/orgs\/[^/]+\/fixes(\/|$)/.test(pathname);
+}
+
 /** The top-level section of the current page, kept when switching organization. */
-function section(pathname: string): "devices" | "exposure" | "cloud" {
+function section(pathname: string): "devices" | "exposure" | "cloud" | "fixes" {
   if (isCloudPath(pathname)) return "cloud";
+  if (isFixesPath(pathname)) return "fixes";
   return isExposurePath(pathname) ? "exposure" : "devices";
 }
 
@@ -101,6 +107,7 @@ function OrgNav({ orgId, pathname }: { orgId: string; pathname: string }) {
     { href: `${base}/devices`, label: "Devices", current: current === "devices" },
     { href: `${base}/exposure`, label: "What your AI can reach", current: current === "exposure" },
     { href: `${base}/cloud`, label: "Cloud", current: current === "cloud" },
+    { href: `${base}/fixes`, label: "Fix queue", current: current === "fixes" },
   ];
   return (
     <nav aria-label="Organization sections" className="org-nav">
