@@ -253,7 +253,11 @@ def test_policy_version_follows_the_coverage(client, cloud, admin_engine):
     url = accounts_url(org_id, acc["id"])
 
     def with_coverage(entries):
-        set_account(admin_engine, acc["id"], coverage=f"'{json.dumps(entries)}'::jsonb")
+        with admin_engine.begin() as c:
+            c.execute(
+                text("UPDATE cloud_accounts SET coverage = CAST(:c AS jsonb) WHERE id = :a"),
+                {"c": json.dumps(entries), "a": acc["id"]},
+            )
         return client.get(url, headers=owner.headers).json()["policy_version"]
 
     v1 = [{"permission": "s3:ListAllMyBuckets", "status": "ok", "feature": "x"}]
