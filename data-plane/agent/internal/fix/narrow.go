@@ -90,10 +90,11 @@ func CheckKeep(home, keep string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if abs == string(filepath.Separator) || samePath(abs, string(filepath.Separator)) {
+	// discovery.IsBroadReach is what the scan calls the whole disk or home folder (AI-002).
+	if discovery.IsBroadReach(abs, home) && !samePath(abs, home) || samePath(abs, string(filepath.Separator)) {
 		return "", refuse("--keep %s is the whole disk: keep only the project folders the server needs", keep)
 	}
-	if samePath(abs, home) {
+	if samePath(abs, home) || discovery.IsBroadReach(abs, home) {
 		return "", refuse("--keep %s is your home folder: keep only the project folders the server needs", keep)
 	}
 	fi, err := os.Stat(abs)
