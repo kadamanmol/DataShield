@@ -4,6 +4,9 @@
   RULES and VERSION below are this ruleset.
 - cloud_aws_v1.json: AWS account rules (AWS-S3-*, AWS-IAM-*, AWS-ROOT-*), engine
   app.rules.cloud_aws. CLOUD_AWS_RULES and CLOUD_AWS_VERSION below are this ruleset.
+- cloud_aws_v2.json: every v1 rule unchanged (rule version "1") plus AWS-RDS-*, AWS-KMS-*,
+  AWS-CT-* and AWS-ACCESS-* (rule version "2"). CLOUD_AWS_V2_RULES and CLOUD_AWS_V2_VERSION
+  below are this ruleset; the engine looks titles and fixes up here.
 
 Loaded once at import. The engines decide when a rule fires; this module only says what each
 rule is called and how to fix it.
@@ -15,6 +18,7 @@ from pathlib import Path
 
 RULES_FILE = Path(__file__).with_name("ai_device_v1.json")
 CLOUD_AWS_RULES_FILE = Path(__file__).with_name("cloud_aws_v1.json")
+CLOUD_AWS_V2_RULES_FILE = Path(__file__).with_name("cloud_aws_v2.json")
 RISK_PREFIX = "AI-"
 
 
@@ -41,20 +45,25 @@ class CloudRule:
     id: str
     version: str
     title: str
-    subject: str  # "bucket" | "identity" | "role" | "access_key" | "user" | "account"
+    # "bucket" | "identity" | "role" | "access_key" | "user" | "account" | "database" |
+    # "key" | "trail"
+    subject: str
     severity: str  # name of the severity logic in the engine
     maps_to: str | None  # DS-00x control, if any
     description: str
     fix: str
 
 
-def _load_cloud_aws() -> tuple[str, dict[str, CloudRule]]:
-    raw = json.loads(CLOUD_AWS_RULES_FILE.read_text(encoding="utf-8"))
+def _load_cloud_aws(path: Path = CLOUD_AWS_RULES_FILE) -> tuple[str, dict[str, CloudRule]]:
+    raw = json.loads(path.read_text(encoding="utf-8"))
     rules = {r["id"]: CloudRule(**r) for r in raw["rules"]}
     return str(raw["version"]), rules
 
 
 CLOUD_AWS_VERSION, CLOUD_AWS_RULES = _load_cloud_aws()
+CLOUD_AWS_V2_VERSION, CLOUD_AWS_V2_RULES = _load_cloud_aws(CLOUD_AWS_V2_RULES_FILE)
+if any(CLOUD_AWS_V2_RULES.get(rule_id) != rule for rule_id, rule in CLOUD_AWS_RULES.items()):
+    raise RuntimeError("cloud_aws_v2.json must keep every v1 rule unchanged")
 
 
 def is_risk(rule_id: str) -> bool:
