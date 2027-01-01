@@ -63,6 +63,9 @@ class Asset(Base):
     state: Mapped[str] = mapped_column(
         String(20), default="active", server_default=text("'active'")
     )
+    # Source facts shown on the page (cloud buckets: region, encryption, public flags, tags).
+    # NULL for device folders and files (migration 0005).
+    attributes: Mapped[dict[str, Any] | None]
     first_seen_at: Mapped[datetime] = mapped_column(server_default=func.now())
     last_seen_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
@@ -91,6 +94,9 @@ class Accessor(Base):
     external_key: Mapped[str] = mapped_column(String(255))
     # Can it send data off the device (network-capable)? None = unknown (older rows, non-device).
     can_send_out: Mapped[bool | None]
+    # Source facts shown on the page (IAM identities: MFA, password, keys by last 4 only, last
+    # use, trust summary, policy names, admin flag). NULL for device tools (migration 0005).
+    attributes: Mapped[dict[str, Any] | None]
     first_seen_at: Mapped[datetime] = mapped_column(server_default=func.now())
     last_seen_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
