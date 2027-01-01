@@ -15,7 +15,7 @@ import (
 var (
 	mrzLine1 = regexp.MustCompile(`^P[A-Z<][A-Z<]{3}[A-Z<]{39}$`)
 	// A run of filler look-alikes, three or more long.
-	fillerRun = regexp.MustCompile(`[<Kk«‹〈くc(]{3,}`)
+	fillerRun = regexp.MustCompile(`[<KkCc«‹〈く(]{3,}`)
 	fillers   = regexp.MustCompile(`<+`)
 )
 
@@ -64,7 +64,46 @@ func repairMRZLine2(s string) string {
 	for _, span := range [][2]int{{9, 10}, {13, 20}, {21, 28}, {43, 44}} {
 		copy(b[span[0]:span[1]], digitLike.Replace(string(b[span[0]:span[1]])))
 	}
-	return string(b)
+	return fixDocNumber(string(b))
+}
+
+// docNumberLike lists what recognition may have read in place of each character of a
+// passport number; the number's check digit picks the one that fits.
+var docNumberLike = map[byte]string{
+	'0': "OQD", 'O': "0QD", 'Q': "O0", 'D': "0O", '1': "I", 'I': "1", '2': "Z", 'Z': "2",
+	'5': "S", 'S': "5", '8': "B", 'B': "8", '6': "G", 'G': "6",
+}
+
+// fixDocNumber tries the look-alikes of the passport number's characters until its check
+// digit (position 9) fits, changing at most two characters; the line is returned unchanged
+// when none fits.
+func fixDocNumber(l2 string) string {
+	if len(l2) != 44 || mrzCheck([]byte(l2[0:9]), l2[9]) {
+		return l2
+	}
+	b := []byte(l2)
+	try := func() bool { return mrzCheck(b[0:9], b[9]) }
+	for i := 0; i < 9; i++ {
+		orig := b[i]
+		for _, c := range []byte(docNumberLike[orig]) {
+			b[i] = c
+			if try() {
+				return string(b)
+			}
+			for j := i + 1; j < 9; j++ {
+				o2 := b[j]
+				for _, c2 := range []byte(docNumberLike[o2]) {
+					b[j] = c2
+					if try() {
+						return string(b)
+					}
+				}
+				b[j] = o2
+			}
+		}
+		b[i] = orig
+	}
+	return l2
 }
 
 // mrzCandidates returns repaired pairs of machine-readable lines found in picture text, as

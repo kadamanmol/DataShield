@@ -42,3 +42,26 @@ func TestMRZRepair(t *testing.T) {
 		t.Fatalf("a bad check digit was found: %+v", fs)
 	}
 }
+
+// docLetterAsZero puts a letter O at the start of a passport number and reads it back as 0.
+func docLetterAsZero(l2 string) string {
+	b := []byte(l2)
+	check := func(f []byte) byte {
+		sum, weights := 0, []int{7, 3, 1}
+		for i, c := range f {
+			sum += mrzValue(c) * weights[i%3]
+		}
+		return byte('0' + sum%10)
+	}
+	// A real passport whose number starts with the letter O, with both check digits fixed...
+	b[0] = 'O'
+	b[9] = check(b[0:9])
+	composite := append(append(append([]byte{}, b[0:10]...), b[13:20]...), b[21:43]...)
+	b[43] = check(composite)
+	if !validMRZLine2(b) {
+		panic("test helper made a bad line")
+	}
+	// ...read back with the O as a zero.
+	b[0] = '0'
+	return string(b)
+}
