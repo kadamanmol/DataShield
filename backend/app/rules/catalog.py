@@ -1,7 +1,12 @@
-"""The AI device rules file (ai_device_v1.json): ids, titles, fix texts and severity logic.
+"""The rules files: ids, titles, fix texts and severity logic.
 
-Loaded once at import. The engine (app.rules.ai_device) decides when a rule fires; this module
-only says what each rule is called and how to fix it.
+- ai_device_v1.json: AI device risk rules (AI-001 to AI-004), engine app.rules.ai_device.
+  RULES and VERSION below are this ruleset.
+- cloud_aws_v1.json: AWS account rules (AWS-S3-*, AWS-IAM-*, AWS-ROOT-*), engine
+  app.rules.cloud_aws. CLOUD_AWS_RULES and CLOUD_AWS_VERSION below are this ruleset.
+
+Loaded once at import. The engines decide when a rule fires; this module only says what each
+rule is called and how to fix it.
 """
 
 import json
@@ -9,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 RULES_FILE = Path(__file__).with_name("ai_device_v1.json")
+CLOUD_AWS_RULES_FILE = Path(__file__).with_name("cloud_aws_v1.json")
 RISK_PREFIX = "AI-"
 
 
@@ -28,6 +34,27 @@ def _load() -> tuple[str, dict[str, Rule]]:
 
 
 VERSION, RULES = _load()
+
+
+@dataclass(frozen=True)
+class CloudRule:
+    id: str
+    version: str
+    title: str
+    subject: str  # "bucket" | "identity" | "role" | "access_key" | "user" | "account"
+    severity: str  # name of the severity logic in the engine
+    maps_to: str | None  # DS-00x control, if any
+    description: str
+    fix: str
+
+
+def _load_cloud_aws() -> tuple[str, dict[str, CloudRule]]:
+    raw = json.loads(CLOUD_AWS_RULES_FILE.read_text(encoding="utf-8"))
+    rules = {r["id"]: CloudRule(**r) for r in raw["rules"]}
+    return str(raw["version"]), rules
+
+
+CLOUD_AWS_VERSION, CLOUD_AWS_RULES = _load_cloud_aws()
 
 
 def is_risk(rule_id: str) -> bool:

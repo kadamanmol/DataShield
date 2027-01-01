@@ -1,0 +1,671 @@
+"""AWS account rules engine (rules file cloud_aws_v1.json).
+
+Pure: reads the scanner's inventory dict (schema_version 1, docs/product/features/
+aws-scanner-v1.md) and returns findings. No database, no network, standard library only. The
+backend worker stores the result (dedup, reopen, resolve) the way the device rules do.
+
+  AWS-S3-001   bucket is public (policy or ACL) and not blocked        bucket    high
+  AWS-S3-002   public access not fully blocked (and not AWS-S3-001)    bucket    medium
+  AWS-S3-003   versioning not Enabled                                  bucket    low
+  AWS-S3-004   server access logging off                               bucket    low
+  AWS-IAM-001  a policy allows "*" on "*"                              user/role high
+  AWS-IAM-002  trust policy lets anyone, or another account without
+               an sts:ExternalId condition, assume the role            role      high/medium
+  AWS-IAM-003  active key never used and > 90 days old, or last used
+               > 90 days ago                                           user+key  medium
+  AWS-IAM-004  active key > 90 days old (and not AWS-IAM-003)          user+key  low
+  AWS-IAM-005  console password and no MFA                             user      medium
+  AWS-ROOT-001 root has active access keys / root has no MFA           account   high (each)
+
+A value the scanner could not read is null. A rule never fires on a null: the rule and the
+subject go into Evaluation.unknowns instead, so the page can say what could not be checked.
+One reading follows the AWS API rather than that rule: an access key's "last_used_at" of null
+means the key was never used (AWS returns no date for such a key); only a missing field
+means "not read".
+
+details hold the evidence shown on the page (settings, policy keys, key last 4 and dates, the
+trust statement's principal). They never hold a policy document, a condition value (an
+external ID is a shared secret) or a full access key id.
+"""
+
+import json
+import re
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from app.rules.catalog import CLOUD_AWS_RULES, CloudRule
+
+# The severity logic each rule names in the rules file; the file and this engine must agree.
+SEVERITY_LOGIC = {
+    "AWS-S3-001": "high",
+    "AWS-S3-002": "medium",
+    "AWS-S3-003": "low",
+    "AWS-S3-004": "low",
+    "AWS-IAM-001": "high",
+    "AWS-IAM-002": "high_if_anyone_medium_if_other_account",
+    "AWS-IAM-003": "medium",
+    "AWS-IAM-004": "low",
+    "AWS-IAM-005": "medium",
+    "AWS-ROOT-001": "high",
+}
+if {r.id: r.severity for r in CLOUD_AWS_RULES.values()} != SEVERITY_LOGIC:
+    raise RuntimeError("cloud_aws_v1.json does not match the rules engine")
+
+KEY_MAX_AGE = timedelta(days=90)
+SEVERITY_RANK = {"high": 0, "medium": 1, "low": 2}
+PUBLIC_BLOCK_SETTINGS = (
+    "block_public_acls",
+    "ignore_public_acls",
+    "block_public_policy",
+    "restrict_public_buckets",
+)
+ASSUME_ACTIONS = ("sts:assumerole", "sts:assumerolewithsaml", "sts:assumerolewithwebidentity")
+_PRINCIPAL_ACCOUNT = re.compile(r"^arn:aws[a-z-]*:(?:iam|sts)::(\d{12}):")
+_ACCOUNT_ID = re.compile(r"^\d{12}$")
+_PARTITION = re.compile(r"^arn:(aws[a-z-]*):")
+_SERVICE_LINKED_PATH = ":role/aws-service-role/"
+
+
+@dataclass(frozen=True)
+class CloudFinding:
+    rule_id: str
+    rule_version: str
+    severity: str  # "high" | "medium" | "low"
+    title: str
+    subject_arn: str
+    subject_kind: str  # "bucket" | "user" | "role" | "account"
+    key_last4: str | None
+    details: dict[str, Any]
+    fix: str
+    dedup_subject: str  # the backend hashes this with the organization id
+
+
+@dataclass(frozen=True)
+class Unknown:
+    """A rule that could not be checked for one subject because a value was not read."""
+
+    rule_id: str
+    subject_arn: str | None
+    subject_kind: str
+    key_last4: str | None
+    reason: str
+
+
+@dataclass(frozen=True)
+class Evaluation:
+    findings: list[CloudFinding] = field(default_factory=list)
+    unknowns: list[Unknown] = field(default_factory=list)
+
+
+def dedup_subject(rule_id: str, subject_arn: str, key_last4: str | None = None) -> str:
+    parts = [rule_id, subject_arn] + ([key_last4] if key_last4 else [])
+    return "\x00".join(parts)
+
+
+# ---------------------------------------------------------------- three-valued logic
+# True / False / None (not read). None only wins where the known values can't decide.
+
+
+def _and(*values: bool | None) -> bool | None:
+    if any(v is False for v in values):
+        return False
+    return None if any(v is None for v in values) else True
+
+
+def _or(*values: bool | None) -> bool | None:
+    if any(v is True for v in values):
+        return True
+    return None if any(v is None for v in values) else False
+
+
+def _not(value: bool | None) -> bool | None:
+    return None if value is None else not value
+
+
+def _flag(value: Any) -> bool | None:
+    return value if isinstance(value, bool) else None
+
+
+# ---------------------------------------------------------------- policy helpers
+
+
+def _as_list(value: Any) -> list[Any]:
+    if value is None:
+        return []
+    return list(value) if isinstance(value, list | tuple) else [value]
+
+
+def _document(document: Any) -> dict[str, Any] | None:
+    """The policy document as a dict, or None when it is missing or unreadable."""
+    if isinstance(document, str):
+        try:
+            document = json.loads(document)
+        except ValueError:
+            return None
+    return document if isinstance(document, dict) else None
+
+
+def _statements(document: dict[str, Any]) -> list[dict[str, Any]]:
+    return [s for s in _as_list(document.get("Statement")) if isinstance(s, dict)]
+
+
+def _admin_statements(document: Any) -> list[bool] | None:
+    """One entry per statement granting full admin: True when it has a Condition.
+
+    None when the document can't be read.
+    """
+    doc = _document(document)
+    if doc is None:
+        return None
+    grants = []
+    for st in _statements(doc):
+        if st.get("Effect") != "Allow" or "NotAction" in st:
+            continue
+        if "*" in _as_list(st.get("Action")) and "*" in _as_list(st.get("Resource")):
+            grants.append(bool(st.get("Condition")))
+    return grants
+
+
+def policy_grants_full_admin(document: Any) -> bool:
+    """True when an Allow statement has Action "*" and Resource "*" and no NotAction.
+
+    Fields may be a string or a list. A statement with a Condition still counts (the caller
+    marks it conditional). An unreadable document is not admin.
+    """
+    return bool(_admin_statements(document))
+
+
+def _wildcard(pattern: str) -> re.Pattern[str]:
+    return re.compile(
+        "".join(".*" if c == "*" else "." if c == "?" else re.escape(c) for c in pattern.lower())
+        + r"\Z"
+    )
+
+
+def _allows_assume(statement: dict[str, Any]) -> bool:
+    if "NotAction" in statement:
+        # Allow everything except the listed actions: assume is allowed unless excluded.
+        excluded = [_wildcard(a) for a in _as_list(statement["NotAction"]) if isinstance(a, str)]
+        return any(not any(p.match(a) for p in excluded) for a in ASSUME_ACTIONS)
+    patterns = [_wildcard(a) for a in _as_list(statement.get("Action")) if isinstance(a, str)]
+    return any(p.match(a) for p in patterns for a in ASSUME_ACTIONS)
+
+
+def _condition_keys(condition: Any) -> list[str]:
+    """Condition operators and keys ("StringEquals sts:ExternalId"), never their values."""
+    if not isinstance(condition, dict):
+        return []
+    out = []
+    for op, block in condition.items():
+        if isinstance(block, dict):
+            out.extend(f"{op} {key}" for key in block)
+    return sorted(out)
+
+
+def _has_external_id(condition: Any) -> bool:
+    if not isinstance(condition, dict):
+        return False
+    return any(
+        isinstance(block, dict) and any(str(k).lower() == "sts:externalid" for k in block)
+        for block in condition.values()
+    )
+
+
+def _principal_account(value: str) -> str | None:
+    if _ACCOUNT_ID.match(value):
+        return value
+    m = _PRINCIPAL_ACCOUNT.match(value)
+    return m.group(1) if m else None
+
+
+def _trust_risk(
+    trust_policy: Any, own_account_id: str | None
+) -> tuple[str | None, dict[str, Any], list[str]]:
+    """(severity or None, evidence, reasons something could not be told)."""
+    doc = _document(trust_policy)
+    if doc is None:
+        return None, {}, ["trust policy not read"]
+    principals: list[dict[str, Any]] = []
+    unknown: list[str] = []
+    for st in _statements(doc):
+        if st.get("Effect") != "Allow" or not _allows_assume(st):
+            continue
+        condition = st.get("Condition")
+        base = {
+            "external_id_condition": _has_external_id(condition),
+            "conditional": bool(condition),
+            "condition_keys": _condition_keys(condition),
+        }
+        if "NotPrincipal" in st:
+            principals.append({"principal": "NotPrincipal", "reason": "anyone", **base})
+            continue
+        principal = st.get("Principal")
+        if principal == "*":
+            principals.append({"principal": "*", "reason": "anyone", **base})
+            continue
+        if not isinstance(principal, dict):
+            continue
+        # Service, Federated and CanonicalUser principals are not findings.
+        for value in _as_list(principal.get("AWS")):
+            if not isinstance(value, str):
+                continue
+            if value == "*":
+                principals.append({"principal": "*", "reason": "anyone", **base})
+                continue
+            account = _principal_account(value)
+            if account is None:
+                unknown.append("trust principal is not an account or ARN")
+                continue
+            if own_account_id is None:
+                unknown.append("own account id not read")
+                continue
+            if account == own_account_id or base["external_id_condition"]:
+                continue
+            principals.append(
+                {"principal": value, "reason": "other_account", "account_id": account, **base}
+            )
+    if not principals:
+        return None, {}, unknown
+    anyone = any(p["reason"] == "anyone" for p in principals)
+    principals.sort(key=lambda p: (p["reason"], p["principal"]))
+    return ("high" if anyone else "medium"), {"principals": principals}, unknown
+
+
+def trust_risk(trust_policy: Any, own_account_id: str | None) -> tuple[str | None, dict]:
+    """AWS-IAM-002 for one trust policy: (severity or None, evidence).
+
+    Principal "*" or {"AWS": "*"} -> "high"; another account's root or ARN without an
+    sts:ExternalId condition -> "medium"; the same account, services and federated principals
+    are not findings. Evidence lists the principals that made it a finding, and, under
+    "unknown", what could not be told (when nothing else fired).
+    """
+    severity, evidence, unknown = _trust_risk(trust_policy, own_account_id)
+    if severity is None and unknown:
+        evidence = {"unknown": sorted(set(unknown))}
+    return severity, evidence
+
+
+# ---------------------------------------------------------------- dates
+
+
+def _parse_time(value: Any) -> datetime | None:
+    if isinstance(value, datetime):
+        dt = value
+    elif isinstance(value, str) and value:
+        try:
+            dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    else:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
+
+
+def _iso(dt: datetime) -> str:
+    return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+# ---------------------------------------------------------------- the engine
+
+
+class _Collector:
+    def __init__(self) -> None:
+        self.findings: list[CloudFinding] = []
+        self.unknowns: list[Unknown] = []
+
+    def add(
+        self,
+        rule_id: str,
+        severity: str,
+        subject_arn: str,
+        subject_kind: str,
+        details: dict[str, Any],
+        *,
+        key_last4: str | None = None,
+        problem: str | None = None,
+    ) -> None:
+        rule: CloudRule = CLOUD_AWS_RULES[rule_id]
+        extra = problem or key_last4
+        self.findings.append(
+            CloudFinding(
+                rule_id=rule_id,
+                rule_version=rule.version,
+                severity=severity,
+                title=rule.title,
+                subject_arn=subject_arn,
+                subject_kind=subject_kind,
+                key_last4=key_last4,
+                details=details,
+                fix=rule.fix,
+                dedup_subject=dedup_subject(rule_id, subject_arn, extra),
+            )
+        )
+
+    def unknown(
+        self,
+        rule_id: str,
+        subject_arn: str | None,
+        subject_kind: str,
+        reason: str,
+        key_last4: str | None = None,
+    ) -> None:
+        self.unknowns.append(Unknown(rule_id, subject_arn, subject_kind, key_last4, reason))
+
+
+def _block_settings(pab: Any) -> dict[str, bool | None] | None:
+    if not isinstance(pab, Mapping):
+        return None
+    return {k: _flag(pab.get(k)) for k in PUBLIC_BLOCK_SETTINGS}
+
+
+def _setting(pab: dict[str, bool | None] | None, key: str) -> bool | None:
+    return None if pab is None else pab[key]
+
+
+def _fully_blocked(pab: dict[str, bool | None] | None) -> bool | None:
+    return None if pab is None else _and(*pab.values())
+
+
+def _buckets(inv: Mapping[str, Any], out: _Collector) -> None:
+    account = inv.get("account") or {}
+    account_pab = _block_settings(account.get("s3_public_access_block"))
+    for b in inv.get("buckets") or []:
+        arn = b.get("arn") or (f"arn:aws:s3:::{b['name']}" if b.get("name") else None)
+        if arn is None:
+            continue
+        pab = _block_settings(b.get("public_access_block"))
+        policy_public = _flag(b.get("policy_is_public"))
+        acl_public = _flag(b.get("acl_public"))
+        setting_evidence = {
+            "bucket_public_access_block": pab,
+            "account_public_access_block": account_pab,
+        }
+
+        # A public policy is cut off by restrict_public_buckets, a public ACL by
+        # ignore_public_acls, at either level.
+        via_policy = _and(
+            policy_public,
+            _not(
+                _or(
+                    _setting(pab, "restrict_public_buckets"),
+                    _setting(account_pab, "restrict_public_buckets"),
+                )
+            ),
+        )
+        via_acl = _and(
+            acl_public,
+            _not(
+                _or(
+                    _setting(pab, "ignore_public_acls"),
+                    _setting(account_pab, "ignore_public_acls"),
+                )
+            ),
+        )
+        public = _or(via_policy, via_acl)
+        if public is True:
+            out.add(
+                "AWS-S3-001",
+                "high",
+                arn,
+                "bucket",
+                {
+                    "exposed_via": [
+                        n for n, v in (("policy", via_policy), ("acl", via_acl)) if v is True
+                    ],
+                    "policy_is_public": policy_public,
+                    "acl_public": acl_public,
+                    **setting_evidence,
+                },
+            )
+        elif public is None:
+            out.unknown(
+                "AWS-S3-001", arn, "bucket", "public policy, ACL or block settings not read"
+            )
+
+        blocked = _or(_fully_blocked(pab), _fully_blocked(account_pab))
+        if public is not True:
+            if blocked is False:
+                out.add("AWS-S3-002", "medium", arn, "bucket", dict(setting_evidence))
+            elif blocked is None:
+                out.unknown("AWS-S3-002", arn, "bucket", "public access block settings not read")
+
+        versioning = b.get("versioning")
+        if versioning is None:
+            out.unknown("AWS-S3-003", arn, "bucket", "versioning not read")
+        elif versioning != "Enabled":
+            out.add("AWS-S3-003", "low", arn, "bucket", {"versioning": versioning})
+
+        logging_enabled = _flag(b.get("logging_enabled"))
+        if logging_enabled is None:
+            out.unknown("AWS-S3-004", arn, "bucket", "access logging not read")
+        elif logging_enabled is False:
+            out.add("AWS-S3-004", "low", arn, "bucket", {"logging_enabled": False})
+
+
+def _policy_grants(
+    holder: Mapping[str, Any], via: str, policies: Mapping[str, Any]
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Admin grants in one holder's (user, group or role) attached and inline policies."""
+    grants: list[dict[str, Any]] = []
+    unknown: list[str] = []
+    for kind, field_name in (
+        ("attached", "attached_policy_arns"),
+        ("inline", "inline_policy_keys"),
+    ):
+        keys = holder.get(field_name)
+        if keys is None:
+            unknown.append(f"{via}: {kind} policies not read")
+            continue
+        for key in keys:
+            policy = policies.get(key)
+            statements = _admin_statements(policy.get("document")) if policy else None
+            if statements is None:
+                unknown.append(f"{via}: policy {key} not read")
+                continue
+            if statements:
+                grants.append(
+                    {
+                        "policy_key": key,
+                        "policy_name": policy.get("name"),
+                        "aws_managed": policy.get("aws_managed"),
+                        "kind": kind,
+                        "via": via,
+                        "conditional": all(statements),
+                    }
+                )
+    return grants, unknown
+
+
+def _admin(
+    out: _Collector,
+    arn: str,
+    kind: str,
+    grants: list[dict[str, Any]],
+    unknown: list[str],
+) -> None:
+    if grants:
+        grants.sort(key=lambda g: (g["via"], g["policy_key"]))
+        details = {"grants": grants, "conditional": all(g["conditional"] for g in grants)}
+        out.add("AWS-IAM-001", "high", arn, kind, details)
+    elif unknown:
+        out.unknown("AWS-IAM-001", arn, kind, "; ".join(sorted(set(unknown))))
+
+
+def _users(inv: Mapping[str, Any], now: datetime, out: _Collector) -> None:
+    policies = inv.get("policies") or {}
+    groups = {g.get("name"): g for g in inv.get("groups") or [] if isinstance(g, Mapping)}
+    for u in inv.get("users") or []:
+        arn = u.get("arn")
+        if not arn or arn.endswith(":root"):
+            continue
+
+        grants, unknown = _policy_grants(u, "user", policies)
+        member_of = u.get("groups")
+        if member_of is None:
+            unknown.append("group membership not read")
+        for name in sorted(member_of or []):
+            group = groups.get(name)
+            if group is None:
+                unknown.append(f"group {name} not read")
+                continue
+            g_grants, g_unknown = _policy_grants(group, f"group:{name}", policies)
+            grants += g_grants
+            unknown += g_unknown
+        _admin(out, arn, "user", grants, unknown)
+
+        password = _flag(u.get("password_enabled"))
+        mfa = _flag(u.get("mfa_active"))
+        no_mfa_console = _and(password, _not(mfa))
+        if no_mfa_console is True:
+            out.add(
+                "AWS-IAM-005",
+                "medium",
+                arn,
+                "user",
+                {"password_enabled": True, "mfa_active": False},
+            )
+        elif no_mfa_console is None:
+            out.unknown("AWS-IAM-005", arn, "user", "password or MFA status not read")
+
+        _keys(u, arn, now, out)
+
+
+def _keys(user: Mapping[str, Any], arn: str, now: datetime, out: _Collector) -> None:
+    keys = user.get("access_keys")
+    if keys is None:
+        out.unknown("AWS-IAM-003", arn, "user", "access keys not read")
+        out.unknown("AWS-IAM-004", arn, "user", "access keys not read")
+        return
+    for key in keys:
+        last4 = key.get("key_id_last4")
+        status = key.get("status")
+        if status is not None and status != "Active":
+            continue
+        reason = None
+        if not last4:
+            reason = "access key id not read"
+        elif status is None:
+            reason = "access key status not read"
+        created = _parse_time(key.get("created_at"))
+        if reason is None and created is None:
+            reason = "access key creation date not read"
+        last_used_raw = key.get("last_used_at")
+        last_used = _parse_time(last_used_raw)
+        if reason is None and "last_used_at" not in key:
+            reason = "access key last use not read"
+        elif reason is None and last_used_raw is not None and last_used is None:
+            reason = "access key last use not readable"
+        if reason is not None:
+            out.unknown("AWS-IAM-003", arn, "user", reason, last4 or None)
+            out.unknown("AWS-IAM-004", arn, "user", reason, last4 or None)
+            continue
+
+        age = now - created
+        details: dict[str, Any] = {
+            "key_last4": last4,
+            "status": status,
+            "created_at": _iso(created),
+            "age_days": age.days,
+            "last_used_at": _iso(last_used) if last_used else None,
+        }
+        if last_used is None:
+            unused = age > KEY_MAX_AGE
+        else:
+            details["days_since_last_use"] = (now - last_used).days
+            unused = now - last_used > KEY_MAX_AGE
+        if unused:
+            details["never_used"] = last_used is None
+            out.add("AWS-IAM-003", "medium", arn, "user", details, key_last4=last4)
+        elif age > KEY_MAX_AGE:
+            out.add("AWS-IAM-004", "low", arn, "user", details, key_last4=last4)
+
+
+def _roles(inv: Mapping[str, Any], out: _Collector) -> None:
+    policies = inv.get("policies") or {}
+    own = inv.get("account_id")
+    own = own if isinstance(own, str) and _ACCOUNT_ID.match(own) else None
+    for r in inv.get("roles") or []:
+        arn = r.get("arn")
+        if not arn:
+            continue
+
+        service_linked = _flag(r.get("service_linked"))
+        if service_linked is None and _SERVICE_LINKED_PATH in arn:
+            service_linked = True  # the ARN path says so
+        grants, unknown = _policy_grants(r, "role", policies)
+        if service_linked is None:
+            if grants:
+                out.unknown("AWS-IAM-001", arn, "role", "service-linked flag not read")
+        elif not service_linked:
+            _admin(out, arn, "role", grants, unknown)
+
+        severity, evidence, trust_unknown = _trust_risk(r.get("trust_policy"), own)
+        if severity is not None:
+            out.add("AWS-IAM-002", severity, arn, "role", evidence)
+        elif trust_unknown:
+            out.unknown("AWS-IAM-002", arn, "role", "; ".join(sorted(set(trust_unknown))))
+
+
+def _partition(inv: Mapping[str, Any]) -> str:
+    arns: Iterable[Any] = (
+        x.get("arn") for kind in ("users", "roles", "groups") for x in inv.get(kind) or []
+    )
+    for arn in arns:
+        m = _PARTITION.match(arn) if isinstance(arn, str) else None
+        if m:
+            return m.group(1)
+    return "aws"
+
+
+def _root(inv: Mapping[str, Any], out: _Collector) -> None:
+    account_id = inv.get("account_id")
+    if not isinstance(account_id, str) or not _ACCOUNT_ID.match(account_id):
+        out.unknown("AWS-ROOT-001", None, "account", "account id not read")
+        return
+    arn = f"arn:{_partition(inv)}:iam::{account_id}:root"
+    root = (inv.get("account") or {}).get("root")
+    root = root if isinstance(root, Mapping) else {}
+
+    keys = _flag(root.get("access_keys_active"))
+    if keys is True:
+        details = {"problem": "access_keys", "access_keys_active": True}
+        out.add("AWS-ROOT-001", "high", arn, "account", details, problem="access_keys")
+    elif keys is None:
+        out.unknown("AWS-ROOT-001", arn, "account", "root access keys not read")
+
+    mfa = _flag(root.get("mfa_active"))
+    if mfa is False:
+        details = {"problem": "no_mfa", "mfa_active": False}
+        out.add("AWS-ROOT-001", "high", arn, "account", details, problem="no_mfa")
+    elif mfa is None:
+        out.unknown("AWS-ROOT-001", arn, "account", "root MFA status not read")
+
+
+def evaluate_all(inventory: Mapping[str, Any], *, now: datetime) -> Evaluation:
+    """Findings and the checks that could not be made, both in a stable order."""
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=UTC)
+    out = _Collector()
+    _buckets(inventory, out)
+    _users(inventory, now, out)
+    _roles(inventory, out)
+    _root(inventory, out)
+    findings = sorted(
+        out.findings,
+        key=lambda f: (SEVERITY_RANK[f.severity], f.rule_id, f.subject_arn, f.dedup_subject),
+    )
+    unknowns = sorted(
+        set(out.unknowns),
+        key=lambda u: (u.rule_id, u.subject_arn or "", u.key_last4 or "", u.reason),
+    )
+    return Evaluation(findings=findings, unknowns=unknowns)
+
+
+def evaluate(inventory: dict, *, now: datetime) -> list[CloudFinding]:
+    """Every finding the AWS rules produce for one inventory (schema_version 1).
+
+    Same input, same list in the same order: high first, then by rule id and subject.
+    """
+    return evaluate_all(inventory, now=now).findings
