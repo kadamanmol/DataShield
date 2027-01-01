@@ -1,0 +1,460 @@
+{
+  "schema_version": 1,
+  "about": "Expected results for the synthetic AWS account built by build_account.py, scanned with app.cloud.aws.scan and then passed through fill_unsimulated(). Rule IDs are those of docs/product/features/aws-scanner-v1.md. Time-based rules (AWS-IAM-003/004) must measure age against the inventory's scanned_at. Each access-key finding is matched by its owner: every synthetic user has exactly one key, and moto makes key IDs random, so key_id_last4 is not fixed.",
+  "account_id": "123456789012",
+  "findings_total": 17,
+  "findings_by_severity": {
+    "high": 5,
+    "medium": 4,
+    "low": 8
+  },
+  "findings": [
+    {
+      "rule_id": "AWS-S3-001",
+      "severity": "high",
+      "subject_arn": "arn:aws:s3:::ds-synth-public-site",
+      "why": "bucket policy allows Principal * (policy_is_public true); no public access block on the bucket or the account",
+      "evidence": {
+        "policy_is_public": true
+      }
+    },
+    {
+      "rule_id": "AWS-S3-001",
+      "severity": "high",
+      "subject_arn": "arn:aws:s3:::ds-synth-public-acl",
+      "why": "ACL grants AllUsers READ (acl_public true); no public access block on the bucket or the account",
+      "evidence": {
+        "acl_public": true
+      }
+    },
+    {
+      "rule_id": "AWS-S3-002",
+      "severity": "medium",
+      "subject_arn": "arn:aws:s3:::ds-synth-open-config",
+      "why": "bucket public access block set with all four settings false and none at account level; nothing public, so not AWS-S3-001"
+    },
+    {
+      "rule_id": "AWS-S3-003",
+      "severity": "low",
+      "subject_arn": "arn:aws:s3:::ds-synth-public-site",
+      "why": "versioning never enabled (versioning \"Disabled\")"
+    },
+    {
+      "rule_id": "AWS-S3-003",
+      "severity": "low",
+      "subject_arn": "arn:aws:s3:::ds-synth-public-acl",
+      "why": "versioning never enabled (versioning \"Disabled\")"
+    },
+    {
+      "rule_id": "AWS-S3-003",
+      "severity": "low",
+      "subject_arn": "arn:aws:s3:::ds-synth-open-config",
+      "why": "versioning never enabled (versioning \"Disabled\")"
+    },
+    {
+      "rule_id": "AWS-S3-004",
+      "severity": "low",
+      "subject_arn": "arn:aws:s3:::ds-synth-public-site",
+      "why": "server access logging off (logging_enabled false)"
+    },
+    {
+      "rule_id": "AWS-S3-004",
+      "severity": "low",
+      "subject_arn": "arn:aws:s3:::ds-synth-public-acl",
+      "why": "server access logging off (logging_enabled false)"
+    },
+    {
+      "rule_id": "AWS-S3-004",
+      "severity": "low",
+      "subject_arn": "arn:aws:s3:::ds-synth-open-config",
+      "why": "server access logging off (logging_enabled false)"
+    },
+    {
+      "rule_id": "AWS-S3-004",
+      "severity": "low",
+      "subject_arn": "arn:aws:s3:::ds-synth-access-logs",
+      "why": "server access logging off (logging_enabled false)"
+    },
+    {
+      "rule_id": "AWS-IAM-001",
+      "severity": "high",
+      "subject_arn": "arn:aws:iam::123456789012:user/ds-synth-admin",
+      "why": "AdministratorAccess (Allow * on *) attached",
+      "evidence": {
+        "policy_key": "arn:aws:iam::aws:policy/AdministratorAccess"
+      }
+    },
+    {
+      "rule_id": "AWS-IAM-002",
+      "severity": "high",
+      "subject_arn": "arn:aws:iam::123456789012:role/ds-synth-open-trust",
+      "why": "trust policy allows \"AWS\": \"*\"",
+      "evidence": {
+        "principal": "*"
+      }
+    },
+    {
+      "rule_id": "AWS-IAM-002",
+      "severity": "medium",
+      "subject_arn": "arn:aws:iam::123456789012:role/ds-synth-partner",
+      "why": "trust policy allows another account without an sts:ExternalId condition",
+      "evidence": {
+        "principal": "arn:aws:iam::210987654321:root"
+      }
+    },
+    {
+      "rule_id": "AWS-IAM-003",
+      "severity": "medium",
+      "subject_arn": "arn:aws:iam::123456789012:user/ds-synth-admin",
+      "why": "active key never used, created 400 days before the scan (set by fill_unsimulated)",
+      "evidence": {
+        "key_owner": "arn:aws:iam::123456789012:user/ds-synth-admin",
+        "created_days_before_scan": 400,
+        "last_used_days_before_scan": null
+      }
+    },
+    {
+      "rule_id": "AWS-IAM-004",
+      "severity": "low",
+      "subject_arn": "arn:aws:iam::123456789012:user/ds-synth-analyst",
+      "why": "active key 200 days old, used 3 days before the scan (set by fill_unsimulated)",
+      "evidence": {
+        "key_owner": "arn:aws:iam::123456789012:user/ds-synth-analyst",
+        "created_days_before_scan": 200,
+        "last_used_days_before_scan": 3
+      }
+    },
+    {
+      "rule_id": "AWS-IAM-005",
+      "severity": "medium",
+      "subject_arn": "arn:aws:iam::123456789012:user/ds-synth-admin",
+      "why": "console password enabled and no MFA device"
+    },
+    {
+      "rule_id": "AWS-ROOT-001",
+      "severity": "high",
+      "subject_arn": "arn:aws:iam::123456789012:root",
+      "why": "root has an active access key and no MFA (both set by fill_unsimulated); one finding for the root subject",
+      "evidence": {
+        "mfa_active": false,
+        "access_keys_active": true
+      }
+    }
+  ],
+  "must_not_fire": [
+    {
+      "rule_id": "AWS-S3-002",
+      "subject_arn": "arn:aws:s3:::ds-synth-public-site",
+      "why": "already AWS-S3-001"
+    },
+    {
+      "rule_id": "AWS-S3-002",
+      "subject_arn": "arn:aws:s3:::ds-synth-public-acl",
+      "why": "already AWS-S3-001"
+    },
+    {
+      "rule_id": "AWS-S3-001",
+      "subject_arn": "arn:aws:s3:::ds-synth-private-records",
+      "why": "fully blocked, versioned, logged to ds-synth-access-logs, KMS-encrypted"
+    },
+    {
+      "rule_id": "AWS-S3-002",
+      "subject_arn": "arn:aws:s3:::ds-synth-private-records",
+      "why": "fully blocked, versioned, logged to ds-synth-access-logs, KMS-encrypted"
+    },
+    {
+      "rule_id": "AWS-S3-003",
+      "subject_arn": "arn:aws:s3:::ds-synth-private-records",
+      "why": "fully blocked, versioned, logged to ds-synth-access-logs, KMS-encrypted"
+    },
+    {
+      "rule_id": "AWS-S3-004",
+      "subject_arn": "arn:aws:s3:::ds-synth-private-records",
+      "why": "fully blocked, versioned, logged to ds-synth-access-logs, KMS-encrypted"
+    },
+    {
+      "rule_id": "AWS-S3-001",
+      "subject_arn": "arn:aws:s3:::ds-synth-access-logs",
+      "why": "fully blocked and versioned; its ACL grants only the log-delivery group, which is not public"
+    },
+    {
+      "rule_id": "AWS-S3-002",
+      "subject_arn": "arn:aws:s3:::ds-synth-access-logs",
+      "why": "fully blocked and versioned; its ACL grants only the log-delivery group, which is not public"
+    },
+    {
+      "rule_id": "AWS-S3-003",
+      "subject_arn": "arn:aws:s3:::ds-synth-access-logs",
+      "why": "fully blocked and versioned; its ACL grants only the log-delivery group, which is not public"
+    },
+    {
+      "rule_id": "AWS-IAM-001",
+      "subject_arn": "arn:aws:iam::123456789012:role/aws-service-role/elasticbeanstalk.amazonaws.com/AWSServiceRoleForElasticBeanstalk",
+      "why": "Allow * on * but the role is service-linked"
+    },
+    {
+      "rule_id": "AWS-IAM-001",
+      "subject_arn": "arn:aws:iam::123456789012:role/ds-synth-data-pipeline",
+      "why": "s3:* on all buckets is not * on *"
+    },
+    {
+      "rule_id": "AWS-IAM-001",
+      "subject_arn": "arn:aws:iam::123456789012:role/ds-synth-auditor",
+      "why": "read-only S3 actions"
+    },
+    {
+      "rule_id": "AWS-IAM-002",
+      "subject_arn": "arn:aws:iam::123456789012:role/ds-synth-partner-safe",
+      "why": "other account, but the trust requires sts:ExternalId"
+    },
+    {
+      "rule_id": "AWS-IAM-002",
+      "subject_arn": "arn:aws:iam::123456789012:role/ds-synth-data-pipeline",
+      "why": "trusted by a service principal (ec2.amazonaws.com)"
+    },
+    {
+      "rule_id": "AWS-IAM-002",
+      "subject_arn": "arn:aws:iam::123456789012:role/ds-synth-auditor",
+      "why": "trusted by a service principal (ec2.amazonaws.com)"
+    },
+    {
+      "rule_id": "AWS-IAM-002",
+      "subject_arn": "arn:aws:iam::123456789012:role/ds-synth-vpn-reader",
+      "why": "trusted by a service principal (ec2.amazonaws.com)"
+    },
+    {
+      "rule_id": "AWS-IAM-002",
+      "subject_arn": "arn:aws:iam::123456789012:role/aws-service-role/elasticbeanstalk.amazonaws.com/AWSServiceRoleForElasticBeanstalk",
+      "why": "trusted by a service principal"
+    },
+    {
+      "rule_id": "AWS-IAM-005",
+      "subject_arn": "arn:aws:iam::123456789012:user/ds-synth-analyst",
+      "why": "no console password"
+    },
+    {
+      "rule_id": "AWS-IAM-003",
+      "subject_arn": "arn:aws:iam::123456789012:user/ds-synth-analyst",
+      "why": "key used 3 days before the scan (AWS-IAM-004 instead)"
+    },
+    {
+      "rule_id": "AWS-IAM-004",
+      "subject_arn": "arn:aws:iam::123456789012:user/ds-synth-admin",
+      "why": "already AWS-IAM-003"
+    }
+  ],
+  "reach_complete": true,
+  "reach_note": "The scan's reach list must equal this list exactly (sorted by principal_arn then bucket_arn). ds-synth-open-trust, ds-synth-partner and ds-synth-partner-safe have no policies and reach nothing; ds-synth-analyst's own inline policy is IAM-only. The auditor's Deny on ds-synth-private-records removes its read there.",
+  "reach": [
+    {
+      "principal_arn": "arn:aws:iam::123456789012:role/aws-service-role/elasticbeanstalk.amazonaws.com/AWSServiceRoleForElasticBeanstalk",
+      "bucket_arn": "arn:aws:s3:::ds-synth-access-logs",
+      "can_read": true,
+      "can_write": true,
+      "conditional": false,
+      "policy_keys": [
+        "role/AWSServiceRoleForElasticBeanstalk/service-full-access"
+      ]
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:role/aws-service-role/elasticbeanstalk.amazonaws.com/AWSServiceRoleForElasticBeanstalk",
+      "bucket_arn": "arn:aws:s3:::ds-synth-open-config",
+      "can_read": true,
+      "can_write": true,
+      "conditional": false,
+      "policy_keys": [
+        "role/AWSServiceRoleForElasticBeanstalk/service-full-access"
+      ]
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:role/aws-service-role/elasticbeanstalk.amazonaws.com/AWSServiceRoleForElasticBeanstalk",
+      "bucket_arn": "arn:aws:s3:::ds-synth-private-records",
+      "can_read": true,
+      "can_write": true,
+      "conditional": false,
+      "policy_keys": [
+        "role/AWSServiceRoleForElasticBeanstalk/service-full-access"
+      ]
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:role/aws-service-role/elasticbeanstalk.amazonaws.com/AWSServiceRoleForElasticBeanstalk",
+      "bucket_arn": "arn:aws:s3:::ds-synth-public-acl",
+      "can_read": true,
+      "can_write": true,
+      "conditional": false,
+      "policy_keys": [
+        "role/AWSServiceRoleForElasticBeanstalk/service-full-access"
+      ]
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:role/aws-service-role/elasticbeanstalk.amazonaws.com/AWSServiceRoleForElasticBeanstalk",
+      "bucket_arn": "arn:aws:s3:::ds-synth-public-site",
+      "can_read": true,
+      "can_write": true,
+      "conditional": false,
+      "policy_keys": [
+        "role/AWSServiceRoleForElasticBeanstalk/service-full-access"
+      ]
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:role/ds-synth-auditor",
+      "bucket_arn": "arn:aws:s3:::ds-synth-access-logs",
+      "can_read": true,
+      "can_write": false,
+      "conditional": false,
+      "policy_keys": [
+        "role/ds-synth-auditor/read-most"
+      ]
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:role/ds-synth-auditor",
+      "bucket_arn": "arn:aws:s3:::ds-synth-open-config",
+      "can_read": true,
+      "can_write": false,
+      "conditional": false,
+      "policy_keys": [
+        "role/ds-synth-auditor/read-most"
+      ]
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:role/ds-synth-auditor",
+      "bucket_arn": "arn:aws:s3:::ds-synth-public-acl",
+      "can_read": true,
+      "can_write": false,
+      "conditional": false,
+      "policy_keys": [
+        "role/ds-synth-auditor/read-most"
+      ]
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:role/ds-synth-auditor",
+      "bucket_arn": "arn:aws:s3:::ds-synth-public-site",
+      "can_read": true,
+      "can_write": false,
+      "conditional": false,
+      "policy_keys": [
+        "role/ds-synth-auditor/read-most"
+      ]
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:role/ds-synth-data-pipeline",
+      "bucket_arn": "arn:aws:s3:::ds-synth-access-logs",
+      "can_read": true,
+      "can_write": true,
+      "conditional": false,
+      "policy_keys": [
+        "role/ds-synth-data-pipeline/s3-all"
+      ]
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:role/ds-synth-data-pipeline",
+      "bucket_arn": "arn:aws:s3:::ds-synth-open-config",
+      "can_read": true,
+      "can_write": true,
+      "conditional": false,
+      "policy_keys": [
+        "role/ds-synth-data-pipeline/s3-all"
+      ]
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:role/ds-synth-data-pipeline",
+      "bucket_arn": "arn:aws:s3:::ds-synth-private-records",
+      "can_read": true,
+      "can_write": true,
+      "conditional": false,
+      "policy_keys": [
+        "role/ds-synth-data-pipeline/s3-all"
+      ]
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:role/ds-synth-data-pipeline",
+      "bucket_arn": "arn:aws:s3:::ds-synth-public-acl",
+      "can_read": true,
+      "can_write": true,
+      "conditional": false,
+      "policy_keys": [
+        "role/ds-synth-data-pipeline/s3-all"
+      ]
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:role/ds-synth-data-pipeline",
+      "bucket_arn": "arn:aws:s3:::ds-synth-public-site",
+      "can_read": true,
+      "can_write": true,
+      "conditional": false,
+      "policy_keys": [
+        "role/ds-synth-data-pipeline/s3-all"
+      ]
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:role/ds-synth-vpn-reader",
+      "bucket_arn": "arn:aws:s3:::ds-synth-private-records",
+      "can_read": true,
+      "can_write": false,
+      "conditional": true,
+      "policy_keys": [
+        "role/ds-synth-vpn-reader/records-from-office"
+      ]
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:user/ds-synth-admin",
+      "bucket_arn": "arn:aws:s3:::ds-synth-access-logs",
+      "can_read": true,
+      "can_write": true,
+      "conditional": false,
+      "policy_keys": [
+        "arn:aws:iam::aws:policy/AdministratorAccess"
+      ]
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:user/ds-synth-admin",
+      "bucket_arn": "arn:aws:s3:::ds-synth-open-config",
+      "can_read": true,
+      "can_write": true,
+      "conditional": false,
+      "policy_keys": [
+        "arn:aws:iam::aws:policy/AdministratorAccess"
+      ]
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:user/ds-synth-admin",
+      "bucket_arn": "arn:aws:s3:::ds-synth-private-records",
+      "can_read": true,
+      "can_write": true,
+      "conditional": false,
+      "policy_keys": [
+        "arn:aws:iam::aws:policy/AdministratorAccess"
+      ]
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:user/ds-synth-admin",
+      "bucket_arn": "arn:aws:s3:::ds-synth-public-acl",
+      "can_read": true,
+      "can_write": true,
+      "conditional": false,
+      "policy_keys": [
+        "arn:aws:iam::aws:policy/AdministratorAccess"
+      ]
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:user/ds-synth-admin",
+      "bucket_arn": "arn:aws:s3:::ds-synth-public-site",
+      "can_read": true,
+      "can_write": true,
+      "conditional": false,
+      "policy_keys": [
+        "arn:aws:iam::aws:policy/AdministratorAccess"
+      ]
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:user/ds-synth-analyst",
+      "bucket_arn": "arn:aws:s3:::ds-synth-open-config",
+      "can_read": true,
+      "can_write": false,
+      "conditional": false,
+      "policy_keys": [
+        "group/ds-synth-readers/read-open-config"
+      ]
+    }
+  ]
+}
