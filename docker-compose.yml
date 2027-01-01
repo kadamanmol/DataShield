@@ -1,6 +1,18 @@
-# DataShield local development stack (Sprint 1: postgres, redis, backend).
-# The frontend service is added in the next milestone.
-# All ports bind to localhost only.
+# DataShield local stack: postgres, redis, backend (API), cloud-worker (AWS scans),
+# frontend (dashboard) and a one-shot seed. Start it with `make up` (see README "Run it locally").
+# Every port binds to 127.0.0.1 only, so nothing here is reachable from another machine.
+#
+# Settings come from .env (copy .env.example). AWS credentials are never put in .env or in an
+# image: `make up` adds docker-compose.aws.yml, which mounts ~/.aws read-only into the worker,
+# only when that folder exists on this computer.
+
+x-backend-env: &backend-env
+  # Inside the compose network the hosts are service names, not localhost.
+  DATABASE_ADMIN_URL: postgresql+psycopg://datashield:${POSTGRES_PASSWORD}@postgres:5432/datashield
+  DATABASE_URL: postgresql+psycopg://datashield_app:${APP_DB_PASSWORD}@postgres:5432/datashield
+  REDIS_URL: redis://redis:6379/0
+  PYTHONPATH: /app
+
 services:
   postgres:
     image: postgres:16-alpine
@@ -29,13 +41,10 @@ services:
     build:
       context: .
       dockerfile: infrastructure/docker/backend.Dockerfile
-    env_file: .env
-    environment:
-      # Inside the compose network the hosts are service names, not localhost.
-      DATABASE_ADMIN_URL: postgresql+psycopg://datashield:${POSTGRES_PASSWORD}@postgres:5432/datashield
-      DATABASE_URL: postgresql+psycopg://datashield_app:${APP_DB_PASSWORD}@postgres:5432/datashield
-      REDIS_URL: redis://redis:6379/0
-      PYTHONPATH: /app
+    # The cloud-worker and seed services run this same image.
+    image: datashield-backend:local
+    env_file: ${DATASHIELD_ENV_FILE:-.env}
+    environment: *backend-env
     # Migrations run as the owner role; the API itself runs as the restricted role.
     command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
     volumes:
@@ -43,9 +52,83 @@ services:
       - ./backend/migrations:/app/migrations
       - ./synthetic-environment:/synthetic-environment:ro
     ports: ["127.0.0.1:8000:8000"]
+    healthcheck:
+      # The slim Python image has no curl; Python's standard library makes the request.
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
     depends_on:
       postgres: {condition: service_healthy}
       redis: {condition: service_healthy}
+
+  # Hosted AWS scan worker (`python -m app.cloud.worker`): claims queued scans and runs the
+  # schedule. Read-only towards AWS. Credentials come only from the standard AWS files
+  # (docker-compose.aws.yml) and AWS_PROFILE / AWS_REGION passed through from this shell.
+  cloud-worker:
+    image: datashield-backend:local
+    pull_policy: never              # built by the backend service
+    env_file: ${DATASHIELD_ENV_FILE:-.env}
+    environment:
+      <<: *backend-env
+      # A name without a value passes the host's value through, or nothing when it is unset.
+      AWS_PROFILE:
+      AWS_REGION:
+      AWS_DEFAULT_REGION:
+    command: ["python", "-m", "app.cloud.worker"]
+    volumes:
+      - ./backend/app:/app/app
+    depends_on:
+      backend: {condition: service_healthy}   # healthy backend = migrations applied
+    restart: unless-stopped
+
+  # Dashboard: the Next.js dev server with hot reload. It listens on all addresses inside its
+  # own container only; the published port is 127.0.0.1:3000 on this computer.
+  frontend:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/frontend.Dockerfile
+    image: datashield-frontend:local
+    environment:
+      # Where the dashboard's server forwards /api/* (inside the compose network).
+      BACKEND_URL: http://backend:8000
+      # The API address shown in the "enroll a device" command: an agent on this computer
+      # reaches the backend on localhost.
+      NEXT_PUBLIC_AGENT_SERVER_URL: http://localhost:8000
+      NEXT_TELEMETRY_DISABLED: "1"
+      WATCHPACK_POLLING: "true"       # see file changes through the bind mount (macOS, Windows)
+    command: ["npm", "run", "dev", "--", "--hostname", "0.0.0.0", "--port", "3000"]
+    volumes:
+      - ./frontend:/app
+      # Keep the image's node_modules and a container-owned .next, not the host's.
+      - /app/node_modules
+      - /app/.next
+    ports: ["127.0.0.1:3000:3000"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/login').then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 60s                    # the first request compiles the page
+      retries: 40
+      start_period: 30s
+    depends_on:
+      backend: {condition: service_started}
+
+  # One-shot: loads the labeled SYNTHETIC demo organization and users (idempotent).
+  # `docker compose up` leaves it out (profile "tools"); `make up` and `make seed` run it.
+  seed:
+    image: datashield-backend:local
+    pull_policy: never
+    profiles: [tools]
+    env_file: ${DATASHIELD_ENV_FILE:-.env}
+    environment: *backend-env
+    command: ["python", "/synthetic-environment/scripts/seed.py"]
+    volumes:
+      - ./backend/app:/app/app
+      - ./synthetic-environment:/synthetic-environment:ro
+    depends_on:
+      backend: {condition: service_healthy}
+    restart: "no"
 
 volumes:
   pgdata:

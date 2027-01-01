@@ -1,0 +1,23 @@
+# Keep secrets, local state and build output out of every Docker build context.
+# Both images build from the repository root (infrastructure/docker/*.Dockerfile).
+.env
+.env.*
+!.env.example
+**/.aws
+.git
+**/node_modules
+**/.next
+**/__pycache__
+**/*.pyc
+**/.venv
+**/.pytest_cache
+**/.ruff_cache
+**/*.egg-info
+**/.coverage
+**/htmlcov
+**/.terraform
+**/*.tfstate*
+**/.DS_Store
+data-plane/agent/bin
+data-plane/agent/dist
+data-plane/agent/**/.build

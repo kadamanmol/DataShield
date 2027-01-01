@@ -1,0 +1,25 @@
+# Added by `make up` only when ~/.aws exists on this computer (Compose has no conditional
+# mounts). It mounts your standard AWS files READ-ONLY into the cloud worker, so the scanner
+# uses your own profile or SSO login. Nothing is copied into an image or into .env.
+#
+# The backend image runs as a non-root user, which cannot reach /root, so the folder is
+# mounted as the home of a separate HOME (/aws-home); every standard lookup (config,
+# credentials, sso/cache, cli/cache) then finds it at ~/.aws. Being read-only, an expired SSO
+# login is not refreshed in the container: run `aws sso login` on this computer again.
+#
+# By hand:  docker compose -f docker-compose.yml -f docker-compose.aws.yml up -d
+services:
+  cloud-worker:
+    environment:
+      HOME: /aws-home
+    # On Linux the files keep your user id and mode 600, so there the worker runs as your user
+    # id (the Makefile sets DATASHIELD_AWS_USER to `id -u`:`id -g`). Docker Desktop on macOS and
+    # Windows maps ownership itself, so the image's own non-root user is kept.
+    user: "${DATASHIELD_AWS_USER:-datashield}"
+    volumes:
+      - type: bind
+        source: ${HOME}/.aws
+        target: /aws-home/.aws
+        read_only: true
+        bind:
+          create_host_path: false
