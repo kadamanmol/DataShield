@@ -51,6 +51,8 @@ func TestIsAgent(t *testing.T) {
 	for cmd, want := range map[string]bool{
 		"/usr/local/bin/datashield-agent": true, "datashield-agent-darwin-arm64": true,
 		"datashield-agentx": false, "node": false, "": false,
+		`C:\Program Files\DataShield\datashield-agent.exe`: true, `C:/DS/DATASHIELD-AGENT.EXE`: true,
+		"datashield-agent-windows-amd64.exe": true, `C:\tools\datashield-agent.exe.bak`: false, "node.exe": false,
 	} {
 		if IsAgent(cmd) != want {
 			t.Errorf("%q", cmd)
