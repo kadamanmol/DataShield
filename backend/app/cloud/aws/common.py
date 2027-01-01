@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import urllib.parse
-from collections.abc import Callable
+from collections.abc import Callable, Container
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -160,7 +160,7 @@ def call(
     fn: Callable[..., Any],
     *,
     absent: frozenset[str] | set[str] = frozenset(),
-    unavailable: frozenset[str] | set[str] = frozenset(),
+    unavailable: Container[str] = frozenset(),
     resource: str | None = None,
     **kwargs: Any,
 ) -> tuple[Any, str | None, dict | None]:
@@ -196,7 +196,7 @@ def paginate(
     *,
     resource: str | None = None,
     page_size: int | None = None,
-    unavailable: frozenset[str] | set[str] = frozenset(),
+    unavailable: Container[str] = frozenset(),
     **kwargs: Any,
 ) -> tuple[list[Any], dict | None]:
     """All items of a paginated list call. On an error midway, returns the items read so
