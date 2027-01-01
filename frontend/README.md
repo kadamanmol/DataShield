@@ -30,8 +30,10 @@ The browser only talks to the dashboard's own origin. Next.js rewrites `/api/*` 
 | `/orgs/[orgId]/devices` | Organization switcher, then the devices table (`GET /v1/organizations/{org_id}/devices`): name, platform, OS version, agent version, status, last seen, enrolled. Admins and owners also get **Add device** (one-time enrollment token, its expiry and the exact `datashield-agent enroll --server <API URL> --token <token>` command, with copy buttons) and **Revoke** for each active device, behind a confirm dialog. An empty state explains how to enroll the first device. |
 | `/orgs/[orgId]/exposure` | **What your AI can reach**, for the whole organization (`GET /v1/organizations/{org_id}/exposure/devices`): each device with its status, AI tools, folders reached, open **risks** by severity (AI rules AI-001 to AI-004), open findings by severity and last upload, in the API's order (most open high risks first), linking to the device view. Until a device uploads a scan, an empty state explains `datashield-agent scan`. |
 | `/orgs/[orgId]/devices/[deviceId]/exposure` | One device (`GET /v1/organizations/{org_id}/devices/{device_id}/exposure?status=open\|resolved\|all`): a plain-language explanation, summary cards (with open risks by severity), then **Risks** (the AI rules' findings: severity, the rule's title with its ID, the file or the tool · server · folder it is about, why it fired, which tools can send data out, and the fix; "No risks found in the last scan" when there are none), each AI tool with its servers ("can send data out" badge when the server has egress) and the folders they reach (read only or can change files, open findings), and **Secrets AI can reach**: severity, the secret type as a readable name (unknown rule IDs shown as they are), file, line, which tools and servers reach it, first and last seen, with one Open / Resolved / All filter for risks and secrets. **Fix these first** lists the open AI-004 risks (a secret an AI tool can read and send off the device), high first, and marks their files in the table; with an older backend that sends no `risks`, it falls back to high findings a server able to send data out can reach, and the Risks section and risk counts are hidden. A device outside the organization shows "Device not found". |
+| `/orgs/[orgId]/cloud` | **Cloud**: connected AWS accounts (`GET .../cloud-accounts`) with name, account ID, status, last scan and its open findings by severity. Admins and owners get **Connect AWS account**: 1 account ID (12 digits, dashes allowed) and a name (`POST`); 2 the external ID, trust policy, permissions policy and CloudFormation template with copy buttons, a role ARN field (must be a role in the same account; `PATCH`) and **Verify** (`POST .../verify`: status, a plain error, and the permission coverage list); 3 **Scan now** (`POST .../scans`), then `GET /scans/{id}` every 3 seconds while queued or running. Accounts whose setup isn't finished have **Finish setup**. |
+| `/orgs/[orgId]/cloud/[accountId]` | One AWS account (`GET .../cloud-accounts/{id}` and `.../inventory`): the last scan (followed live while it runs, with **Scan now** for admins), **Fix these first** (open high then medium findings: title, bucket or identity, evidence, fix), then **Buckets** (region, public access, encryption, versioning, logging, open findings, which users and roles can read or write it, marked conditional when the policy has conditions) and **Identities** (user or role, MFA, full admin, access keys by their last 4 characters with age and last use, last used, buckets it can reach) tabs, with a note that reach comes from attached IAM policies only. Empty states before the first scan and when nothing is found. |
 
-Every organization page has a section bar (Devices, What your AI can reach), and each row of the
+Every organization page has a section bar (Devices, What your AI can reach, Cloud), and each row of the
 devices table links to that device's exposure view. Secret values and fingerprints are never sent
 to the dashboard; the pages show only where secrets are.
 
@@ -53,7 +55,7 @@ Synthetic (test) organizations carry a "Synthetic" badge.
 ```sh
 npm run lint        # ESLint (eslint-config-next)
 npm run typecheck   # tsc --noEmit
-npm test            # Vitest + Testing Library (API client, Devices and exposure pages, org navigation)
+npm test            # Vitest + Testing Library (API client, Devices, exposure and Cloud pages, org navigation)
 npm run build       # production build
 ```
 
@@ -65,6 +67,6 @@ CI runs the same four in the `frontend` job of `.github/workflows/ci.yml`.
 | --- | --- |
 | `app/` | Routes and layouts |
 | `components/` | Shared UI: confirm dialog, copy button, auth guard, sign-out |
-| `features/` | Page-level pieces: `auth/` (login form), `orgs/` (list, switcher, section bar), `devices/` (table, enrollment token panel), `exposure/` (organization overview, device view, badges, test fixtures in the API's shape) |
+| `features/` | Page-level pieces: `auth/` (login form), `orgs/` (list, switcher, section bar), `devices/` (table, enrollment token panel), `exposure/` (organization overview, device view, badges, test fixtures in the API's shape), `cloud/` (AWS account list, connect panel, account view, scan polling hook, test fixtures) |
 | `hooks/` | `useOrganizations` |
-| `lib/` | API client and error parsing (`api.ts`), token storage (`auth.ts`), types, formatting, plain-language exposure labels (`exposure.ts`: rule, tool, server and access names) |
+| `lib/` | API client and error parsing (`api.ts`), token storage (`auth.ts`), types, formatting, plain-language exposure labels (`exposure.ts`: rule, tool, server and access names), cloud checks and labels (`cloud.ts`: account ID and role ARN checks, status and bucket labels) |

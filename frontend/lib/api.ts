@@ -6,6 +6,10 @@
 
 import { clearToken, getToken, setToken } from "./auth";
 import type {
+  CloudAccountCreate,
+  CloudAccountOut,
+  CloudAccountUpdate,
+  CloudInventory,
   DeviceExplanations,
   Device,
   DeviceExposure,
@@ -14,6 +18,7 @@ import type {
   ExposureDeviceSummary,
   FindingStatusFilter,
   Organization,
+  ScanJobOut,
   TokenResponse,
 } from "./types";
 
@@ -206,4 +211,62 @@ export function getDeviceExplanations(
     `/v1/organizations/${seg(orgId)}/devices/${seg(deviceId)}/explanations`,
     { signal },
   );
+}
+
+// ---------------------------------------------------------------- cloud accounts (AWS)
+
+const cloudAccounts = (orgId: string) => `/v1/organizations/${seg(orgId)}/cloud-accounts`;
+
+/** Step 1 of connecting AWS: returns the account with its external ID and role setup. */
+export function createCloudAccount(
+  orgId: string,
+  body: Omit<CloudAccountCreate, "provider">,
+): Promise<CloudAccountOut> {
+  return apiFetch<CloudAccountOut>(cloudAccounts(orgId), {
+    method: "POST",
+    body: { provider: "aws", ...body },
+  });
+}
+
+export function listCloudAccounts(orgId: string, signal?: AbortSignal): Promise<CloudAccountOut[]> {
+  return apiFetch<CloudAccountOut[]>(cloudAccounts(orgId), { signal });
+}
+
+export function getCloudAccount(orgId: string, accountId: string, signal?: AbortSignal): Promise<CloudAccountOut> {
+  return apiFetch<CloudAccountOut>(`${cloudAccounts(orgId)}/${seg(accountId)}`, { signal });
+}
+
+export function updateCloudAccount(
+  orgId: string,
+  accountId: string,
+  patch: CloudAccountUpdate,
+): Promise<CloudAccountOut> {
+  return apiFetch<CloudAccountOut>(`${cloudAccounts(orgId)}/${seg(accountId)}`, { method: "PATCH", body: patch });
+}
+
+/** Assumes the role now and reports status and permission coverage. */
+export function verifyCloudAccount(orgId: string, accountId: string): Promise<CloudAccountOut> {
+  return apiFetch<CloudAccountOut>(`${cloudAccounts(orgId)}/${seg(accountId)}/verify`, { method: "POST" });
+}
+
+/** Disables the account (status "disabled"); its data is kept. */
+export function disableCloudAccount(orgId: string, accountId: string): Promise<CloudAccountOut | undefined> {
+  return apiFetch<CloudAccountOut | undefined>(`${cloudAccounts(orgId)}/${seg(accountId)}`, { method: "DELETE" });
+}
+
+/** Queues a scan. 409 when one is already queued or running. */
+export function startCloudScan(orgId: string, accountId: string): Promise<ScanJobOut> {
+  return apiFetch<ScanJobOut>(`${cloudAccounts(orgId)}/${seg(accountId)}/scans`, { method: "POST" });
+}
+
+export function listCloudScans(orgId: string, accountId: string, signal?: AbortSignal): Promise<ScanJobOut[]> {
+  return apiFetch<ScanJobOut[]>(`${cloudAccounts(orgId)}/${seg(accountId)}/scans`, { signal });
+}
+
+export function getScanJob(orgId: string, scanId: string, signal?: AbortSignal): Promise<ScanJobOut> {
+  return apiFetch<ScanJobOut>(`/v1/organizations/${seg(orgId)}/scans/${seg(scanId)}`, { signal });
+}
+
+export function getCloudInventory(orgId: string, accountId: string, signal?: AbortSignal): Promise<CloudInventory> {
+  return apiFetch<CloudInventory>(`${cloudAccounts(orgId)}/${seg(accountId)}/inventory`, { signal });
 }
