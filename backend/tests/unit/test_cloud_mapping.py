@@ -11,7 +11,6 @@ import json
 import re
 import time
 import uuid
-from functools import cache
 
 import pytest
 from moto import mock_aws
@@ -22,6 +21,7 @@ from app.cloud.aws import AccountMismatchError, AwsAccessError
 from app.cloud.connect import scan_error, verify_account
 from app.cloud.schemas import CloudAccountCreate, CloudAccountUpdate
 from app.rules.cloud_aws import Unknown, evaluate, evaluate_all
+from tests.unit.cloud.frozen import answer_sheet_v1, inventory_v1
 from tests.unit.cloud.synthetic import load_build_account
 
 ORG = uuid.UUID("00000000-0000-4000-8000-000000000001")
@@ -32,17 +32,13 @@ FULL_KEY = re.compile(r"(AKIA|ASIA)[A-Z0-9]{16}")
 BASE = {"organization_id": ORG, "source_kind": "cloud_account", "source_id": ACCOUNT}
 
 
-@cache
-def _synthetic() -> str:
-    return json.dumps(load_build_account().synthetic_inventory())
-
-
 def synthetic() -> dict:
-    return json.loads(_synthetic())
+    """The synthetic account as a schema_version 1 inventory (frozen copy, tests/fixtures)."""
+    return inventory_v1()
 
 
 def sheet() -> dict:
-    return load_build_account().answer_sheet()
+    return answer_sheet_v1()
 
 
 def findings(inv):

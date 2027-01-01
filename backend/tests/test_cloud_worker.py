@@ -11,9 +11,11 @@ from sqlalchemy.orm import Session
 
 from app.cloud import worker
 from app.cloud.aws import AccountMismatchError, AwsAccessError
+from app.cloud.aws import scan as aws_scan
 from app.database.session import get_engine, get_sessionmaker
 from tests.cloud_support import (
     ROLE_ARN,
+    SYNTH_ACCOUNT,
     base,
     connect,
     rows,
@@ -271,11 +273,21 @@ def test_a_taken_over_job_keeps_the_new_workers_result(client, cloud, admin_engi
 
 
 def test_end_to_end_with_the_moto_account(client, cloud):
+    """The live scanner on the moto account, whatever inventory schema it produces now (v1
+    before wave 2, v2 after): the job succeeds and its summary counts what the scan read."""
     owner, org_id, account = cloud
     job_id = queue(client, owner, org_id, account["id"])
     with load_build_account().synthetic_account() as sess:
         worker.run_once(worker_id=WORKER, session_factory=lambda *_: sess)
+        scanned = aws_scan(sess, SYNTH_ACCOUNT)
     done = job(client, owner, org_id, job_id)
     assert done["status"] == "succeeded", done
-    assert done["summary"]["buckets"] == 5
-    assert done["summary"]["users"] == 2 and done["summary"]["roles"] == 7
+    for kind in ("buckets", "users", "roles"):
+        assert done["summary"][kind] == len(scanned[kind]), kind
+    assert done["trigger"] == "manual"
+    assert set(done["diff"]) == {
+        "new_findings",
+        "resolved_findings",
+        "new_assets",
+        "missing_assets",
+    }
