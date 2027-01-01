@@ -10,14 +10,15 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
-from app.cloud import mapping
+from app.cloud import mapping, mapping_v2, operations
 from app.cloud.aws import templates
 from app.cloud.ingest import account_findings_filter
 from app.cloud.models import ACTIVE_JOB_STATUSES, CloudAccount, ScanJob
 from app.cloud.schemas import (
+    AccessRowOut,
     BucketOut,
     BucketReach,
     CloudAccountOut,
@@ -26,6 +27,7 @@ from app.cloud.schemas import (
     CloudInventory,
     IdentityOut,
     InventoryCounts,
+    ResourceOut,
     ScanJobOut,
     SeverityCounts,
 )
@@ -34,9 +36,20 @@ from app.exposure.models import AccessEdge, Accessor, Asset, Finding
 
 SEVERITY_RANK = {"high": 0, "medium": 1, "low": 2}
 RECENT_SCANS = 20
+SETUP_POLICY_VERSION = 2  # the setup texts always show the newest role
+KIND_ORDER = {"anyone": 0, "external_account": 1, "aws_service": 2, "role": 3, "user": 4}
 
 
 # ---------------------------------------------------------------- accounts
+
+
+def _template(fn: Any, *args: Any) -> Any:
+    """A templates function for policy v2. Its `version` argument comes with the v2 collectors;
+    a templates module without it is called as it is."""
+    try:
+        return fn(*args, version=SETUP_POLICY_VERSION)
+    except TypeError:
+        return fn(*args)
 
 
 def setup_for(account: CloudAccount) -> CloudAccountSetup:
@@ -44,8 +57,10 @@ def setup_for(account: CloudAccount) -> CloudAccountSetup:
     return CloudAccountSetup(
         role_name=templates.ROLE_NAME,
         trust_policy=templates.trust_policy(principal, account.external_id),
-        permissions_policy=templates.permissions_policy(),
-        cloudformation_yaml=templates.cloudformation_yaml(principal, account.external_id),
+        permissions_policy=_template(templates.permissions_policy),
+        cloudformation_yaml=_template(
+            templates.cloudformation_yaml, principal, account.external_id
+        ),
     )
 
 
@@ -65,6 +80,9 @@ def account_out(account: CloudAccount, last_scan: ScanJob | None) -> CloudAccoun
         created_at=account.created_at,
         last_scan=ScanJobOut.model_validate(last_scan) if last_scan is not None else None,
         setup=setup_for(account),
+        scan_schedule=account.scan_schedule,
+        next_scan_at=account.next_scan_at,
+        policy_version=operations.policy_version(account.coverage),
     )
 
 
@@ -171,27 +189,82 @@ def _latest_complete_start(
     ).scalar_one_or_none()
 
 
+def _open_edges(
+    db: Session, org_id: uuid.UUID, asset_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, list[mapping_v2.StoredEdge]]:
+    """Open access edges (v1 and effective) on the given assets with their accessors, one
+    per accessor and asset (the effective edge wins), by asset."""
+    if not asset_ids:
+        return {}
+    rows = db.execute(
+        select(
+            AccessEdge.asset_id,
+            AccessEdge.accessor_id,
+            Accessor.name,
+            Accessor.accessor_type,
+            Accessor.attributes,
+            AccessEdge.can_read,
+            AccessEdge.can_write,
+            AccessEdge.evidence_kind,
+            AccessEdge.evidence,
+            AccessEdge.confidence,
+        )
+        .join(
+            Accessor,
+            and_(
+                Accessor.organization_id == AccessEdge.organization_id,
+                Accessor.id == AccessEdge.accessor_id,
+            ),
+        )
+        .where(
+            AccessEdge.organization_id == org_id,
+            AccessEdge.evidence_kind.in_(mapping_v2.EDGE_KINDS),
+            AccessEdge.resolved_at.is_(None),
+            AccessEdge.asset_id.in_(asset_ids),
+        )
+    ).all()
+    by_asset: dict[uuid.UUID, list[mapping_v2.StoredEdge]] = defaultdict(list)
+    for asset_id, accessor_id, name, a_type, attrs, read, write, kind, evidence, conf in rows:
+        arn = (attrs or {}).get("arn")
+        by_asset[asset_id].append(
+            mapping_v2.StoredEdge(
+                accessor_id=accessor_id,
+                name=name,
+                accessor_type=a_type,
+                accessor_arn=arn if isinstance(arn, str) else None,
+                can_read=read,
+                can_write=write,
+                evidence_kind=kind,
+                evidence=evidence,
+                confidence=conf,
+            )
+        )
+    return {a: mapping_v2.prefer_effective(edges) for a, edges in by_asset.items()}
+
+
 def inventory(
     db: Session, org_id: uuid.UUID, account: CloudAccount, status: str = "open"
 ) -> CloudInventory:
-    """Buckets (not missing), identities (seen since the last complete scan), the findings of
-    the account (open by default) and counts. A fixed handful of queries."""
+    """Buckets, databases, keys and trails (not missing), identities (seen since the last
+    complete scan), the findings of the account (open by default) and counts. A fixed handful
+    of queries."""
     statuses = {"open": ("open",), "resolved": ("resolved",), "all": ("open", "resolved")}[status]
     source = (mapping.SOURCE_KIND, account.id)
 
-    buckets = list(
+    assets = list(
         db.execute(
             select(Asset)
             .where(
                 Asset.organization_id == org_id,
                 Asset.source_kind == source[0],
                 Asset.source_id == source[1],
-                Asset.asset_type == mapping.BUCKET_ASSET,
+                Asset.asset_type.in_((mapping.BUCKET_ASSET, *mapping_v2.RESOURCE_ASSETS)),
                 Asset.state != "missing",
             )
             .order_by(Asset.display_path, Asset.id)
         ).scalars()
     )
+    buckets = [a for a in assets if a.asset_type == mapping.BUCKET_ASSET]
     identity_stmt = select(Accessor).where(
         Accessor.organization_id == org_id,
         Accessor.source_kind == source[0],
@@ -206,23 +279,8 @@ def inventory(
         .scalars()
         .all()
     )
-    bucket_ids = {b.id for b in buckets}
-    identity_by_id = {i.id: i for i in identities}
-
-    edges = db.execute(
-        select(
-            AccessEdge.accessor_id,
-            AccessEdge.asset_id,
-            AccessEdge.can_read,
-            AccessEdge.can_write,
-            AccessEdge.evidence,
-        ).where(
-            AccessEdge.organization_id == org_id,
-            AccessEdge.evidence_kind == mapping.EDGE_KIND,
-            AccessEdge.resolved_at.is_(None),
-            AccessEdge.asset_id.in_(list(bucket_ids)),
-        )
-    ).all()
+    identity_ids = {i.id for i in identities}
+    edges = _open_edges(db, org_id, [b.id for b in buckets])
 
     # Open findings are always read: every count is of open findings, whatever the filter.
     stored = list(
@@ -249,31 +307,39 @@ def inventory(
         if f.accessor_id is not None:
             open_by_accessor[f.accessor_id][_severity(f.severity)] += 1
 
+    def arn_of(attrs: dict[str, Any] | None, key: str) -> str:
+        arn = (attrs or {}).get("arn")
+        return arn if isinstance(arn, str) and arn else key
+
     reach: dict[uuid.UUID, list[BucketReach]] = defaultdict(list)
     reach_count: dict[uuid.UUID, int] = defaultdict(int)
-    for accessor_id, asset_id, can_read, can_write, evidence in edges:
-        ident = identity_by_id.get(accessor_id)
-        if ident is None:
-            continue
-        reach[asset_id].append(
-            BucketReach(
-                accessor_id=accessor_id,
-                name=ident.name,
-                type=ident.accessor_type,
-                can_read=can_read,
-                can_write=can_write,
-                conditional=bool((evidence or {}).get("conditional")),
+    for b in buckets:
+        for edge in edges.get(b.id, []):
+            identity = edge.accessor_type in (mapping.USER_ACCESSOR, mapping.ROLE_ACCESSOR)
+            if identity and edge.accessor_id not in identity_ids:
+                continue  # an identity not seen since the last complete scan
+            row = mapping_v2.reach_out(edge, arn_of(b.attributes, b.external_key))
+            reach[b.id].append(
+                BucketReach(
+                    accessor_id=edge.accessor_id,
+                    name=edge.name,
+                    type=edge.accessor_type,
+                    can_read=edge.can_read,
+                    can_write=edge.can_write,
+                    conditional=row["decision"] != "allowed",
+                    principal_kind=row["principal_kind"],
+                    principal_arn=row["principal_arn"],
+                    via=row["via"],
+                    decision=row["decision"],
+                    confidence=row["confidence"],
+                    limits=row["limits"],
+                )
             )
-        )
-        reach_count[accessor_id] += 1
+            reach_count[edge.accessor_id] += 1
 
     def counts(by_sev: dict[str, int] | None) -> SeverityCounts:
         by_sev = by_sev or {}
         return SeverityCounts(**{k: by_sev.get(k, 0) for k in SEVERITY_RANK})
-
-    def arn_of(attrs: dict[str, Any] | None, key: str) -> str:
-        arn = (attrs or {}).get("arn")
-        return arn if isinstance(arn, str) and arn else key
 
     bucket_rows = [
         BucketOut(
@@ -287,6 +353,24 @@ def inventory(
         )
         for b in buckets
     ]
+
+    def resources(asset_type: str) -> list[ResourceOut]:
+        return [
+            ResourceOut(
+                id=a.id,
+                name=a.display_path or a.external_key,
+                arn=arn_of(a.attributes, a.external_key),
+                region=(a.attributes or {}).get("region"),
+                attributes=a.attributes,
+                open_findings=counts(open_by_asset.get(a.id)),
+            )
+            for a in assets
+            if a.asset_type == asset_type
+        ]
+
+    databases = resources(mapping_v2.RDS_ASSET)
+    keys = resources(mapping_v2.KMS_ASSET)
+    trails = resources(mapping_v2.TRAIL_ASSET)
     identity_rows = [
         IdentityOut(
             id=i.id,
@@ -328,6 +412,66 @@ def inventory(
         identities=identity_rows,
         findings=finding_rows,
         counts=InventoryCounts(
-            buckets=len(bucket_rows), identities=len(identity_rows), findings=counts(open_counts)
+            buckets=len(bucket_rows),
+            identities=len(identity_rows),
+            findings=counts(open_counts),
+            databases=len(databases),
+            keys=len(keys),
+            trails=len(trails),
         ),
+        databases=databases,
+        keys=keys,
+        trails=trails,
     )
+
+
+# ---------------------------------------------------------------- effective access
+
+
+def bucket_access(
+    db: Session, org_id: uuid.UUID, account: CloudAccount, bucket_arn: str
+) -> list[AccessRowOut]:
+    """Who can reach one bucket of the account, as reach rows: anyone first, then other
+    accounts, services, roles and users. 404 when the account has no such bucket."""
+    bucket = db.execute(
+        select(Asset).where(
+            Asset.organization_id == org_id,
+            Asset.source_kind == mapping.SOURCE_KIND,
+            Asset.source_id == account.id,
+            Asset.asset_type == mapping.BUCKET_ASSET,
+            Asset.external_key == mapping.external_key(bucket_arn),
+        )
+    ).scalar_one_or_none()
+    if bucket is None:
+        raise HTTPException(404, "Bucket not found")
+    arn = (bucket.attributes or {}).get("arn")
+    arn = arn if isinstance(arn, str) and arn else bucket_arn
+    rows = [
+        AccessRowOut(**mapping_v2.reach_out(edge, arn))
+        for edge in _open_edges(db, org_id, [bucket.id]).get(bucket.id, [])
+    ]
+    return sorted(
+        rows, key=lambda r: (KIND_ORDER.get(r.principal_kind, 9), r.name, str(r.accessor_id))
+    )
+
+
+# ---------------------------------------------------------------- schedules
+
+
+def set_schedule(account: CloudAccount, schedule: str, now: datetime) -> bool:
+    """Set the account's scan schedule; a schedule that is set (again) starts its interval
+    now. Returns whether anything changed."""
+    if schedule == account.scan_schedule and (
+        schedule == "off" or account.next_scan_at is not None
+    ):
+        return False
+    account.scan_schedule = schedule
+    account.next_scan_at = operations.first_scan_at(schedule, now)
+    return True
+
+
+def plan_first_scheduled_scan(account: CloudAccount, now: datetime) -> None:
+    """A verified account with a schedule and nothing planned gets its first scheduled scan
+    one interval from now."""
+    if account.status == "verified" and account.next_scan_at is None:
+        account.next_scan_at = operations.first_scan_at(account.scan_schedule, now)
