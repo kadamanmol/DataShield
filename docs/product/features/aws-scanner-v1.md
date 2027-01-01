@@ -219,6 +219,37 @@ identity `{id, name, arn, type, attributes, open_findings, can_reach_buckets: n}
 `{id, rule_id, title, severity, status, subject_arn, details, fix, first_seen_at,
 last_seen_at}`.
 
+### Backend as built (January 2027)
+
+Where the code settles something this contract left open:
+
+- **Claiming across tenants.** The worker runs as the restricted app role, which sees no job
+  without a tenant context. It claims through `claim_scan_job(worker, stale_seconds,
+  max_attempts)`, a `SECURITY DEFINER` function from migration 0005 owned by the migration
+  role (policy `scan_jobs_claim` lets only that role see every tenant's jobs). It fails jobs
+  stuck in `running` that used their last attempt (`error = 'worker_timeout'`), re-queues the
+  other stuck ones, and claims the oldest queued job with `FOR UPDATE SKIP LOCKED`, returning
+  only its id and organization id. Everything after that runs under the organization's RLS
+  context.
+- **Which findings belong to an account:** `findings.details.cloud_account_id`. Root findings
+  (`AWS-ROOT-001`) have no asset or accessor; bucket findings point at the bucket asset,
+  user and role findings at the accessor. `details` also holds `title`, `fix`,
+  `subject_arn`, `subject_kind` and `key_last4`.
+- **AWS-ROOT-001 is one row per root problem** (active access keys, no MFA), so the synthetic
+  account gives 18 finding rows for the answer sheet's 17 entries.
+- **Partial scans** resolve a finding only when the scan read its subject and no check on it
+  was left unknown (`Evaluation.unknowns`); only complete scans mark buckets `missing` and
+  resolve unseen access edges. Accessors have no state: the inventory lists identities seen
+  since the last complete scan.
+- **API details:** `POST .../scans` answers 202; `GET .../inventory` takes
+  `status=open|resolved|all` for the findings list (counts are always open findings);
+  `CloudAccountOut` also has `regions`. Verify is verified when the role is assumed and in the
+  right account; missing permissions show in `coverage` without failing it. Verify and scan
+  errors are `"<Operation>: <Code>"`, `account_mismatch`, `invalid_role_arn`, `timeout`,
+  `role_not_set`, `account_disabled` or `internal_error`.
+- **Settings:** `AWS_SCANNER_PRINCIPAL_ARN` (production refuses the development placeholder)
+  and `AWS_VERIFY_TIMEOUT_SECONDS` (default 30).
+
 ## Dashboard
 
 - Org nav gets **Cloud**. `/orgs/[orgId]/cloud`: account list with status, last scan and
