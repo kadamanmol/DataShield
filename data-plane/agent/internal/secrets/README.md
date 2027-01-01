@@ -14,6 +14,11 @@ across devices without the key. `Scan` fails if the key is empty. The value is n
 stored in a finding, logged or put in an error. Buffers that held a private key body are
 zeroed after use.
 
+`secrets.ScanText(text)` runs the same content rules over text that is not a file (the MCP
+proxy's tool calls) and returns each match's rule, severity and byte offsets, for redaction;
+file-name rules, place-based severities and source-file checks do not apply there. Each rule
+also has a short `title` ("GitHub token") for messages such as the proxy's block error.
+
 ## Rules
 
 Rules live in [`rules.json`](rules.json) (embedded, `"version": 5`). The regexes were
