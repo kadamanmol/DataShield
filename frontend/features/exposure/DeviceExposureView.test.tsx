@@ -6,13 +6,23 @@ import { clearToken, setToken } from "@/lib/auth";
 import type { DeviceExposure } from "@/lib/types";
 
 import { DeviceExposureView } from "./DeviceExposureView";
-import { DEVICE, ORG, devicePath, exposure, explanations, explanationsPath, resolvedFinding } from "./fixtures";
+import {
+  DEVICE,
+  ORG,
+  devicePath,
+  exposure,
+  explanations,
+  explanationsPath,
+  mcpActivityPath,
+  resolvedFinding,
+} from "./fixtures";
 import { apiError, fetchMock, json, onGet, requestedPaths, resetRoutes } from "./testing";
 
 beforeEach(() => {
   resetRoutes();
   vi.stubGlobal("fetch", fetchMock);
   setToken("jwt-test", 900);
+  onGet(mcpActivityPath(), () => apiError(404, "not_found", "Not found")); // a backend without the MCP proxy
 });
 
 afterEach(() => {

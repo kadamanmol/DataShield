@@ -7,6 +7,7 @@ import type {
   ExposureFinding,
   ExposureRisk,
   FolderRiskEvidence,
+  McpActivity,
 } from "@/lib/types";
 
 export const ORG = "11111111-1111-1111-1111-111111111111";
@@ -326,4 +327,127 @@ export const explanations = {
     },
     { finding_id: "f-2", why: "This is a private key.", fixes: ["Replace the key pair"], source: "standard" },
   ],
+};
+
+// ------------------------------------------------ local MCP proxy (wave 2)
+// GET .../devices/{id}/mcp-activity and the AI-005/AI-006 risks. Rule IDs, counts and names
+// only: the API has no argument or result text, so none appears here.
+
+export const mcpActivityPath = () => `/api/v1/organizations/${ORG}/devices/${DEVICE}/mcp-activity`;
+
+export const mcpActivity: McpActivity = {
+  wrapped_servers: [
+    { tool_id: "claude-desktop", server_name: "fetch-and-files" },
+    { tool_id: "claude-desktop", server_name: "github" },
+  ],
+  servers: [
+    {
+      accessor_id: "acc-1",
+      tool_id: "claude-desktop",
+      server_name: "fetch-and-files",
+      can_send_out: true,
+      wrapped: true,
+      events_7d: { logged: 2, redacted: 1, blocked: 1 },
+      last_event_at: minutesAgo(5),
+    },
+    {
+      accessor_id: "acc-2",
+      tool_id: "claude-desktop",
+      server_name: "filesystem",
+      can_send_out: false,
+      wrapped: false,
+      events_7d: { logged: 0, redacted: 0, blocked: 0 },
+      last_event_at: null,
+    },
+  ],
+  recent: [
+    {
+      id: "e-1",
+      at: minutesAgo(5),
+      tool_id: "claude-desktop",
+      server_name: "fetch-and-files",
+      direction: "to_server",
+      method: "tools/call",
+      tool_name: "fetch",
+      action: "redacted",
+      rules: [{ rule_id: "aws-access-key-id", severity: "high", count: 2 }],
+    },
+    {
+      id: "e-2",
+      at: minutesAgo(60),
+      tool_id: "claude-desktop",
+      server_name: "fetch-and-files",
+      direction: "from_server",
+      method: "tools/call",
+      tool_name: "read_file",
+      action: "logged",
+      rules: [
+        { rule_id: "github-token", severity: "high", count: 1 },
+        { rule_id: "acme-future-rule", severity: "low", count: 1 },
+      ],
+    },
+    {
+      id: "e-3",
+      at: minutesAgo(120),
+      tool_id: "claude-desktop",
+      server_name: "fetch-and-files",
+      direction: "to_server",
+      method: "tools/call",
+      tool_name: null,
+      action: "too_large",
+      rules: [],
+    },
+  ],
+};
+
+/** Nothing wrapped yet: the page offers the install command. */
+export const mcpActivityNoneWrapped: McpActivity = {
+  wrapped_servers: [],
+  servers: mcpActivity.servers.map((s) => ({ ...s, wrapped: false, events_7d: { logged: 0, redacted: 0, blocked: 0 }, last_event_at: null })),
+  recent: [],
+};
+
+export const riskSecretSent: ExposureRisk = {
+  id: "r-11",
+  rule_id: "AI-005",
+  title: "Secret sent to an AI tool that can send data out",
+  severity: "high",
+  status: "open",
+  fix: "Rotate the secret, and set the proxy to redact or block.",
+  ...seen,
+  subject: { kind: "server", path: "", tool_id: "claude-desktop", server: "fetch-and-files" },
+  evidence: {
+    rule_id: "aws-access-key-id",
+    severity: "high",
+    counts: { logged: 2, redacted: 1 },
+    first_event_at: "2026-12-28T10:00:00+00:00",
+    last_event_at: "2026-12-29T10:00:00+00:00",
+    tool_name: "fetch",
+    action: "logged",
+  },
+};
+
+export const riskSecretBlocked: ExposureRisk = {
+  id: "r-12",
+  rule_id: "AI-006",
+  title: "Secret blocked before reaching an AI tool",
+  severity: "low",
+  status: "open",
+  fix: "Nothing to do: DataShield stopped it. Find out why the secret was in the request.",
+  ...seen,
+  subject: { kind: "server", path: "", tool_id: "claude-desktop", server: "fetch-and-files" },
+  evidence: {
+    rule_id: "github-token",
+    severity: "high",
+    count: 1,
+    action: "blocked",
+    first_event_at: null,
+    last_event_at: null,
+    tool_name: null,
+  },
+};
+
+export const exposureWithMcpRisks: DeviceExposure = {
+  ...exposureWithRisks,
+  risks: [...openRisks, riskSecretSent, riskSecretBlocked],
 };
