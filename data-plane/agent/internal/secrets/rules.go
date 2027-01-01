@@ -18,6 +18,7 @@ var RulesVersion int
 // Rule describes one detection rule, for docs and the dashboard.
 type Rule struct {
 	ID          string `json:"id"`
+	Title       string `json:"title"` // a short name for messages ("GitHub token")
 	Description string `json:"description"`
 	Severity    string `json:"severity"`
 }
@@ -25,6 +26,7 @@ type Rule struct {
 // ruleSpec is one entry of rules.json.
 type ruleSpec struct {
 	ID          string   `json:"id"`
+	Title       string   `json:"title"`
 	Description string   `json:"description"`
 	Severity    string   `json:"severity"`
 	Regex       string   `json:"regex"`
@@ -111,6 +113,9 @@ func loadRules(raw []byte) ([]*rule, int, error) {
 		if s.ID == "" || len(s.ID) > 64 {
 			return nil, 0, fmt.Errorf("rule id %q must be 1..64 characters", s.ID)
 		}
+		if s.Title == "" {
+			s.Title = s.ID
+		}
 		if seen[s.ID] {
 			return nil, 0, fmt.Errorf("duplicate rule id %q", s.ID)
 		}
@@ -187,7 +192,7 @@ func loadRules(raw []byte) ([]*rule, int, error) {
 func Rules() []Rule {
 	out := make([]Rule, 0, len(compiledRules))
 	for _, r := range compiledRules {
-		out = append(out, Rule{ID: r.ID, Description: r.Description, Severity: r.Severity})
+		out = append(out, Rule{ID: r.ID, Title: r.Title, Description: r.Description, Severity: r.Severity})
 	}
 	return out
 }
