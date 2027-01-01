@@ -30,11 +30,11 @@ type match struct {
 	line     int
 	rule     *rule
 	fp       string
-	severity string         // overrides the rule's severity when set (a published test card is low)
+	severity string // overrides the rule's severity when set (a published test card is low)
 	// start and end are the byte offsets of the matched text (for ScanText's redaction);
 	// they count from lineOff, which only ScanText sets.
 	start, end int
-	review   *reviewContext // broad-rule matches when AI checks are on: nearby lines, values hidden
+	review     *reviewContext // broad-rule matches when AI checks are on: nearby lines, values hidden
 }
 
 // fileMatcher runs the rules over the lines of one file.
