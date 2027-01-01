@@ -6,6 +6,8 @@ from typing import Literal
 from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+DEV_AWS_SCANNER_PRINCIPAL_ARN = "arn:aws:iam::000000000000:role/DataShieldScanner"
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=("../.env", ".env"), extra="ignore")
@@ -40,6 +42,12 @@ class Settings(BaseSettings):
     explain_model: str = "claude-opus-5-6"
     explain_timeout_seconds: float = 20.0
 
+    # AWS scanner (app.cloud). The IAM principal (DataShield's own role or user) that customers'
+    # read-only roles trust; its credentials come from the standard AWS credential chain of the
+    # worker and API hosts. The default is a development placeholder that trusts nothing real.
+    aws_scanner_principal_arn: str = DEV_AWS_SCANNER_PRINCIPAL_ARN
+    aws_verify_timeout_seconds: float = 30.0
+
     allow_self_registration: bool = True
     cors_origins: str = "http://localhost:3000"  # comma-separated
 
@@ -63,6 +71,8 @@ class Settings(BaseSettings):
                 raise ValueError("JWT_SECRET must be a strong random value in production")
             if self.app_db_password.get_secret_value().endswith("_dev"):
                 raise ValueError("APP_DB_PASSWORD must not be a development placeholder")
+            if self.aws_scanner_principal_arn == DEV_AWS_SCANNER_PRINCIPAL_ARN:
+                raise ValueError("AWS_SCANNER_PRINCIPAL_ARN must be set in production")
         return self
 
 

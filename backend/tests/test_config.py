@@ -31,6 +31,14 @@ def test_production_rejects_placeholder_secrets():
             app_db_password="datashield_app_dev",
             **BASE,
         )
+    with pytest.raises(ValidationError, match="AWS_SCANNER_PRINCIPAL_ARN"):
+        Settings(
+            _env_file=None,
+            environment="production",
+            jwt_secret="x" * 40,
+            app_db_password="Str0ng-real-pw",
+            **BASE,
+        )
 
 
 def test_production_accepts_strong_config_and_cors_parsing():
@@ -40,6 +48,7 @@ def test_production_accepts_strong_config_and_cors_parsing():
         jwt_secret="x" * 40,
         app_db_password="Str0ng-real-pw",
         cors_origins="https://a.example, https://b.example",
+        aws_scanner_principal_arn="arn:aws:iam::111122223333:role/DataShieldScanner",
         **BASE,
     )
     assert s.is_production and s.cors_origin_list == ["https://a.example", "https://b.example"]
