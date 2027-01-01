@@ -33,11 +33,14 @@ func write(_ object: [String: Any]) {
     FileHandle.standardOutput.write((line + "\n").data(using: .utf8)!)
 }
 
-// Text lines in reading order: top to bottom, then left to right.
+// Text lines in reading order: top to bottom, then left to right. Pieces of text on the same
+// row are joined with a space, so a line Vision splits where a passport's fillers begin comes
+// back whole.
 func recognise(_ image: CGImage) throws -> [String] {
     let request = VNRecognizeTextRequest()
     request.recognitionLevel = .accurate
     request.usesLanguageCorrection = false // card and ID numbers aren't words
+    request.recognitionLanguages = ["en-US"] // Latin letters and digits, as cards and passports print
     let handler = VNImageRequestHandler(cgImage: image, options: [:])
     try handler.perform([request])
     let observations = (request.results ?? []).sorted { a, b in
@@ -45,11 +48,20 @@ func recognise(_ image: CGImage) throws -> [String] {
         if abs(ay - by) > 0.01 { return ay > by } // Vision's y grows upwards
         return a.boundingBox.minX < b.boundingBox.minX
     }
-    var lines: [String] = []
-    for o in observations.prefix(maxLines) {
-        if let text = o.topCandidates(1).first?.string {
-            lines.append(String(text.prefix(maxLineChars)))
+    var rows: [(midY: CGFloat, height: CGFloat, pieces: [(x: CGFloat, text: String)])] = []
+    for o in observations {
+        guard let text = o.topCandidates(1).first?.string else { continue }
+        let box = o.boundingBox
+        if let i = rows.indices.last, abs(rows[i].midY - box.midY) < max(rows[i].height, box.height) * 0.5 {
+            rows[i].pieces.append((box.minX, text))
+        } else {
+            rows.append((box.midY, box.height, [(box.minX, text)]))
         }
+    }
+    var lines: [String] = []
+    for row in rows.prefix(maxLines) {
+        let text = row.pieces.sorted { $0.x < $1.x }.map { $0.text }.joined(separator: " ")
+        lines.append(String(text.prefix(maxLineChars)))
     }
     return lines
 }

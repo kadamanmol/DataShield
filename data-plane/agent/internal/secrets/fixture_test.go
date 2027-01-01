@@ -402,6 +402,12 @@ func TestRealVisionFixture(t *testing.T) {
 		} else {
 			lines, err := h.Image(context.Background(), p.Path)
 			t.Logf("%s: %d lines read, err %v", filepath.Base(p.Path), len(lines), err)
+			if p.RuleID == "passport-mrz" {
+				// Made-up values from the fake home, shown so a miss can be understood.
+				for i, l := range lines {
+					t.Logf("  line %d: %q", i+1, l)
+				}
+			}
 		}
 	}
 	var roots []string

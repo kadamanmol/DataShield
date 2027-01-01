@@ -195,6 +195,26 @@ func (s *scanner) addPhotoText(key, path string, pages [][]string, photo bool) e
 		if err != nil {
 			return err
 		}
+		// No passport page as read: try the machine-readable lines repaired, after the rest so
+		// the two sit next to each other, and keep only a passport page from that pass.
+		if !hasRule(matches, "passport-mrz") {
+			if extra := mrzCandidates(page); len(extra) > 0 {
+				more := append([]doctext.Line{}, lines...)
+				for _, t := range extra {
+					more = append(more, doctext.Line{N: len(more) + 1, Text: t})
+				}
+				again, err := newFileMatcher(s.opt.FingerprintKey, compiledRules).scanLines(s.ctx, more)
+				if err != nil {
+					return err
+				}
+				for _, mt := range again {
+					if mt.rule.ID == "passport-mrz" {
+						matches = append(matches, mt)
+						break
+					}
+				}
+			}
+		}
 		for k := range matches {
 			if photo {
 				matches[k].line = 1
@@ -211,4 +231,13 @@ func (s *scanner) addPhotoText(key, path string, pages [][]string, photo bool) e
 	raw, _ := json.Marshal(cached)
 	s.photos.cache.put(key, string(raw))
 	return nil
+}
+
+func hasRule(ms []match, id string) bool {
+	for _, m := range ms {
+		if m.rule.ID == id {
+			return true
+		}
+	}
+	return false
 }
