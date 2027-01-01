@@ -36,6 +36,15 @@ jobs:
       - name: "Tests (real PostgreSQL - RLS, migrations, isolation)"
         run: python -m pytest
 
+  # Local stack (R1): the compose files are valid with .env.example, ports bind to 127.0.0.1
+  # only, no AWS key variables. Starts no containers.
+  stack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compose config check
+        run: sh scripts/dev-check.sh
+
   agent:
     runs-on: macos-latest
     defaults:
