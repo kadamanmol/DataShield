@@ -18,6 +18,8 @@ ifeq ($(shell uname -s),Linux)
 export DATASHIELD_AWS_USER := $(shell id -u):$(shell id -g)
 endif
 
+# `up` renews anonymous volumes so the dashboard's node_modules follow package-lock.json after
+# a rebuild (the database is a named volume and is kept).
 DASHBOARD_URL := http://localhost:3000
 API_URL := http://localhost:8000
 
@@ -30,7 +32,7 @@ env-check:
 	fi
 up: env-check   ## Start everything (database, API, cloud worker, dashboard), wait, load the demo login
 	@command -v docker >/dev/null 2>&1 || { echo "Docker is not installed. Run make doctor."; exit 1; }
-	$(COMPOSE) up -d --build --remove-orphans --wait --wait-timeout 600 \
+	$(COMPOSE) up -d --build --renew-anon-volumes --remove-orphans --wait --wait-timeout 600 \
 	  || { echo; echo "The stack did not become healthy. See: make logs   (or: make doctor)"; $(COMPOSE) ps; exit 1; }
 	@sh scripts/wait-for-stack.sh 300
 	$(COMPOSE) run --rm --no-deps seed
