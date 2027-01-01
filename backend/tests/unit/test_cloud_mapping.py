@@ -479,3 +479,11 @@ def test_copy_of_inventory_is_not_mutated():
     mapping.edge_facts(inv)
     mapping.finding_facts(findings(inv), ORG, ACCOUNT)
     assert inv == before
+
+
+def test_sanitized_inventory_cuts_key_ids_for_rules_too():
+    inv = synthetic()
+    inv["users"][0]["access_keys"][0]["key_id_last4"] = "AKIAABCDEFGHIJKLMNOP"
+    clean = mapping.sanitized_inventory(inv)
+    assert clean["users"][0]["access_keys"][0]["key_id_last4"] == "MNOP"
+    assert inv["users"][0]["access_keys"][0]["key_id_last4"] == "AKIAABCDEFGHIJKLMNOP"

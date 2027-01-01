@@ -18,6 +18,7 @@ Access keys are kept as their last 4 characters only; no policy document, trust-
 condition value (an external ID is a shared secret), session token or full key id is stored.
 """
 
+import copy
 import hashlib
 import re
 import secrets
@@ -558,3 +559,17 @@ def error_text(operation: str | None, code: str | None) -> str:
     if op and cd:
         return f"{op}: {cd}"
     return cd or op or "error"
+
+
+def sanitized_inventory(inventory: dict[str, Any]) -> dict[str, Any]:
+    """A copy of the inventory that is safe to store: every access key id cut to its last 4.
+
+    The scanner already stores only the last 4 characters; this guards against a scanner bug
+    putting a whole key id into findings, facts or evidence.
+    """
+    clean = copy.deepcopy(inventory)
+    for user in clean.get("users") or []:
+        for key in user.get("access_keys") or []:
+            last4 = key.get("key_id_last4")
+            key["key_id_last4"] = str(last4)[-4:] if last4 else None
+    return clean

@@ -142,6 +142,7 @@ def ingest(
     inventory: dict[str, Any],
 ) -> IngestResult:
     """Apply one inventory for one cloud account. Does NOT commit."""
+    inventory = mapping.sanitized_inventory(inventory)
     base = {
         "organization_id": organization_id,
         "source_kind": mapping.SOURCE_KIND,
