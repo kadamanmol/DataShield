@@ -10,6 +10,9 @@ import (
 // Claude Desktop: claude_desktop_config.json (macOS ~/Library/Application Support/Claude,
 // Windows %APPDATA%\Claude, Linux ~/.config/Claude), key mcpServers.
 //
+// Gap (Windows): the Microsoft Store build may keep this file in a virtualized
+// %LOCALAPPDATA%\Packages\<package>\LocalCache\Roaming\Claude folder; it is not read.
+//
 // Gap: desktop extensions (.mcpb, formerly .dxt) installed from inside the app are not read. Their
 // manifest.json declares user_config entries of type "directory" (for example a filesystem
 // extension's allowed_directories) that the app fills in and passes to the server as
