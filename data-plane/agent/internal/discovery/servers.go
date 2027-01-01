@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"datashield/agent/internal/mcpwrap"
 )
 
 // rawServer is the part of an MCP server entry discovery reads. The same shape is used by Claude
@@ -179,9 +181,20 @@ func isRemoteType(t string) bool {
 }
 
 func (d *discoverer) buildServer(name string, rs rawServer, src serverSource) (Server, bool) {
+	return d.buildServerArgs(name, rs, stringArgs(rs.Args), src)
+}
+
+// buildServerArgs is buildServer with the args already read. A server wrapped by the
+// DataShield proxy (`datashield-agent mcp run ... -- <command> [args...]`) is described by the
+// real server behind it, with Wrapped set.
+func (d *discoverer) buildServerArgs(name string, rs rawServer, argv []string, src serverSource) (Server, bool) {
 	remoteURL := rs.URL
 	if remoteURL == "" {
 		remoteURL = rs.ServerURL
+	}
+	wrapped := false
+	if w, ok := mcpwrap.Parse(rs.Command, argv); ok {
+		rs.Command, argv, wrapped = w.Command, w.Args, true
 	}
 	fields := commandFields(rs.Command)
 	if remoteURL != "" || (len(fields) == 0 && (isRemoteType(rs.Type) || isRemoteType(rs.Transport))) {
@@ -192,8 +205,8 @@ func (d *discoverer) buildServer(name string, rs rawServer, src serverSource) (S
 		return Server{}, false
 	}
 
-	s := Server{Name: name, Command: fields[0], Egress: true}
-	args := append(append([]string{}, fields[1:]...), stringArgs(rs.Args)...)
+	s := Server{Name: name, Command: fields[0], Egress: true, Wrapped: wrapped}
+	args := append(append([]string{}, fields[1:]...), argv...)
 
 	pc := src.ctx
 	if rs.Cwd != "" {
