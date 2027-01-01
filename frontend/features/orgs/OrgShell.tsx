@@ -9,7 +9,8 @@ import type { Organization } from "@/lib/types";
 
 import { SyntheticBadge } from "./SyntheticBadge";
 
-const CurrentOrgContext = createContext<Organization | null>(null);
+/** Exported for tests that render a page part without the whole shell. */
+export const CurrentOrgContext = createContext<Organization | null>(null);
 
 /** The organization picked in the URL (/orgs/[orgId]/...), with the caller's role. */
 export function useCurrentOrg(): Organization | null {
