@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand/v2"
-	"runtime"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -427,12 +427,13 @@ func TestProxyAddsUnder5msPerMessage(t *testing.T) {
 		per = min(per, time.Duration(res.NsPerOp()))
 	}
 	t.Logf("%d-byte tools/call with secrets, redact mode: %s per message", len(msg), per)
-	// GitHub's Windows runners run this same pure-Go work about twice as slowly as its Linux
-	// and Mac runners (5.8 ms there in one run, under 5 ms in the next, on code that takes
-	// about 2.5 ms elsewhere): no Windows-specific cost, only a slower, noisier machine. They
-	// get twice the budget so the check still catches a real regression there.
+	// The budget is for a user's computer. On CI, go test runs every package at once on a small
+	// shared runner, so this competes with the scanner's own tests: Linux and Windows runners
+	// both measured 5.8 ms in one run and under 5 ms in the next, on code that takes about
+	// 2.5 ms alone. CI (GitHub sets CI=true) gets twice the budget, which still catches a real
+	// regression.
 	budget := 5 * time.Millisecond
-	if runtime.GOOS == "windows" {
+	if os.Getenv("CI") != "" {
 		budget = 10 * time.Millisecond
 	}
 	if per > budget {
