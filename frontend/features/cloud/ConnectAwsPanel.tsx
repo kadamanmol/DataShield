@@ -272,7 +272,7 @@ function RoleSetupStep({
   );
 }
 
-function CopyBlock({ id, label, value, copyLabel }: { id: string; label: string; value: string; copyLabel: string }) {
+export function CopyBlock({ id, label, value, copyLabel }: { id: string; label: string; value: string; copyLabel: string }) {
   return (
     <div className="field-row">
       <span className="field-label" id={`${id}-label`}>
