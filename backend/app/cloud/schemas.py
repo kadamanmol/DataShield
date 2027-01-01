@@ -44,6 +44,7 @@ class CloudAccountUpdate(BaseModel):
     role_arn: str | None = Field(default=None, max_length=2048)
     name: str | None = Field(default=None, min_length=1, max_length=200)
     regions: list[str] | None = None
+    scan_schedule: Literal["off", "daily", "weekly"] | None = None
 
     @field_validator("name")
     @classmethod
@@ -73,6 +74,9 @@ class ScanJobOut(BaseModel):
     progress: dict[str, Any] | None
     summary: dict[str, Any] | None
     error: str | None
+    trigger: str = "manual"  # "manual" | "schedule"
+    # {new_findings, resolved_findings, new_assets, missing_assets}; None until it finished.
+    diff: dict[str, Any] | None = None
 
 
 class CloudAccountSetup(BaseModel):
@@ -97,6 +101,11 @@ class CloudAccountOut(BaseModel):
     created_at: datetime
     last_scan: ScanJobOut | None
     setup: CloudAccountSetup
+    scan_schedule: str = "daily"  # "off" | "daily" | "weekly"
+    next_scan_at: datetime | None = None
+    # The permissions policy version the role has, judged from the coverage (1 or 2). The
+    # setup texts are always the newest version.
+    policy_version: int = 1
 
 
 class SeverityCounts(BaseModel):
@@ -112,6 +121,14 @@ class BucketReach(BaseModel):
     can_read: bool
     can_write: bool
     conditional: bool
+    # Wave 2 (effective access). For an edge from a v1 scan: principal_kind from the type,
+    # via ["identity_policy"], decision from conditional, confidence "inferred".
+    principal_kind: str = "user"  # user | role | anyone | external_account | aws_service
+    principal_arn: str | None = None
+    via: list[str] = Field(default_factory=list)
+    decision: str = "allowed"  # allowed | conditional
+    confidence: str = "inferred"  # effective | inferred
+    limits: dict[str, str] = Field(default_factory=dict)
 
 
 class BucketOut(BaseModel):
@@ -122,6 +139,17 @@ class BucketOut(BaseModel):
     attributes: dict[str, Any] | None
     open_findings: SeverityCounts
     reachable_by: list[BucketReach] = Field(default_factory=list)
+
+
+class ResourceOut(BaseModel):
+    """An RDS instance, KMS key or CloudTrail trail (inventory schema 2)."""
+
+    id: uuid.UUID
+    name: str
+    arn: str
+    region: str | None
+    attributes: dict[str, Any] | None
+    open_findings: SeverityCounts
 
 
 class IdentityOut(BaseModel):
@@ -151,6 +179,9 @@ class InventoryCounts(BaseModel):
     buckets: int
     identities: int
     findings: SeverityCounts
+    databases: int = 0
+    keys: int = 0
+    trails: int = 0
 
 
 class CloudInventory(BaseModel):
@@ -158,3 +189,24 @@ class CloudInventory(BaseModel):
     identities: list[IdentityOut]
     findings: list[CloudFindingOut]
     counts: InventoryCounts
+    databases: list[ResourceOut] = Field(default_factory=list)
+    keys: list[ResourceOut] = Field(default_factory=list)
+    trails: list[ResourceOut] = Field(default_factory=list)
+
+
+class AccessRowOut(BaseModel):
+    """One principal's effective access to one bucket (GET .../access?bucket_arn=): the
+    contract's reach row plus the accessor it is stored on."""
+
+    accessor_id: uuid.UUID
+    name: str
+    principal_arn: str
+    principal_kind: str
+    bucket_arn: str
+    can_read: bool
+    can_write: bool
+    decision: str
+    via: list[str]
+    policy_keys: list[str]
+    limits: dict[str, str]
+    confidence: str

@@ -1,6 +1,11 @@
 """Store one AWS inventory in the shared exposure model and run the AWS rules on it, in the
 caller's transaction (the worker commits once, together with the job's result).
 
+schema_version 1 inventories take the v1 path below, unchanged. schema_version 2 (wave 2)
+takes _ingest_v2: reach comes from the effective access engine (app.cloud.access), not the
+scanner, and RDS instances, KMS keys and trails become assets (app.cloud.mapping_v2). Both
+write the scan diff (app.cloud.operations.scan_diff) into IngestResult.diff.
+
 Row shapes come from app.cloud.mapping (pure). Every row is upserted on the unique keys of
 migration 0002, so a repeated scan keeps the same ids and moves last_seen_at:
 
@@ -27,7 +32,7 @@ from sqlalchemy import case, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.cloud import mapping
+from app.cloud import mapping, mapping_v2, operations
 from app.exposure.models import AccessEdge, Accessor, Asset, Finding
 from app.rules.cloud_aws import evaluate_all
 
@@ -44,6 +49,8 @@ class IngestResult:
     resolved_edges: int = 0
     unknowns: int = 0
     finding_ids: list[uuid.UUID] = field(default_factory=list)
+    schema_version: int = 1
+    diff: dict[str, int] | None = None
 
 
 def _chunks(rows: Sequence[dict[str, Any]]) -> Iterable[Sequence[dict[str, Any]]]:
@@ -135,6 +142,33 @@ def account_findings_filter(organization_id: uuid.UUID, cloud_account_id: uuid.U
     ]
 
 
+@dataclass(frozen=True)
+class Before:
+    """What the account looked like before this scan (for the diff). open_findings also holds
+    suppressed ones: a suppressed finding seen again is not new."""
+
+    open_findings: set[str]
+    active_assets: set[str]
+
+
+def _before(db: Session, organization_id: uuid.UUID, cloud_account_id: uuid.UUID) -> Before:
+    open_keys = db.execute(
+        select(Finding.dedup_key).where(
+            *account_findings_filter(organization_id, cloud_account_id),
+            Finding.status.in_(("open", "suppressed")),
+        )
+    ).scalars()
+    active = db.execute(
+        select(Asset.external_key).where(
+            Asset.organization_id == organization_id,
+            Asset.source_kind == mapping.SOURCE_KIND,
+            Asset.source_id == cloud_account_id,
+            Asset.state != "missing",
+        )
+    ).scalars()
+    return Before(set(open_keys), set(active))
+
+
 def ingest(
     db: Session,
     organization_id: uuid.UUID,
@@ -143,6 +177,9 @@ def ingest(
 ) -> IngestResult:
     """Apply one inventory for one cloud account. Does NOT commit."""
     inventory = mapping.sanitized_inventory(inventory)
+    before = _before(db, organization_id, cloud_account_id)
+    if mapping_v2.schema_version(inventory) >= mapping_v2.SCHEMA_V2:
+        return _ingest_v2(db, organization_id, cloud_account_id, inventory, before)
     base = {
         "organization_id": organization_id,
         "source_kind": mapping.SOURCE_KIND,
@@ -263,4 +300,197 @@ def ingest(
                 .returning(Asset.id)
             ).all()
         )
+    result.diff = operations.scan_diff(
+        open_before=before.open_findings,
+        produced={f.dedup_key for f in facts},
+        resolved_findings=result.resolved_findings,
+        active_assets_before=before.active_assets,
+        seen_assets=asset_ids.keys(),
+        missing_assets=result.missing_assets,
+    )
+    return result
+
+
+# ---------------------------------------------------------------- schema_version 2
+
+
+def _effective_reach(inventory: dict[str, Any]) -> list[Any]:
+    """The effective access engine's reach rows (imported here, not at the top: the engine
+    is its own track and the v1 path must not need it)."""
+    from app.cloud.access import effective_reach
+
+    return list(effective_reach(inventory))
+
+
+def _evaluate_v2(inventory: dict[str, Any], now: Any, reach: list[Any]) -> Any:
+    """Rules v2: the ACCESS rules use the engine's rows (passed as the engine returned them)."""
+    from app.rules import cloud_aws
+
+    return cloud_aws.evaluate_all(inventory, now=now, reach=reach)
+
+
+def _subject_ids(
+    fact: mapping.FindingFact,
+    asset_ids: dict[str, uuid.UUID],
+    accessor_ids: dict[str, uuid.UUID],
+) -> tuple[uuid.UUID | None, uuid.UUID | None]:
+    """A finding's asset or accessor by its subject's key (a bucket, database, key or trail is
+    an asset; a user or role an accessor; the account neither)."""
+    if fact.subject_kind == "account":
+        return None, None
+    if fact.subject_key in asset_ids:
+        return asset_ids[fact.subject_key], None
+    return None, accessor_ids.get(fact.subject_key)
+
+
+def _ingest_v2(
+    db: Session,
+    organization_id: uuid.UUID,
+    cloud_account_id: uuid.UUID,
+    inventory: dict[str, Any],
+    before: Before,
+) -> IngestResult:
+    base = {
+        "organization_id": organization_id,
+        "source_kind": mapping.SOURCE_KIND,
+        "source_id": cloud_account_id,
+    }
+    partial = bool(inventory.get("partial"))
+    reach_rows = _effective_reach(inventory)
+    reach = [d for d in (mapping_v2.reach_dict(r) for r in reach_rows) if d is not None]
+
+    # 1. Buckets, RDS instances, KMS keys, trails; identities and the other principals.
+    bucket_rows = mapping_v2.bucket_rows(inventory, base)
+    asset_ids = _upsert_assets(db, bucket_rows + mapping_v2.resource_rows(inventory, base))
+    identity_rows = mapping_v2.identity_rows(inventory, base)
+    accessor_ids = _upsert_accessors(
+        db, identity_rows + mapping_v2.principal_rows(reach, base, cloud_account_id)
+    )
+
+    # 2. Effective reach -> access edges.
+    edge_rows = [
+        {
+            "organization_id": organization_id,
+            "accessor_id": accessor_ids[e.accessor_key],
+            "asset_id": asset_ids[e.asset_key],
+            "can_read": e.can_read,
+            "can_write": e.can_write,
+            "can_send_out": None,
+            "evidence_kind": e.evidence_kind,
+            "evidence": e.evidence,
+            "confidence": e.confidence,
+        }
+        for e in mapping_v2.effective_edge_facts(
+            reach,
+            {r["external_key"] for r in identity_rows},
+            {r["external_key"] for r in bucket_rows},
+            cloud_account_id,
+        )
+        if e.accessor_key in accessor_ids
+    ]
+    edge_ids = _upsert_edges(db, edge_rows)
+
+    # 3. Rules v2 -> findings.
+    evaluation = _evaluate_v2(inventory, mapping.scanned_at(inventory), reach_rows)
+    facts = mapping.finding_facts(evaluation.findings, organization_id, cloud_account_id)
+    finding_rows = []
+    for f in facts:
+        asset_id, accessor_id = _subject_ids(f, asset_ids, accessor_ids)
+        finding_rows.append(
+            {
+                "organization_id": organization_id,
+                "rule_id": f.rule_id,
+                "rule_version": f.rule_version,
+                "severity": f.severity,
+                "status": "open",
+                "asset_id": asset_id,
+                "accessor_id": accessor_id,
+                "details": f.details,
+                "dedup_key": f.dedup_key,
+            }
+        )
+    finding_ids = _upsert_findings(db, finding_rows)
+
+    # 4. Findings no longer produced (same rule as v1, with v2's subjects).
+    open_rows = db.execute(
+        select(
+            Finding.id,
+            Finding.dedup_key,
+            Finding.rule_id,
+            Finding.details["subject_arn"].astext,
+            Finding.details["key_last4"].astext,
+        ).where(
+            *account_findings_filter(organization_id, cloud_account_id),
+            Finding.status == "open",
+        )
+    ).all()
+    stale = mapping.findings_to_resolve(
+        [mapping.OpenFinding(*row) for row in open_rows],
+        {f.dedup_key for f in facts},
+        partial=partial,
+        seen=mapping_v2.seen_subjects(inventory),
+        unknowns=evaluation.unknowns,
+    )
+    if stale:
+        db.execute(
+            update(Finding)
+            .where(Finding.id.in_(stale), Finding.status == "open")
+            .values(status="resolved", resolved_at=func.now())
+        )
+
+    result = IngestResult(
+        summary=mapping_v2.summary(inventory, evaluation.findings),
+        partial=partial,
+        findings=len(finding_ids),
+        resolved_findings=len(stale),
+        unknowns=len(evaluation.unknowns),
+        finding_ids=finding_ids,
+        schema_version=mapping_v2.SCHEMA_V2,
+    )
+
+    # 5. Complete scan: what was not seen is gone. Edges of either kind on this account's
+    # assets (an anyone / other-account accessor may be shared, so edges go by asset), which
+    # also retires v1 edges once the account scans with v2.
+    if not partial:
+        account_assets = select(Asset.id).where(
+            Asset.organization_id == organization_id,
+            Asset.source_kind == mapping.SOURCE_KIND,
+            Asset.source_id == cloud_account_id,
+        )
+        result.resolved_edges = len(
+            db.execute(
+                update(AccessEdge)
+                .where(
+                    AccessEdge.organization_id == organization_id,
+                    AccessEdge.resolved_at.is_(None),
+                    AccessEdge.evidence_kind.in_(mapping_v2.EDGE_KINDS),
+                    AccessEdge.asset_id.in_(account_assets),
+                    AccessEdge.id.not_in(edge_ids),
+                )
+                .values(resolved_at=func.now())
+                .returning(AccessEdge.id)
+            ).all()
+        )
+        result.missing_assets = len(
+            db.execute(
+                update(Asset)
+                .where(
+                    Asset.organization_id == organization_id,
+                    Asset.source_kind == mapping.SOURCE_KIND,
+                    Asset.source_id == cloud_account_id,
+                    Asset.state != "missing",
+                    Asset.id.not_in(list(asset_ids.values())),
+                )
+                .values(state="missing")
+                .returning(Asset.id)
+            ).all()
+        )
+    result.diff = operations.scan_diff(
+        open_before=before.open_findings,
+        produced={f.dedup_key for f in facts},
+        resolved_findings=result.resolved_findings,
+        active_assets_before=before.active_assets,
+        seen_assets=asset_ids.keys(),
+        missing_assets=result.missing_assets,
+    )
     return result

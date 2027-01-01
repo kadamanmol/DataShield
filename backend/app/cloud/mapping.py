@@ -357,6 +357,8 @@ class EdgeFact:
     can_read: bool
     can_write: bool
     evidence: dict[str, Any]
+    confidence: str = EDGE_CONFIDENCE
+    evidence_kind: str = EDGE_KIND
 
 
 def edge_facts(inventory: Mapping[str, Any]) -> list[EdgeFact]:
