@@ -181,28 +181,39 @@ Files and folders:
   developer's Mac:
   - anywhere: `.git`, `__pycache__` (housekeeping), and `node_modules`, `.venv`, `venv`,
     `site-packages`, `dist-packages` (downloaded code);
-  - under `Options.Home`: `Library/Caches`; Python's `.local/share/uv`,
+  - under `Options.Home`, on every system: Python's `.local/share/uv`,
     `.local/pipx/venvs`, `.pyenv/versions`, `anaconda3/pkgs`, `miniconda3/pkgs`,
     `.conda/pkgs`; the caches `.cache/uv`, `.cache/pip`, `.cache/pypoetry`,
     `.cache/huggingface/hub`, `.cache/go-build`, `.cache/ms-playwright`, `.npm`,
     `.pnpm-store`, `.yarn/cache`, `go/pkg/mod`, `.cargo/registry`, `.rustup`,
-    `.gradle/caches`, `.m2/repository`; `.lmstudio/extensions`; the SDKs
-    `Library/Android/sdk`, `Library/Arduino15/packages`, `Library/Developer`; AI tools'
+    `.gradle/caches`, `.m2/repository`; `.lmstudio/extensions`; AI tools'
     plugin downloads and installed code `.codex/.tmp`, `.claude/plugins/marketplaces`,
     `.claude/plugins/cache`, `.hermes/hermes-agent` (their settings and login files are
     still scanned);
+  - under `Options.Home`, per system: on macOS `Library/Caches` and the SDKs
+    `Library/Android/sdk`, `Library/Arduino15/packages`, `Library/Developer`; on Linux
+    all of `.cache` (XDG: caches only), `.local/share/Trash`, the snap and flatpak app
+    folders `snap`, `.var/app`, `.local/share/flatpak`, and `Android/Sdk`; on Windows
+    `AppData/Local/Temp`, all of `.cache`, the package caches under `AppData/Local`
+    (`npm-cache`, `pip/Cache`, `uv/cache`, `pypoetry/Cache`, `go-build`, `Yarn/Cache`,
+    `pnpm/store`, `pnpm-cache`, `ms-playwright`, `NuGet`), `.nuget/packages`, `scoop/apps`,
+    `scoop/cache`, installed programs `AppData/Local/Programs` and
+    `AppData/Local/Microsoft/WindowsApps`, and `AppData/Local/Android/Sdk`. Windows
+    compares these names without case;
   - editor extensions: `<home>/.<editor>/extensions` when it holds `extensions.json`
     (VS Code, Cursor, Windsurf, Antigravity and other forks);
-  - browser extension code under `Library/Application Support`: an `Extensions` folder
+  - browser extension code under the browsers' profile folders (macOS `Library/Application
+    Support`, Linux `.config` and `.mozilla`, Windows `AppData/Local` and
+    `AppData/Roaming`): an `Extensions` folder
     next to a Chromium profile's `Preferences` file (Chrome, Brave, Edge, Arc, Vivaldi,
     Chromium), or an `extensions` folder next to a Firefox profile's `prefs.js`.
     Extension storage (`Local Extension Settings`) is scanned, because extensions keep
     tokens there.
 
-  The rest of `.cache` (`.cache/huggingface/token`), `.config`, `.ssh`, `.aws`,
-  `.android`, `Library/Containers` and `Library/Application Support` are scanned, because
-  real keys live there. Without `Home`, only the "anywhere" names and `Library/Caches`
-  are skipped.
+  On macOS the rest of `.cache` (`.cache/huggingface/token`) is scanned; `.config`, `.ssh`,
+  `.aws`, `.android`, `Library/Containers`, `Library/Application Support` and
+  `AppData/Roaming` are scanned everywhere, because real keys live there. Without `Home`,
+  only the "anywhere" names (and on macOS `Library/Caches`) are skipped.
 - Files larger than `MaxFileBytes` (default 1 MiB), non-regular files, and binary files
   (a NUL byte in the first 8 KiB). PDF, Word and Excel files are read instead (above).
 - The rest of a file after a line longer than 1 MiB (findings before it are kept).

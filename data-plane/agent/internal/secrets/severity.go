@@ -25,6 +25,7 @@ var aiLoginFiles = []string{
 var lowSeverityHomeDirs = []string{
 	"Library/Jupyter/runtime",
 	".local/share/jupyter/runtime",
+	"AppData/Roaming/jupyter/runtime",
 }
 
 // envExampleStages are .env.<stage> names that hold examples, not keys.

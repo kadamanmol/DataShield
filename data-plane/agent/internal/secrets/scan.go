@@ -44,6 +44,8 @@ type Options struct {
 	SkipDirs []string
 	// ExtraSkipDirs are skipped as well as SkipDirs (or the defaults).
 	ExtraSkipDirs []string
+	// goos picks the system's default skip lists; "" is this computer's (tests set others).
+	goos string
 	// Home is the home folder. It places the default downloaded-code folders and bounds the
 	// search for a code project above a test or docs file. "" turns both off.
 	Home string
