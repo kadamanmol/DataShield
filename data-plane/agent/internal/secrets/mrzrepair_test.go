@@ -32,6 +32,20 @@ func TestMRZRepair(t *testing.T) {
 			}
 		})
 	}
+	// What GitHub's Mac read on the fake home's drawn passport page (made-up values).
+	t.Run("read on a Mac", func(t *testing.T) {
+		home := t.TempDir()
+		writeFile(t, filepath.Join(home, "IMG_1.png"), "\x89PNG\x00")
+		fv := &fakeVision{text: map[string][]string{"IMG_1.png": {
+			"REPUBLICOF INDIR",
+			"PEINDDZDFOX<<JSZPD < < {<{{{<{{<{€ {€",
+			"05948491<8IND9003152M3603251<<€€ ≤{≤Ø",
+		}}}
+		fs := scanDir(t, Options{Home: home, Vision: fv}, home)
+		if len(fs) != 1 || fs[0].RuleID != "passport-mrz" {
+			t.Fatalf("got %+v", fs)
+		}
+	})
 	// A broken check digit stays broken: the repair can't make one up.
 	bad := []byte(l2)
 	bad[9] = '0' + (bad[9]-'0'+1)%10

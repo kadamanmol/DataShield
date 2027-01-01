@@ -22,10 +22,21 @@ var (
 var mrzLookAlike = strings.NewReplacer("«", "<<", "‹", "<", "〈", "<", "く", "<", " ", "", "\t", "")
 
 // repairMRZ returns a line cleaned up as a machine-readable line of length 44, or "".
+// Any symbol is taken for a filler ('<' comes back as {, €, ≤ and the like) and Ø for 0.
 func repairMRZ(s string) string {
 	s = mrzLookAlike.Replace(strings.ToUpper(strings.TrimSpace(s)))
+	s = strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '<':
+			return r
+		case r == 'Ø':
+			return '0'
+		default:
+			return '<'
+		}
+	}, s)
 	s = fillerRun.ReplaceAllStringFunc(s, func(r string) string { return strings.Repeat("<", len([]rune(r))) })
-	if len(s) < 36 || len(s) > 52 {
+	if len(s) < 28 || len(s) > 52 { // fillers often come back short
 		return ""
 	}
 	for i := 0; i < len(s); i++ {
