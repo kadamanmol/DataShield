@@ -1,34 +1,29 @@
 """Shared helpers for the cloud account tests (test_cloud_api, test_cloud_ingest,
-test_cloud_worker). Real PostgreSQL through the conftest harness; AWS through moto or an
-inventory dict from synthetic-environment/aws/build_account.py."""
+test_cloud_worker, test_cloud_operations). Real PostgreSQL through the conftest harness; AWS
+through moto, the frozen v1 inventory of the synthetic account (tests/fixtures) or a v2
+inventory built from it."""
 
-import json
 import uuid
-from functools import cache
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.cloud.ingest import IngestResult, ingest
 from app.database.session import set_org_context
-from tests.unit.cloud.synthetic import load_build_account
+from tests.unit.cloud.frozen import answer_sheet_v1, inventory_v1
 
 SYNTH_ACCOUNT = "123456789012"  # moto's default account = the synthetic account
 ROLE_ARN = f"arn:aws:iam::{SYNTH_ACCOUNT}:role/DataShieldReadOnly"
 
 
-@cache
-def _inventory_json() -> str:
-    return json.dumps(load_build_account().synthetic_inventory())
-
-
 def synthetic_inventory() -> dict:
-    """A fresh copy of the synthetic account's inventory (scanned once per test run)."""
-    return json.loads(_inventory_json())
+    """A fresh copy of the synthetic account's schema_version 1 inventory (frozen copy: the
+    live scanner produces schema 2 from wave 2 on, and these tests are about the v1 path)."""
+    return inventory_v1()
 
 
 def answer_sheet() -> dict:
-    return load_build_account().answer_sheet()
+    return answer_sheet_v1()
 
 
 def base(org_id) -> str:

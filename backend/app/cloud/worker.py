@@ -11,6 +11,11 @@ migration owner with FOR UPDATE SKIP LOCKED, re-queues jobs stuck in 'running' f
 STALE_SECONDS (failing them after MAX_ATTEMPTS) and returns only the job id and its
 organization id.
 
+Scheduling is the other cross-tenant step (wave 2): every SCHEDULE_SECONDS the loop calls
+schedule_scan_jobs() (migration 0006), which queues a 'schedule' job for each verified account
+whose next_scan_at has passed and that has no queued or running job, and moves next_scan_at
+forward. `python -m app.cloud.worker --schedule-once` runs that step once and exits.
+
 The AWS session (session_factory) and the scanner (scan_fn) are injectable for tests.
 Errors stored on a job are sanitised (app.cloud.connect.scan_error): an AWS operation and
 code, or a short word; never an exception message.
@@ -43,6 +48,8 @@ log = logging.getLogger("datashield.cloud.worker")
 STALE_SECONDS = 30 * 60  # a job running this long lost its worker
 MAX_ATTEMPTS = 3
 POLL_SECONDS = 5.0
+SCHEDULE_SECONDS = 60.0  # how often the loop looks for accounts due a scheduled scan
+SCHEDULE_BATCH = 100  # accounts queued per call at most
 
 ScanFn = Callable[[Any, str], dict[str, Any]]
 
@@ -51,6 +58,32 @@ ScanFn = Callable[[Any, str], dict[str, Any]]
 class Claimed:
     job_id: uuid.UUID
     organization_id: uuid.UUID
+
+
+@dataclass(frozen=True)
+class Scheduled:
+    job_id: uuid.UUID
+    organization_id: uuid.UUID
+    cloud_account_id: uuid.UUID
+
+
+def schedule(maker: sessionmaker[Session], limit: int = SCHEDULE_BATCH) -> list[Scheduled]:
+    """Queue a scheduled job for every due account (at most `limit`). Commits."""
+    with maker() as db:
+        rows = db.execute(
+            text("SELECT job_id, org_id, account_id FROM schedule_scan_jobs(:limit)"),
+            {"limit": limit},
+        ).all()
+        db.commit()
+    return [Scheduled(r[0], r[1], r[2]) for r in rows]
+
+
+def schedule_once(*, maker: sessionmaker[Session] | None = None) -> list[Scheduled]:
+    maker = maker or get_sessionmaker()
+    queued = schedule(maker)
+    if queued:
+        log.info("queued %d scheduled scan(s)", len(queued))
+    return queued
 
 
 def default_worker_id() -> str:
@@ -170,6 +203,7 @@ def process(
                     status=status,
                     finished_at=datetime.now(UTC),
                     summary=result.summary,
+                    diff=result.diff,
                     error=None,
                     scanner_version=str(inventory.get("scanner_version") or SCANNER_VERSION)[:50],
                     locked_by=None,
@@ -224,10 +258,19 @@ def run_once(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.cloud.worker")
     parser.add_argument("--once", action="store_true", help="run at most one job, then exit")
+    parser.add_argument(
+        "--schedule-once",
+        action="store_true",
+        help="queue the scans that are due by schedule, then exit (runs no scan)",
+    )
     parser.add_argument("--poll-seconds", type=float, default=POLL_SECONDS)
+    parser.add_argument("--schedule-seconds", type=float, default=SCHEDULE_SECONDS)
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
+    if args.schedule_once:
+        schedule_once()
+        return 0
     if args.once:
         run_once()
         return 0
@@ -242,7 +285,14 @@ def main(argv: list[str] | None = None) -> int:
     signal.signal(signal.SIGINT, stop)
     worker_id = default_worker_id()
     log.info("cloud scan worker %s started", worker_id)
+    next_schedule = 0.0
     while not stopping:
+        if time.monotonic() >= next_schedule:
+            try:
+                schedule_once()
+            except Exception:
+                log.exception("scheduler error")
+            next_schedule = time.monotonic() + args.schedule_seconds
         try:
             job = run_once(worker_id=worker_id)
         except Exception:

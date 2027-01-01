@@ -18,6 +18,7 @@ from app.cloud import mapping, service
 from app.cloud.connect import SessionFactory, default_session_factory, verify_account
 from app.cloud.models import CloudAccount, ScanJob
 from app.cloud.schemas import (
+    AccessRowOut,
     CloudAccountCreate,
     CloudAccountOut,
     CloudAccountUpdate,
@@ -139,6 +140,10 @@ def update_cloud_account(
     if body.regions is not None and body.regions != list(account.regions or []):
         account.regions = body.regions
         changed.append("regions")
+    if body.scan_schedule is not None and service.set_schedule(
+        account, body.scan_schedule, datetime.now(UTC)
+    ):
+        changed.append("scan_schedule")
     if changed:
         service.touch(account)
         _audit(ctx, "cloud_account.updated", "cloud_account", account.id, {"fields": changed})
@@ -177,6 +182,7 @@ def verify_cloud_account(
     account.last_verify_error = outcome.error
     if outcome.coverage is not None:
         account.coverage = outcome.coverage
+    service.plan_first_scheduled_scan(account, account.last_verified_at)
     service.touch(account)
     _audit(
         ctx,
@@ -231,12 +237,19 @@ def request_scan(
         cloud_account_id=account.id,
         scan_type="aws_inventory",
         status="queued",
+        trigger="manual",
         requested_by=ctx.user.id,
         progress={"stage": "queued", "message": "Waiting for the scanner"},
     )
     ctx.db.add(job)
     ctx.db.flush()
-    _audit(ctx, "cloud_scan.requested", "scan_job", job.id, {"cloud_account_id": str(account.id)})
+    _audit(
+        ctx,
+        "cloud_scan.requested",
+        "scan_job",
+        job.id,
+        {"cloud_account_id": str(account.id), "trigger": "manual"},
+    )
     _commit(ctx)
     ctx.db.refresh(job)
     return job
@@ -268,3 +281,15 @@ def get_inventory(
     findings only."""
     account = service.get_account(ctx.db, ctx.organization_id, account_id)
     return service.inventory(ctx.db, ctx.organization_id, account, status)
+
+
+@router.get("/cloud-accounts/{account_id}/access", response_model=list[AccessRowOut])
+def get_bucket_access(
+    account_id: uuid.UUID,
+    bucket_arn: str = Query(min_length=13, max_length=2048),
+    ctx: TenantContext = Depends(get_tenant),
+) -> list[AccessRowOut]:
+    """Who can reach one bucket of the account (effective access rows; v1 scans read as
+    attached-policy rows)."""
+    account = service.get_account(ctx.db, ctx.organization_id, account_id)
+    return service.bucket_access(ctx.db, ctx.organization_id, account, bucket_arn)

@@ -1,0 +1,863 @@
+{
+ "account": {
+  "root": {
+   "access_keys_active": true,
+   "mfa_active": false
+  },
+  "s3_public_access_block": {
+   "block_public_acls": false,
+   "block_public_policy": false,
+   "ignore_public_acls": false,
+   "restrict_public_buckets": false
+  }
+ },
+ "account_id": "123456789012",
+ "buckets": [
+  {
+   "acl_public": false,
+   "arn": "arn:aws:s3:::ds-synth-access-logs",
+   "created_at": "2027-01-01T12:05:00Z",
+   "encryption": {
+    "algorithm": null,
+    "kms_key_id": null
+   },
+   "errors": [],
+   "logging_enabled": false,
+   "name": "ds-synth-access-logs",
+   "policy_is_public": false,
+   "public_access_block": {
+    "block_public_acls": true,
+    "block_public_policy": true,
+    "ignore_public_acls": true,
+    "restrict_public_buckets": true
+   },
+   "region": "ap-south-1",
+   "tags": {},
+   "versioning": "Enabled"
+  },
+  {
+   "acl_public": false,
+   "arn": "arn:aws:s3:::ds-synth-open-config",
+   "created_at": "2027-01-01T12:05:00Z",
+   "encryption": {
+    "algorithm": "AES256",
+    "kms_key_id": null
+   },
+   "errors": [],
+   "logging_enabled": false,
+   "name": "ds-synth-open-config",
+   "policy_is_public": false,
+   "public_access_block": {
+    "block_public_acls": false,
+    "block_public_policy": false,
+    "ignore_public_acls": false,
+    "restrict_public_buckets": false
+   },
+   "region": "us-east-1",
+   "tags": {},
+   "versioning": "Disabled"
+  },
+  {
+   "acl_public": false,
+   "arn": "arn:aws:s3:::ds-synth-private-records",
+   "created_at": "2027-01-01T12:05:00Z",
+   "encryption": {
+    "algorithm": "aws:kms",
+    "kms_key_id": "arn:aws:kms:ap-south-1:123456789012:key/00000000-0000-4000-8000-000000000000"
+   },
+   "errors": [],
+   "logging_enabled": true,
+   "name": "ds-synth-private-records",
+   "policy_is_public": false,
+   "public_access_block": {
+    "block_public_acls": true,
+    "block_public_policy": true,
+    "ignore_public_acls": true,
+    "restrict_public_buckets": true
+   },
+   "region": "ap-south-1",
+   "tags": {
+    "env": "prod",
+    "owner": "records"
+   },
+   "versioning": "Enabled"
+  },
+  {
+   "acl_public": true,
+   "arn": "arn:aws:s3:::ds-synth-public-acl",
+   "created_at": "2027-01-01T12:05:00Z",
+   "encryption": {
+    "algorithm": null,
+    "kms_key_id": null
+   },
+   "errors": [],
+   "logging_enabled": false,
+   "name": "ds-synth-public-acl",
+   "policy_is_public": false,
+   "public_access_block": {
+    "block_public_acls": false,
+    "block_public_policy": false,
+    "ignore_public_acls": false,
+    "restrict_public_buckets": false
+   },
+   "region": "us-east-1",
+   "tags": {},
+   "versioning": "Disabled"
+  },
+  {
+   "acl_public": false,
+   "arn": "arn:aws:s3:::ds-synth-public-site",
+   "created_at": "2027-01-01T12:05:00Z",
+   "encryption": {
+    "algorithm": null,
+    "kms_key_id": null
+   },
+   "errors": [],
+   "logging_enabled": false,
+   "name": "ds-synth-public-site",
+   "policy_is_public": true,
+   "public_access_block": {
+    "block_public_acls": false,
+    "block_public_policy": false,
+    "ignore_public_acls": false,
+    "restrict_public_buckets": false
+   },
+   "region": "us-east-1",
+   "tags": {
+    "env": "prod"
+   },
+   "versioning": "Disabled"
+  }
+ ],
+ "coverage": [
+  {
+   "feature": "Bucket inventory",
+   "permission": "s3:ListAllMyBuckets",
+   "status": "ok"
+  },
+  {
+   "feature": "Bucket region",
+   "permission": "s3:GetBucketLocation",
+   "status": "ok"
+  },
+  {
+   "feature": "Account-level public access block",
+   "permission": "s3:GetAccountPublicAccessBlock",
+   "status": "ok"
+  },
+  {
+   "feature": "Bucket public access block",
+   "permission": "s3:GetBucketPublicAccessBlock",
+   "status": "ok"
+  },
+  {
+   "feature": "Public bucket check",
+   "permission": "s3:GetBucketPolicyStatus",
+   "status": "ok"
+  },
+  {
+   "feature": "Public bucket check (fallback when policy status is unavailable)",
+   "permission": "s3:GetBucketPolicy",
+   "status": "not_tested"
+  },
+  {
+   "feature": "Public ACL check",
+   "permission": "s3:GetBucketAcl",
+   "status": "ok"
+  },
+  {
+   "feature": "Bucket encryption",
+   "permission": "s3:GetEncryptionConfiguration",
+   "status": "ok"
+  },
+  {
+   "feature": "Bucket versioning",
+   "permission": "s3:GetBucketVersioning",
+   "status": "ok"
+  },
+  {
+   "feature": "Bucket access logging",
+   "permission": "s3:GetBucketLogging",
+   "status": "ok"
+  },
+  {
+   "feature": "Bucket tags (owner, environment)",
+   "permission": "s3:GetBucketTagging",
+   "status": "ok"
+  },
+  {
+   "feature": "IAM users",
+   "permission": "iam:ListUsers",
+   "status": "ok"
+  },
+  {
+   "feature": "IAM groups",
+   "permission": "iam:ListGroups",
+   "status": "ok"
+  },
+  {
+   "feature": "IAM roles",
+   "permission": "iam:ListRoles",
+   "status": "ok"
+  },
+  {
+   "feature": "Role last used",
+   "permission": "iam:GetRole",
+   "status": "ok"
+  },
+  {
+   "feature": "Group membership",
+   "permission": "iam:ListGroupsForUser",
+   "status": "ok"
+  },
+  {
+   "feature": "User managed policies",
+   "permission": "iam:ListAttachedUserPolicies",
+   "status": "ok"
+  },
+  {
+   "feature": "User inline policies",
+   "permission": "iam:ListUserPolicies",
+   "status": "ok"
+  },
+  {
+   "feature": "User inline policies",
+   "permission": "iam:GetUserPolicy",
+   "status": "ok"
+  },
+  {
+   "feature": "Group managed policies",
+   "permission": "iam:ListAttachedGroupPolicies",
+   "status": "ok"
+  },
+  {
+   "feature": "Group inline policies",
+   "permission": "iam:ListGroupPolicies",
+   "status": "ok"
+  },
+  {
+   "feature": "Group inline policies",
+   "permission": "iam:GetGroupPolicy",
+   "status": "ok"
+  },
+  {
+   "feature": "Role managed policies",
+   "permission": "iam:ListAttachedRolePolicies",
+   "status": "ok"
+  },
+  {
+   "feature": "Role inline policies",
+   "permission": "iam:ListRolePolicies",
+   "status": "ok"
+  },
+  {
+   "feature": "Role inline policies",
+   "permission": "iam:GetRolePolicy",
+   "status": "ok"
+  },
+  {
+   "feature": "Managed policy documents",
+   "permission": "iam:GetPolicy",
+   "status": "ok"
+  },
+  {
+   "feature": "Managed policy documents",
+   "permission": "iam:GetPolicyVersion",
+   "status": "ok"
+  },
+  {
+   "feature": "Access keys",
+   "permission": "iam:ListAccessKeys",
+   "status": "ok"
+  },
+  {
+   "feature": "Unused access key check",
+   "permission": "iam:GetAccessKeyLastUsed",
+   "status": "ok"
+  },
+  {
+   "feature": "Root and console MFA checks (credential report)",
+   "permission": "iam:GenerateCredentialReport",
+   "status": "ok"
+  },
+  {
+   "feature": "Root and console MFA checks (credential report)",
+   "permission": "iam:GetCredentialReport",
+   "status": "ok"
+  },
+  {
+   "feature": "Console MFA check (used when the credential report is unavailable)",
+   "permission": "iam:ListMFADevices",
+   "status": "not_tested"
+  },
+  {
+   "feature": "Console password check (used when the credential report is unavailable)",
+   "permission": "iam:GetLoginProfile",
+   "status": "not_tested"
+  }
+ ],
+ "errors": [],
+ "groups": [
+  {
+   "arn": "arn:aws:iam::123456789012:group/ds-synth-readers",
+   "attached_policy_arns": [],
+   "inline_policy_keys": [
+    "group/ds-synth-readers/read-open-config"
+   ],
+   "name": "ds-synth-readers"
+  }
+ ],
+ "partial": false,
+ "policies": {
+  "arn:aws:iam::aws:policy/AdministratorAccess": {
+   "aws_managed": true,
+   "document": {
+    "Statement": [
+     {
+      "Action": "*",
+      "Effect": "Allow",
+      "Resource": "*"
+     }
+    ],
+    "Version": "2012-10-17"
+   },
+   "name": "AdministratorAccess"
+  },
+  "group/ds-synth-readers/read-open-config": {
+   "aws_managed": false,
+   "document": {
+    "Statement": [
+     {
+      "Action": "s3:GetObject",
+      "Effect": "Allow",
+      "Resource": "arn:aws:s3:::ds-synth-open-config/*"
+     }
+    ],
+    "Version": "2012-10-17"
+   },
+   "name": "read-open-config"
+  },
+  "role/AWSServiceRoleForElasticBeanstalk/service-full-access": {
+   "aws_managed": false,
+   "document": {
+    "Statement": [
+     {
+      "Action": "*",
+      "Effect": "Allow",
+      "Resource": "*"
+     }
+    ],
+    "Version": "2012-10-17"
+   },
+   "name": "service-full-access"
+  },
+  "role/ds-synth-auditor/read-most": {
+   "aws_managed": false,
+   "document": {
+    "Statement": [
+     {
+      "Action": [
+       "s3:Get*",
+       "s3:ListBucket"
+      ],
+      "Effect": "Allow",
+      "Resource": "*"
+     },
+     {
+      "Action": "s3:*",
+      "Effect": "Deny",
+      "Resource": [
+       "arn:aws:s3:::ds-synth-private-records",
+       "arn:aws:s3:::ds-synth-private-records/*"
+      ]
+     }
+    ],
+    "Version": "2012-10-17"
+   },
+   "name": "read-most"
+  },
+  "role/ds-synth-data-pipeline/s3-all": {
+   "aws_managed": false,
+   "document": {
+    "Statement": [
+     {
+      "Action": "s3:*",
+      "Effect": "Allow",
+      "Resource": "arn:aws:s3:::*"
+     }
+    ],
+    "Version": "2012-10-17"
+   },
+   "name": "s3-all"
+  },
+  "role/ds-synth-vpn-reader/records-from-office": {
+   "aws_managed": false,
+   "document": {
+    "Statement": [
+     {
+      "Action": "s3:GetObject",
+      "Condition": {
+       "IpAddress": {
+        "aws:SourceIp": "203.0.113.0/24"
+       }
+      },
+      "Effect": "Allow",
+      "Resource": "arn:aws:s3:::ds-synth-private-records/*"
+     }
+    ],
+    "Version": "2012-10-17"
+   },
+   "name": "records-from-office"
+  },
+  "user/ds-synth-analyst/own-password": {
+   "aws_managed": false,
+   "document": {
+    "Statement": [
+     {
+      "Action": "iam:ChangePassword",
+      "Effect": "Allow",
+      "Resource": "arn:aws:iam::123456789012:user/ds-synth-analyst"
+     }
+    ],
+    "Version": "2012-10-17"
+   },
+   "name": "own-password"
+  }
+ },
+ "reach": [
+  {
+   "bucket_arn": "arn:aws:s3:::ds-synth-access-logs",
+   "can_read": true,
+   "can_write": true,
+   "conditional": false,
+   "policy_keys": [
+    "role/AWSServiceRoleForElasticBeanstalk/service-full-access"
+   ],
+   "principal_arn": "arn:aws:iam::123456789012:role/aws-service-role/elasticbeanstalk.amazonaws.com/AWSServiceRoleForElasticBeanstalk"
+  },
+  {
+   "bucket_arn": "arn:aws:s3:::ds-synth-open-config",
+   "can_read": true,
+   "can_write": true,
+   "conditional": false,
+   "policy_keys": [
+    "role/AWSServiceRoleForElasticBeanstalk/service-full-access"
+   ],
+   "principal_arn": "arn:aws:iam::123456789012:role/aws-service-role/elasticbeanstalk.amazonaws.com/AWSServiceRoleForElasticBeanstalk"
+  },
+  {
+   "bucket_arn": "arn:aws:s3:::ds-synth-private-records",
+   "can_read": true,
+   "can_write": true,
+   "conditional": false,
+   "policy_keys": [
+    "role/AWSServiceRoleForElasticBeanstalk/service-full-access"
+   ],
+   "principal_arn": "arn:aws:iam::123456789012:role/aws-service-role/elasticbeanstalk.amazonaws.com/AWSServiceRoleForElasticBeanstalk"
+  },
+  {
+   "bucket_arn": "arn:aws:s3:::ds-synth-public-acl",
+   "can_read": true,
+   "can_write": true,
+   "conditional": false,
+   "policy_keys": [
+    "role/AWSServiceRoleForElasticBeanstalk/service-full-access"
+   ],
+   "principal_arn": "arn:aws:iam::123456789012:role/aws-service-role/elasticbeanstalk.amazonaws.com/AWSServiceRoleForElasticBeanstalk"
+  },
+  {
+   "bucket_arn": "arn:aws:s3:::ds-synth-public-site",
+   "can_read": true,
+   "can_write": true,
+   "conditional": false,
+   "policy_keys": [
+    "role/AWSServiceRoleForElasticBeanstalk/service-full-access"
+   ],
+   "principal_arn": "arn:aws:iam::123456789012:role/aws-service-role/elasticbeanstalk.amazonaws.com/AWSServiceRoleForElasticBeanstalk"
+  },
+  {
+   "bucket_arn": "arn:aws:s3:::ds-synth-access-logs",
+   "can_read": true,
+   "can_write": false,
+   "conditional": false,
+   "policy_keys": [
+    "role/ds-synth-auditor/read-most"
+   ],
+   "principal_arn": "arn:aws:iam::123456789012:role/ds-synth-auditor"
+  },
+  {
+   "bucket_arn": "arn:aws:s3:::ds-synth-open-config",
+   "can_read": true,
+   "can_write": false,
+   "conditional": false,
+   "policy_keys": [
+    "role/ds-synth-auditor/read-most"
+   ],
+   "principal_arn": "arn:aws:iam::123456789012:role/ds-synth-auditor"
+  },
+  {
+   "bucket_arn": "arn:aws:s3:::ds-synth-public-acl",
+   "can_read": true,
+   "can_write": false,
+   "conditional": false,
+   "policy_keys": [
+    "role/ds-synth-auditor/read-most"
+   ],
+   "principal_arn": "arn:aws:iam::123456789012:role/ds-synth-auditor"
+  },
+  {
+   "bucket_arn": "arn:aws:s3:::ds-synth-public-site",
+   "can_read": true,
+   "can_write": false,
+   "conditional": false,
+   "policy_keys": [
+    "role/ds-synth-auditor/read-most"
+   ],
+   "principal_arn": "arn:aws:iam::123456789012:role/ds-synth-auditor"
+  },
+  {
+   "bucket_arn": "arn:aws:s3:::ds-synth-access-logs",
+   "can_read": true,
+   "can_write": true,
+   "conditional": false,
+   "policy_keys": [
+    "role/ds-synth-data-pipeline/s3-all"
+   ],
+   "principal_arn": "arn:aws:iam::123456789012:role/ds-synth-data-pipeline"
+  },
+  {
+   "bucket_arn": "arn:aws:s3:::ds-synth-open-config",
+   "can_read": true,
+   "can_write": true,
+   "conditional": false,
+   "policy_keys": [
+    "role/ds-synth-data-pipeline/s3-all"
+   ],
+   "principal_arn": "arn:aws:iam::123456789012:role/ds-synth-data-pipeline"
+  },
+  {
+   "bucket_arn": "arn:aws:s3:::ds-synth-private-records",
+   "can_read": true,
+   "can_write": true,
+   "conditional": false,
+   "policy_keys": [
+    "role/ds-synth-data-pipeline/s3-all"
+   ],
+   "principal_arn": "arn:aws:iam::123456789012:role/ds-synth-data-pipeline"
+  },
+  {
+   "bucket_arn": "arn:aws:s3:::ds-synth-public-acl",
+   "can_read": true,
+   "can_write": true,
+   "conditional": false,
+   "policy_keys": [
+    "role/ds-synth-data-pipeline/s3-all"
+   ],
+   "principal_arn": "arn:aws:iam::123456789012:role/ds-synth-data-pipeline"
+  },
+  {
+   "bucket_arn": "arn:aws:s3:::ds-synth-public-site",
+   "can_read": true,
+   "can_write": true,
+   "conditional": false,
+   "policy_keys": [
+    "role/ds-synth-data-pipeline/s3-all"
+   ],
+   "principal_arn": "arn:aws:iam::123456789012:role/ds-synth-data-pipeline"
+  },
+  {
+   "bucket_arn": "arn:aws:s3:::ds-synth-private-records",
+   "can_read": true,
+   "can_write": false,
+   "conditional": true,
+   "policy_keys": [
+    "role/ds-synth-vpn-reader/records-from-office"
+   ],
+   "principal_arn": "arn:aws:iam::123456789012:role/ds-synth-vpn-reader"
+  },
+  {
+   "bucket_arn": "arn:aws:s3:::ds-synth-access-logs",
+   "can_read": true,
+   "can_write": true,
+   "conditional": false,
+   "policy_keys": [
+    "arn:aws:iam::aws:policy/AdministratorAccess"
+   ],
+   "principal_arn": "arn:aws:iam::123456789012:user/ds-synth-admin"
+  },
+  {
+   "bucket_arn": "arn:aws:s3:::ds-synth-open-config",
+   "can_read": true,
+   "can_write": true,
+   "conditional": false,
+   "policy_keys": [
+    "arn:aws:iam::aws:policy/AdministratorAccess"
+   ],
+   "principal_arn": "arn:aws:iam::123456789012:user/ds-synth-admin"
+  },
+  {
+   "bucket_arn": "arn:aws:s3:::ds-synth-private-records",
+   "can_read": true,
+   "can_write": true,
+   "conditional": false,
+   "policy_keys": [
+    "arn:aws:iam::aws:policy/AdministratorAccess"
+   ],
+   "principal_arn": "arn:aws:iam::123456789012:user/ds-synth-admin"
+  },
+  {
+   "bucket_arn": "arn:aws:s3:::ds-synth-public-acl",
+   "can_read": true,
+   "can_write": true,
+   "conditional": false,
+   "policy_keys": [
+    "arn:aws:iam::aws:policy/AdministratorAccess"
+   ],
+   "principal_arn": "arn:aws:iam::123456789012:user/ds-synth-admin"
+  },
+  {
+   "bucket_arn": "arn:aws:s3:::ds-synth-public-site",
+   "can_read": true,
+   "can_write": true,
+   "conditional": false,
+   "policy_keys": [
+    "arn:aws:iam::aws:policy/AdministratorAccess"
+   ],
+   "principal_arn": "arn:aws:iam::123456789012:user/ds-synth-admin"
+  },
+  {
+   "bucket_arn": "arn:aws:s3:::ds-synth-open-config",
+   "can_read": true,
+   "can_write": false,
+   "conditional": false,
+   "policy_keys": [
+    "group/ds-synth-readers/read-open-config"
+   ],
+   "principal_arn": "arn:aws:iam::123456789012:user/ds-synth-analyst"
+  }
+ ],
+ "roles": [
+  {
+   "arn": "arn:aws:iam::123456789012:role/aws-service-role/elasticbeanstalk.amazonaws.com/AWSServiceRoleForElasticBeanstalk",
+   "attached_policy_arns": [],
+   "created_at": "2027-01-01T12:05:00Z",
+   "id": "AROARZPUZDIKIF7HXRCZG",
+   "inline_policy_keys": [
+    "role/AWSServiceRoleForElasticBeanstalk/service-full-access"
+   ],
+   "last_used_at": null,
+   "name": "AWSServiceRoleForElasticBeanstalk",
+   "service_linked": true,
+   "trust_policy": {
+    "Statement": [
+     {
+      "Action": [
+       "sts:AssumeRole"
+      ],
+      "Effect": "Allow",
+      "Principal": {
+       "Service": [
+        "elasticbeanstalk.amazonaws.com"
+       ]
+      }
+     }
+    ],
+    "Version": "2012-10-17"
+   }
+  },
+  {
+   "arn": "arn:aws:iam::123456789012:role/ds-synth-auditor",
+   "attached_policy_arns": [],
+   "created_at": "2027-01-01T12:05:00Z",
+   "id": "AROARZPUZDIKPFZY754XO",
+   "inline_policy_keys": [
+    "role/ds-synth-auditor/read-most"
+   ],
+   "last_used_at": null,
+   "name": "ds-synth-auditor",
+   "service_linked": false,
+   "trust_policy": {
+    "Statement": [
+     {
+      "Action": "sts:AssumeRole",
+      "Effect": "Allow",
+      "Principal": {
+       "Service": "ec2.amazonaws.com"
+      }
+     }
+    ],
+    "Version": "2012-10-17"
+   }
+  },
+  {
+   "arn": "arn:aws:iam::123456789012:role/ds-synth-data-pipeline",
+   "attached_policy_arns": [],
+   "created_at": "2027-01-01T12:05:00Z",
+   "id": "AROARZPUZDIKCHPI2VVTL",
+   "inline_policy_keys": [
+    "role/ds-synth-data-pipeline/s3-all"
+   ],
+   "last_used_at": null,
+   "name": "ds-synth-data-pipeline",
+   "service_linked": false,
+   "trust_policy": {
+    "Statement": [
+     {
+      "Action": "sts:AssumeRole",
+      "Effect": "Allow",
+      "Principal": {
+       "Service": "ec2.amazonaws.com"
+      }
+     }
+    ],
+    "Version": "2012-10-17"
+   }
+  },
+  {
+   "arn": "arn:aws:iam::123456789012:role/ds-synth-open-trust",
+   "attached_policy_arns": [],
+   "created_at": "2027-01-01T12:05:00Z",
+   "id": "AROARZPUZDIKL5WLUB5Y2",
+   "inline_policy_keys": [],
+   "last_used_at": null,
+   "name": "ds-synth-open-trust",
+   "service_linked": false,
+   "trust_policy": {
+    "Statement": [
+     {
+      "Action": "sts:AssumeRole",
+      "Effect": "Allow",
+      "Principal": {
+       "AWS": "*"
+      }
+     }
+    ],
+    "Version": "2012-10-17"
+   }
+  },
+  {
+   "arn": "arn:aws:iam::123456789012:role/ds-synth-partner",
+   "attached_policy_arns": [],
+   "created_at": "2027-01-01T12:05:00Z",
+   "id": "AROARZPUZDIKKEXOLLO32",
+   "inline_policy_keys": [],
+   "last_used_at": null,
+   "name": "ds-synth-partner",
+   "service_linked": false,
+   "trust_policy": {
+    "Statement": [
+     {
+      "Action": "sts:AssumeRole",
+      "Effect": "Allow",
+      "Principal": {
+       "AWS": "arn:aws:iam::210987654321:root"
+      }
+     }
+    ],
+    "Version": "2012-10-17"
+   }
+  },
+  {
+   "arn": "arn:aws:iam::123456789012:role/ds-synth-partner-safe",
+   "attached_policy_arns": [],
+   "created_at": "2027-01-01T12:05:00Z",
+   "id": "AROARZPUZDIKDJ3M6VWCP",
+   "inline_policy_keys": [],
+   "last_used_at": null,
+   "name": "ds-synth-partner-safe",
+   "service_linked": false,
+   "trust_policy": {
+    "Statement": [
+     {
+      "Action": "sts:AssumeRole",
+      "Condition": {
+       "StringEquals": {
+        "sts:ExternalId": "ds-synthetic-partner-external-id"
+       }
+      },
+      "Effect": "Allow",
+      "Principal": {
+       "AWS": "arn:aws:iam::210987654321:root"
+      }
+     }
+    ],
+    "Version": "2012-10-17"
+   }
+  },
+  {
+   "arn": "arn:aws:iam::123456789012:role/ds-synth-vpn-reader",
+   "attached_policy_arns": [],
+   "created_at": "2027-01-01T12:05:00Z",
+   "id": "AROARZPUZDIKPWIHKEFA2",
+   "inline_policy_keys": [
+    "role/ds-synth-vpn-reader/records-from-office"
+   ],
+   "last_used_at": null,
+   "name": "ds-synth-vpn-reader",
+   "service_linked": false,
+   "trust_policy": {
+    "Statement": [
+     {
+      "Action": "sts:AssumeRole",
+      "Effect": "Allow",
+      "Principal": {
+       "Service": "ec2.amazonaws.com"
+      }
+     }
+    ],
+    "Version": "2012-10-17"
+   }
+  }
+ ],
+ "scanned_at": "2027-01-01T12:05:00Z",
+ "scanner_version": "aws-scanner/1.0.0",
+ "schema_version": 1,
+ "users": [
+  {
+   "access_keys": [
+    {
+     "created_at": "2025-11-27T12:05:00Z",
+     "key_id_last4": "DBFV",
+     "last_used_at": null,
+     "status": "Active"
+    }
+   ],
+   "arn": "arn:aws:iam::123456789012:user/ds-synth-admin",
+   "attached_policy_arns": [
+    "arn:aws:iam::aws:policy/AdministratorAccess"
+   ],
+   "created_at": "2027-01-01T12:05:00Z",
+   "groups": [],
+   "id": "mbjchg4zfichvzqfjtdn",
+   "inline_policy_keys": [],
+   "mfa_active": false,
+   "name": "ds-synth-admin",
+   "password_enabled": true,
+   "password_last_used_at": null
+  },
+  {
+   "access_keys": [
+    {
+     "created_at": "2026-06-15T12:05:00Z",
+     "key_id_last4": "PAMP",
+     "last_used_at": "2026-12-29T12:05:00Z",
+     "status": "Active"
+    }
+   ],
+   "arn": "arn:aws:iam::123456789012:user/ds-synth-analyst",
+   "attached_policy_arns": [],
+   "created_at": "2027-01-01T12:05:00Z",
+   "groups": [
+    "ds-synth-readers"
+   ],
+   "id": "wu5mnogyz61sl715y87c",
+   "inline_policy_keys": [
+    "user/ds-synth-analyst/own-password"
+   ],
+   "mfa_active": false,
+   "name": "ds-synth-analyst",
+   "password_enabled": false,
+   "password_last_used_at": null
+  }
+ ]
+}
