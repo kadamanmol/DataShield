@@ -12,12 +12,6 @@ import (
 	"time"
 )
 
-const (
-	service            = "dev.datashield.agent"
-	account            = "device-key"
-	fingerprintAccount = "fingerprint-key"
-)
-
 // Keychain stores the device key's seed and the fingerprint key as two generic password items
 // in the user's login Keychain (service dev.datashield.agent, accounts device-key and
 // fingerprint-key).
@@ -84,8 +78,6 @@ func (Keychain) DeleteFingerprintKey() error {
 	}
 	return nil
 }
-
-var errItemNotFound = errors.New("keychain: item not found")
 
 // securityTimeout bounds every call to the `security` tool. A locked keychain or an unanswered
 // access prompt must never hang the agent (or a test run).
