@@ -29,6 +29,20 @@
       "subject": "file",
       "severity": "high_medium_if_all_secrets_low",
       "fix": "Move the secret out of reach, or remove the server that sends data out. If the tool may already have read the secret, rotate it."
+    },
+    {
+      "id": "AI-005",
+      "title": "Secret sent to an AI tool that can send data out",
+      "subject": "server",
+      "severity": "secret_rule_severity",
+      "fix": "Rotate the secret: the server could have sent it off this Mac. Then keep secrets out of prompts and files you give the tool, or switch the DataShield MCP proxy to block for this server."
+    },
+    {
+      "id": "AI-006",
+      "title": "Secret blocked before reaching an AI tool",
+      "subject": "server",
+      "severity": "low",
+      "fix": "Nothing leaked: DataShield stopped the request. Keep secrets out of prompts and files you give the tool, so its work is not interrupted."
     }
   ]
 }

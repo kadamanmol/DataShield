@@ -18,7 +18,8 @@ Lifecycle, like secret findings: upserted on dedup_key (sha256 of device id + ru
 subject), so a rescan moves last_seen_at and a resolved risk that comes back reopens. When a
 file moves between AI-001 and AI-004 the other one is resolved at once. A complete upload
 resolves every open risk of the device that was not produced this time. Only AI-* rows are
-touched here; secret findings are left to the ingest.
+touched here; secret findings are left to the ingest, and AI-005 / AI-006 (local MCP proxy
+events, app.rules.ai_mcp_engine) are left to their own engine.
 """
 
 import hashlib
@@ -41,17 +42,20 @@ from app.exposure.queries import (
     severity_of,
     upload_times,
 )
-from app.rules.catalog import RISK_PREFIX, RULES, VERSION, is_risk
+from app.rules import ai_mcp
+from app.rules.catalog import RULES, VERSION, is_risk
 
-# The severity logic each rule names in the rules file; the file and this engine must agree.
+# The severity logic each rule names in the rules file; the file and the engines must agree.
 SEVERITY_LOGIC = {
     "AI-001": "highest_open_secret",
     "AI-002": "medium_high_if_tool_egress",
     "AI-003": "medium_high_if_high_secret",
     "AI-004": "high_medium_if_all_secrets_low",
 }
-if {r.id: r.severity for r in RULES.values()} != SEVERITY_LOGIC:
-    raise RuntimeError("ai_device_v1.json does not match the rules engine")
+# This engine's rules. AI-005 / AI-006 (MCP proxy events) are app.rules.ai_mcp_engine's.
+DEVICE_RULES = tuple(SEVERITY_LOGIC)
+if {r.id: r.severity for r in RULES.values()} != {**SEVERITY_LOGIC, **ai_mcp.SEVERITY_LOGIC}:
+    raise RuntimeError("ai_device_v1.json does not match the rules engines")
 
 # The user's whole home folder, /Users or / (AI-002).
 HOME_FOLDER = re.compile(r"^(/|/Users/?|/Users/[^/]+/?|/home/[^/]+/?)$")
@@ -225,13 +229,13 @@ def evaluate(
     stale = [
         Finding.organization_id == organization_id,
         Finding.status == "open",
-        Finding.rule_id.startswith(RISK_PREFIX, autoescape=True),
+        Finding.rule_id.in_(DEVICE_RULES),  # MCP proxy risks resolve on their own events
         Finding.asset_id.in_(device_assets),
         Finding.id.not_in(produced),
     ]
     if not complete:
         # A partial upload resolves only the AI-001 / AI-004 twin of a file that moved over.
-        files = {rule: [r.asset_id for r in risks if r.rule_id == rule] for rule in RULES}
+        files = {rule: [r.asset_id for r in risks if r.rule_id == rule] for rule in DEVICE_RULES}
         stale.append(
             or_(
                 and_(Finding.rule_id == "AI-001", Finding.asset_id.in_(files["AI-004"])),

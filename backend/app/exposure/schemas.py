@@ -2,7 +2,8 @@
 
 Nothing here can carry a fingerprint or a secret value: findings expose only the rule, the
 severity, the file's display path and the line number; risks (AI-* rules) expose the same plus
-which tools reach the file or folder.
+which tools reach the file or folder; MCP proxy risks (AI-005 / AI-006) expose rule ids,
+counts and times of the proxy's events, never argument or result text.
 """
 
 import uuid
@@ -98,9 +99,9 @@ class FindingOut(BaseModel):
 
 
 class RiskSubject(BaseModel):
-    kind: Literal["file", "folder"]
-    path: str
-    tool_id: str | None = None  # folder risks only
+    kind: Literal["file", "folder", "server"]
+    path: str  # server risks: "<tool id>/<server name>"
+    tool_id: str | None = None  # folder and server risks only
     server: str | None = None
 
 
@@ -132,9 +133,28 @@ class FolderEvidence(BaseModel):
     open_secrets: int
 
 
+class McpEvidence(BaseModel):
+    """AI-005 / AI-006: secrets the local MCP proxy saw in requests to one server, over the
+    last window_days days. Rule ids, counts and times only, never a value or any text."""
+
+    tool_id: str
+    server: str
+    secret_rule_id: str
+    secret_severity: Severity
+    events: int
+    matches: int
+    by_action: dict[str, int] = Field(default_factory=dict)  # logged / redacted / blocked
+    first_event_at: datetime
+    last_event_at: datetime
+    tool_name: str  # the MCP tool of the latest event ("" when unknown)
+    action: str  # what the proxy did with the latest event
+    tool_names: list[str] = Field(default_factory=list)
+    window_days: int
+
+
 class RiskOut(BaseModel):
     id: uuid.UUID
-    rule_id: Literal["AI-001", "AI-002", "AI-003", "AI-004"]
+    rule_id: Literal["AI-001", "AI-002", "AI-003", "AI-004", "AI-005", "AI-006"]
     title: str
     severity: Severity
     status: Literal["open", "resolved"]
@@ -142,7 +162,7 @@ class RiskOut(BaseModel):
     first_seen_at: datetime
     last_seen_at: datetime
     subject: RiskSubject
-    evidence: FileEvidence | FolderEvidence
+    evidence: FileEvidence | FolderEvidence | McpEvidence
 
 
 class DeviceExposure(BaseModel):
