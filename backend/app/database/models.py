@@ -9,3 +9,4 @@ from app.devices.models import Device, DeviceCredential, DeviceEnrollmentToken  
 from app.devices.upload_models import DeviceTokenUse, DeviceUploadBatch  # noqa: F401
 from app.exposure.models import AccessEdge, Accessor, Asset, Finding  # noqa: F401
 from app.organizations.models import Membership, Organization  # noqa: F401
+from app.remediation.models import Remediation, RemediationEvent  # noqa: F401
