@@ -6,7 +6,7 @@ import { clearToken, setToken } from "@/lib/auth";
 import type { DeviceExposure } from "@/lib/types";
 
 import { DeviceExposureView } from "./DeviceExposureView";
-import { DEVICE, ORG, devicePath, exposure, resolvedFinding } from "./fixtures";
+import { DEVICE, ORG, devicePath, exposure, explanations, explanationsPath, resolvedFinding } from "./fixtures";
 import { apiError, fetchMock, json, onGet, requestedPaths, resetRoutes } from "./testing";
 
 beforeEach(() => {
@@ -43,7 +43,51 @@ describe("DeviceExposureView", () => {
     expect(values).toEqual(["3", "4", "3", "2 high1 low"]);
 
     // The default request asks for open findings.
-    expect(requestedPaths()).toEqual([devicePath("open")]);
+    const exposurePaths = requestedPaths().filter((p) => p.includes("/exposure"));
+    expect(exposurePaths).toEqual([devicePath("open")]);
+  });
+
+  it("shows the findings to fix first and why each one matters", async () => {
+    onGet(devicePath(), () => json(200, exposure));
+    onGet(explanationsPath(), () => json(200, explanations));
+    renderView();
+
+    const fixFirst = await screen.findByRole("region", { name: "Fix these first" });
+    expect(
+      await within(fixFirst).findByText(/First step: Turn off this key in the cloud console and create a new one\./),
+    ).toBeInTheDocument();
+
+    const table = screen.getByRole("table");
+    expect(within(table).getAllByText("Why it matters")).toHaveLength(2);
+    expect(within(table).getByText(/Claude Desktop can read this file and can send data off this Mac/)).toBeInTheDocument();
+    expect(within(table).getAllByText("AI")).toHaveLength(1);
+  });
+
+  it("lists steps to fix first when nothing is in the worst case", async () => {
+    const calm = {
+      ...exposure,
+      findings: exposure.findings.map((f) => ({
+        ...f,
+        reachable_by: f.reachable_by.map((a) => ({ ...a, egress: false, tool_egress: false })),
+      })),
+    };
+    onGet(devicePath(), () => json(200, calm));
+    onGet(explanationsPath(), () => json(200, explanations));
+    renderView();
+    const fixFirst = await screen.findByRole("region", { name: "Fix these first" });
+    expect(fixFirst).toHaveTextContent("Cloud account key");
+    expect(fixFirst).toHaveTextContent("Turn off this key in the cloud console and create a new one.");
+  });
+
+  it("still shows the page when explanations fail", async () => {
+    onGet(devicePath(), () => json(200, exposure));
+    onGet(explanationsPath(), () => apiError(500, "internal", "boom"));
+    renderView();
+    await screen.findByRole("table");
+    await waitFor(() => expect(requestedPaths()).toContain(explanationsPath()));
+    expect(screen.queryByText(/First step:/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Why it matters")).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("lists each tool's servers and the folders they reach", async () => {
@@ -190,7 +234,11 @@ describe("DeviceExposureView", () => {
 
     fireEvent.change(screen.getByRole("combobox", { name: "Show" }), { target: { value: "all" } });
     await waitFor(() => expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(5));
-    expect(requestedPaths()).toEqual([devicePath("open"), devicePath("resolved"), devicePath("all")]);
+    expect(requestedPaths().filter((p) => p.includes("/exposure"))).toEqual([
+      devicePath("open"),
+      devicePath("resolved"),
+      devicePath("all"),
+    ]);
   });
 
   it("says when there are no open findings", async () => {

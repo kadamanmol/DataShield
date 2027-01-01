@@ -154,3 +154,29 @@ export const exposure: DeviceExposure = {
   // Sorted as the API sorts: severity (high first), then path, then line.
   findings: [localOnlyHigh, projectsFinding, unknownRule],
 };
+
+export const explanationsPath = () => `/api/v1/organizations/${ORG}/devices/${DEVICE}/explanations`;
+
+export const explanations = {
+  ai_enabled: true,
+  fix_first: [
+    {
+      finding_id: "f-1",
+      title: "Cloud account key",
+      action: "Turn off this key in the cloud console and create a new one",
+      severity: "high",
+    },
+  ],
+  findings: [
+    {
+      finding_id: "f-1",
+      why: "This is a cloud account key. Claude Desktop can read this file and can send data off this Mac.",
+      fixes: [
+        "Turn off this key in the cloud console and create a new one",
+        "Move the file out of the folders AI tools can read",
+      ],
+      source: "ai",
+    },
+    { finding_id: "f-2", why: "This is a private key.", fixes: ["Replace the key pair"], source: "standard" },
+  ],
+};

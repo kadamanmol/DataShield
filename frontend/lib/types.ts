@@ -134,3 +134,24 @@ export interface DeviceExposure {
   tools: ExposureTool[];
   findings: ExposureFinding[];
 }
+
+/** Plain-language explanations of a device's open findings (GET .../explanations). */
+export interface FindingExplanation {
+  finding_id: string;
+  why: string;
+  fixes: string[];
+  source: "ai" | "standard";
+}
+
+export interface FixFirstItem {
+  finding_id: string;
+  title: string;
+  action: string;
+  severity: Severity | string;
+}
+
+export interface DeviceExplanations {
+  ai_enabled: boolean;
+  fix_first: FixFirstItem[];
+  findings: FindingExplanation[];
+}

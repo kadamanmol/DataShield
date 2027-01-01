@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useId, useState } from "react";
 
-import { ApiError, getDeviceExposure } from "@/lib/api";
+import { ApiError, getDeviceExplanations, getDeviceExposure } from "@/lib/api";
 import {
   canSendOut,
   howLabel,
@@ -16,7 +16,14 @@ import {
   toolName,
 } from "@/lib/exposure";
 import { formatDateTime, formatRelative, platformLabel } from "@/lib/format";
-import type { DeviceExposure, ExposureFinding, ExposureTool, FindingStatusFilter } from "@/lib/types";
+import type {
+  DeviceExplanations,
+  DeviceExposure,
+  ExposureFinding,
+  ExposureTool,
+  FindingExplanation,
+  FindingStatusFilter,
+} from "@/lib/types";
 
 import { AccessBadge, DeviceStatusBadge, EgressBadge, SeverityBadge, SeverityBreakdown, ToolEgressBadge } from "./badges";
 import { messageFor } from "./ExposureOverview";
@@ -74,6 +81,21 @@ export function DeviceExposureView({ orgId, deviceId }: { orgId: string; deviceI
   }, [orgId, deviceId, status, requestKey]);
 
   const reload = useCallback(() => setReloadKey((k) => k + 1), []);
+
+  // Explanations load after the exposure and never block the page: on any error they are
+  // simply not shown.
+  const [explained, setExplained] = useState<{ key: string; data: DeviceExplanations } | null>(null);
+  const explainKey = `${orgId}|${deviceId}|${reloadKey}|${data?.device.last_upload_at ?? ""}`;
+  const scannedOnce = data?.device.id === deviceId && data.device.last_upload_at !== null;
+  useEffect(() => {
+    if (!scannedOnce) return;
+    const controller = new AbortController();
+    getDeviceExplanations(orgId, deviceId, controller.signal)
+      .then((e) => setExplained({ key: explainKey, data: e }))
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [orgId, deviceId, explainKey, scannedOnce]);
+  const explanations = explained?.key === explainKey ? explained.data : null;
 
   const state: LoadState = result?.key === requestKey ? result.outcome : { kind: "loading" };
   const busy = state.kind === "loading";
@@ -146,7 +168,12 @@ export function DeviceExposureView({ orgId, deviceId }: { orgId: string; deviceI
         </section>
       ) : (
         <>
-          {worst.length > 0 && <WorstCase findings={worst} tools={tools} />}
+          {worst.length > 0 ? (
+            <WorstCase findings={worst} tools={tools} explanations={explanations} />
+          ) : (
+            explanations &&
+            explanations.fix_first.length > 0 && <FixFirst explanations={explanations} findings={findings} />
+          )}
           <SummaryCards summary={summary} />
           <ToolsSection tools={tools} />
         </>
@@ -159,13 +186,77 @@ export function DeviceExposureView({ orgId, deviceId }: { orgId: string; deviceI
         onStatusChange={setStatus}
         busy={busy}
         scanned={scanned}
+        explanations={explanations}
       />
     </div>
   );
 }
 
-function WorstCase({ findings, tools }: { findings: ExposureFinding[]; tools: ExposureTool[] }) {
+/** The few findings to fix first, with one step each (shown when none is in the worst case). */
+function FixFirst({ explanations, findings }: { explanations: DeviceExplanations; findings: ExposureFinding[] }) {
+  const byId = new Map(findings.map((f) => [f.id, f]));
+  return (
+    <section className="panel" aria-labelledby="fix-first-heading">
+      <h2 id="fix-first-heading">Fix these first</h2>
+      <ol className="fix-first">
+        {explanations.fix_first.map((item) => {
+          const f = byId.get(item.finding_id);
+          return (
+            <li key={item.finding_id}>
+              <SeverityBadge severity={item.severity} /> <strong>{item.title}</strong>
+              {f && (
+                <>
+                  {" "}
+                  in <code className="path">{f.path}</code>
+                </>
+              )}
+              : {item.action}.
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
+
+/** Why a finding matters and how to fix it, folded under the finding's name. */
+function WhyItMatters({ explanation }: { explanation: FindingExplanation }) {
+  return (
+    <details className="why">
+      <summary>
+        Why it matters
+        {explanation.source === "ai" && (
+          <>
+            {" "}
+            <span className="badge" title="Written by an AI model from this finding's details">
+              AI
+            </span>
+          </>
+        )}
+      </summary>
+      <p>{explanation.why}</p>
+      {explanation.fixes.length > 0 && (
+        <ul>
+          {explanation.fixes.map((fix) => (
+            <li key={fix}>{fix}</li>
+          ))}
+        </ul>
+      )}
+    </details>
+  );
+}
+
+function WorstCase({
+  findings,
+  tools,
+  explanations = null,
+}: {
+  findings: ExposureFinding[];
+  tools: ExposureTool[];
+  explanations?: DeviceExplanations | null;
+}) {
   const shown = findings.slice(0, 5);
+  const firstStep = new Map((explanations?.findings ?? []).map((e) => [e.finding_id, e.fixes[0]]));
   return (
     <section className="panel panel-danger" aria-labelledby="worst-case-heading">
       <h2 id="worst-case-heading">Fix these first</h2>
@@ -188,6 +279,7 @@ function WorstCase({ findings, tools }: { findings: ExposureFinding[]; tools: Ex
                   })`,
               )
               .join(", ")}
+            {firstStep.get(f.id) && <>. First step: {firstStep.get(f.id)}.</>}
           </li>
         ))}
       </ul>
@@ -304,6 +396,7 @@ function FindingsSection({
   onStatusChange,
   busy,
   scanned,
+  explanations = null,
 }: {
   findings: ExposureFinding[];
   tools: ExposureTool[];
@@ -311,8 +404,10 @@ function FindingsSection({
   onStatusChange: (s: FindingStatusFilter) => void;
   busy: boolean;
   scanned: boolean;
+  explanations?: DeviceExplanations | null;
 }) {
   const selectId = useId();
+  const explainById = new Map((explanations?.findings ?? []).map((e) => [e.finding_id, e]));
   return (
     <section aria-labelledby="findings-heading" className="section" aria-busy={busy}>
       <div className="section-header">
@@ -376,6 +471,7 @@ function FindingsSection({
                           <span className="badge">Personal document</span>
                         </>
                       )}
+                      {explainById.has(f.id) && <WhyItMatters explanation={explainById.get(f.id)!} />}
                     </th>
                     <td className="wrap">
                       <code className="path">{f.path}</code>
