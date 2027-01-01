@@ -2,6 +2,7 @@ package discovery
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"sort"
 )
@@ -137,6 +138,13 @@ func (d *discoverer) loadClaudeJSON() claudeJSON {
 		p, err := d.expand(k, pathCtx{})
 		if err != nil {
 			d.warnf("%s: project %s skipped: %v", cj.path, quote(k), err)
+			delete(cj.projects, k)
+			continue
+		}
+		if fi, err := os.Stat(p); err != nil || !fi.IsDir() {
+			// Claude Code keeps entries for folders that were deleted or moved. Nothing there can
+			// be reached any more, and their servers can't start: leave them out of the reach map.
+			d.warnf("%s: project %s no longer exists, its MCP servers and folder left out", cj.path, quote(k))
 			delete(cj.projects, k)
 			continue
 		}

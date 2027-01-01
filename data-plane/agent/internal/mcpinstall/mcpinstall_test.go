@@ -55,14 +55,14 @@ var configs = map[string]string{
     }
   },
   "projects": {
-    "/Users/u/code/api": {
+    "@HOME@/code/api": {
       "allowedTools": [],
       "mcpServers": {
         "sqlite": {"type": "stdio", "command": "uvx", "args": ["mcp-server-sqlite", "--db-path", "/tmp/x.db"], "env": {}}
       },
       "history": [{"display": "mcpServers command args"}]
     },
-    "/Users/u/code/web": {"mcpServers": {}}
+    "@HOME@/code/web": {"mcpServers": {}}
   }
 }
 `,
@@ -74,7 +74,13 @@ func writeConfig(t *testing.T, home, toolID string) string {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte(configs[toolID]), 0o644); err != nil {
+	// Claude Code's projects must exist: servers of deleted project folders are left alone.
+	for _, p := range []string{"api", "web"} {
+		if err := os.MkdirAll(filepath.Join(home, "code", p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(path, []byte(strings.ReplaceAll(configs[toolID], "@HOME@", home)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return path
@@ -98,7 +104,8 @@ func TestInstallUninstallRoundTrip(t *testing.T) {
 		t.Run(tool, func(t *testing.T) {
 			home := t.TempDir()
 			path := writeConfig(t, home, tool)
-			orig := configs[tool]
+			origBytes, _ := os.ReadFile(path)
+			orig := string(origBytes)
 			res, err := Install(Options{Home: home, ToolID: tool, All: true, AgentPath: agent, Now: fixedNow})
 			if err != nil {
 				t.Fatal(err)
@@ -323,7 +330,7 @@ func TestStatus(t *testing.T) {
 	}
 	want := []string{
 		"cursor||a|not wrapped", "cursor||b|remote (url)", "cursor||c|not wrapped",
-		"claude-code||github|not wrapped", "claude-code|/Users/u/code/api|sqlite|wrapped",
+		"claude-code||github|not wrapped", "claude-code|" + filepath.Join(home, "code", "api") + "|sqlite|wrapped",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v\nwant %v", got, want)

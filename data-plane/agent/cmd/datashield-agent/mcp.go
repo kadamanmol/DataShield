@@ -154,6 +154,11 @@ func cmdMCPInstall(args []string, stdout, stderr io.Writer, install bool) error 
 	if err != nil {
 		return err
 	}
+	if rp, err := installedPath(); err == nil {
+		if err := recordInstall(rp, res, install); err != nil {
+			fmt.Fprintf(stderr, "could not record the install (%v); status can't warn if %s undoes it\n", err, toolNames[*tool])
+		}
+	}
 	changed := 0
 	tw := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
 	for _, c := range res.Changes {
@@ -185,6 +190,9 @@ func cmdMCPInstall(args []string, stdout, stderr io.Writer, install bool) error 
 			}
 		}
 		fmt.Fprintf(stdout, "Proxy mode: %s (\"mcp_proxy\" in the settings file: log, redact or block).\n", mode)
+	}
+	if install && *tool == discovery.ToolClaudeCode {
+		fmt.Fprintln(stdout, "Quit every Claude Code session first: a running one can write its old settings back and undo this.")
 	}
 	fmt.Fprintf(stdout, "Restart %s to use the change.\n", toolNames[*tool])
 	return nil
@@ -259,6 +267,9 @@ func cmdMCPStatus(args []string, stdout, stderr io.Writer) error {
 		fmt.Fprintf(stdout, "Settings problem: %v; the proxy logs only.\n", policyErr)
 	}
 	fmt.Fprintf(stdout, "Events waiting to be sent: %d\n", pending)
+	if rp, err := installedPath(); err == nil {
+		printUndone(stdout, undoneInstalls(h, rp))
+	}
 	return nil
 }
 

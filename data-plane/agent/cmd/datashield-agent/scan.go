@@ -163,6 +163,9 @@ func cmdScan(ctx context.Context, args []string, stdout, stderr io.Writer) error
 		return enc.Encode(j)
 	}
 	printSummary(stdout, out, *dryRun)
+	if rp, err := installedPath(); err == nil {
+		printUndone(stdout, undoneInstalls(e.Home, rp))
+	}
 	return nil
 }
 

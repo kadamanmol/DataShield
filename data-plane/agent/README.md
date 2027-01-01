@@ -95,6 +95,14 @@ datashield-agent mcp upload                              # send queued events no
   rewritten: the agent's path on this Mac means nothing on a teammate's.
 - **Discovery** sees through a wrapped server: it reports the real server's command, folders
   and egress, with `"wrapped": true`.
+- **Deleted projects:** Claude Code keeps entries for project folders that were deleted or
+  moved. Their servers can never start, so discovery leaves them (and the folder) out of the
+  reach map with a warning, `mcp status` shows them as "project folder deleted", and `install`
+  skips them.
+- **Undone installs:** the agent remembers what `install` wrapped (`mcp-installed.json` next
+  to the settings file). An AI tool can write its old settings back (a running Claude Code
+  rewrites `~/.claude.json`), so `mcp status` and `scan` print a warning for each server that
+  is no longer wrapped, with the command to wrap it again. Quit Claude Code before `install`.
 - **What the proxy checks:** every JSON-RPC line passes through unchanged, except `tools/call`
   requests (the text of their `params`) and the `text` items of their results, which run
   through the same secret rules as the file scan. Lines over 16 MB pass unchecked (event

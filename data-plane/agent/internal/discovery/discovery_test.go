@@ -73,7 +73,6 @@ func TestDiscover(t *testing.T) {
 							Servers: []Server{
 								{Name: BuiltinServerName, Egress: true, Reaches: []Reach{
 									{Path: j("code", "lib"), Write: true, How: HowClaudeCodeAddDir},
-									{Path: j("code", "service"), Write: true, How: HowClaudeCodeProj},
 									{Path: j("code", "webapp"), Write: true, How: HowClaudeCodeProj},
 									{Path: j("shared"), Write: true, How: HowClaudeCodeAddDir},
 								}},
@@ -128,6 +127,8 @@ func TestDiscover(t *testing.T) {
 						},
 					},
 					warnContains: []string{
+						// code/service is in ~/.claude.json but the folder was deleted: left out.
+						`/code/service" no longer exists, its MCP servers and folder left out`,
 						`cursor server "fs-home" can reach the whole home folder`,
 						`claude-code server "fs-root" can reach the whole disk`,
 						`MCP server "proj-fs": allowed directory "./relative" skipped: relative path`,

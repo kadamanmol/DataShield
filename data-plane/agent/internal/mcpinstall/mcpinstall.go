@@ -34,6 +34,7 @@ const (
 	StateNotWrapped = "not wrapped"
 	StateRemote     = "remote (url)"
 	StateUnusable   = "can't wrap"
+	StateGone       = "project folder deleted"
 
 	ActionWrapped   = "wrapped"
 	ActionUnwrapped = "unwrapped"
@@ -224,6 +225,16 @@ func classify(e *entry) (state, reason string, w mcpwrap.Wrapped) {
 	return StateNotWrapped, "", w
 }
 
+// projectGone reports whether a Claude Code local server's project folder no longer exists.
+// Claude Code keeps such entries, but their servers never start again.
+func projectGone(e *entry) bool {
+	if e.project == "" {
+		return false
+	}
+	fi, err := os.Stat(e.project)
+	return err != nil || !fi.IsDir()
+}
+
 func isRemoteType(t string) bool {
 	switch strings.ToLower(strings.TrimSpace(t)) {
 	case "http", "sse", "streamable-http", "streamablehttp", "streamable_http", "ws", "websocket":
@@ -250,6 +261,9 @@ func Status(home string, toolIDs []string) ([]ServerStatus, error) {
 		}
 		for _, e := range entries {
 			state, reason, _ := classify(e)
+			if projectGone(e) {
+				state, reason = StateGone, "its servers never start; left out of scans"
+			}
 			out = append(out, ServerStatus{ToolID: id, ConfigPath: path, Project: e.project, Server: e.name, State: state, Reason: reason})
 		}
 	}
@@ -263,6 +277,9 @@ func Install(opt Options) (Result, error) {
 		return Result{}, fmt.Errorf("the agent's path %q must be absolute and end in datashield-agent, so discovery and uninstall recognize the wrapper", opt.AgentPath)
 	}
 	return edit(opt, func(raw []byte, e *entry, res *[]jsonraw.Edit) (string, string) {
+		if projectGone(e) {
+			return ActionSkipped, "its project folder no longer exists"
+		}
 		state, reason, _ := classify(e)
 		switch state {
 		case StateWrapped:
