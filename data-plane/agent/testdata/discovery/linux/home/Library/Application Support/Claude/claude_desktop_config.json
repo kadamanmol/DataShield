@@ -1,0 +1,1 @@
+{ "mcpServers": { "mac-only": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "~/notes"] } } }

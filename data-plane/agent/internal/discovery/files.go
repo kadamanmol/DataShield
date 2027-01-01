@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"os"
-	"path/filepath"
 	"strings"
 )
 
@@ -30,7 +28,7 @@ func (d *discoverer) readJSONCObject(path string) (obj map[string]json.RawMessag
 }
 
 func (d *discoverer) readObject(path string, jsonc bool) (obj map[string]json.RawMessage, exists bool) {
-	fi, err := os.Stat(path) // follows symlinks: dotfile managers often link these files
+	fi, err := d.os.stat(path) // follows symlinks: dotfile managers often link these files
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, false
 	}
@@ -42,7 +40,7 @@ func (d *discoverer) readObject(path string, jsonc bool) (obj map[string]json.Ra
 		d.warnf("%s: not a regular file, skipped", path)
 		return nil, true
 	}
-	f, err := os.Open(path) // #nosec G304 -- a known AI tool config path under the user's home or a project
+	f, err := d.os.open(path)
 	if err != nil {
 		d.warnf("%s: cannot read: %v", path, errors.Unwrap(err))
 		return nil, true
@@ -151,11 +149,6 @@ func walkOutsideStrings(b []byte, f func(i int) int) {
 	}
 }
 
-func isDir(path string) bool {
-	fi, err := os.Stat(path)
-	return err == nil && fi.IsDir()
-}
-
 // pathCtx is what a path in a config may refer to.
 type pathCtx struct {
 	workspace string // project folder, for ${workspaceFolder} (Cursor project configs)
@@ -165,8 +158,10 @@ type pathCtx struct {
 var errRelative = errors.New("relative path with no working folder to resolve it against")
 
 // expand turns a path from a config into an absolute, cleaned path. It understands ~, $HOME,
-// ${HOME}, ${HOME:-...}, Cursor's ${userHome} and ${workspaceFolder}. Any other variable cannot be
-// resolved on the agent's side (it lives in the tool's environment), so the path is refused.
+// ${HOME}, ${HOME:-...}, Cursor's ${userHome} and ${workspaceFolder}, and on Windows %USERPROFILE%,
+// %APPDATA% and %LOCALAPPDATA%. Any other variable cannot be resolved on the agent's side (it lives
+// in the tool's environment), so the path is refused. On Windows, / and \ both separate folders,
+// and a path without a drive (\code\x) is on the home folder's drive.
 func (d *discoverer) expand(raw string, pc pathCtx) (string, error) {
 	p := strings.TrimSpace(raw)
 	if p == "" {
@@ -185,27 +180,92 @@ func (d *discoverer) expand(raw string, pc pathCtx) (string, error) {
 		}
 		p = strings.ReplaceAll(p, "${workspaceFolder}", pc.workspace)
 	}
-	if p == "$HOME" || strings.HasPrefix(p, "$HOME/") {
+	if p == "$HOME" || strings.HasPrefix(p, "$HOME/") || (d.os.windows() && strings.HasPrefix(p, `$HOME\`)) {
 		p = d.home + p[len("$HOME"):]
 	}
-	if strings.Contains(p, "$") {
+	if d.os.windows() {
+		var err error
+		if p, err = d.expandWindowsVars(p); err != nil {
+			return "", err
+		}
+		// $ is an ordinary character in Windows folder names (C:\$Recycle.Bin); only shell
+		// variable forms are refused.
+		if strings.Contains(p, "${") || strings.HasPrefix(p, "$") {
+			return "", errors.New("uses an environment variable that cannot be resolved")
+		}
+	} else if strings.Contains(p, "$") {
 		return "", errors.New("uses an environment variable that cannot be resolved")
 	}
 	switch {
 	case p == "~":
 		p = d.home
-	case strings.HasPrefix(p, "~/"):
-		p = filepath.Join(d.home, p[2:])
+	case strings.HasPrefix(p, "~/") || (d.os.windows() && strings.HasPrefix(p, `~\`)):
+		p = d.os.join(d.home, p[2:])
 	case strings.HasPrefix(p, "~"):
 		return "", errors.New("refers to another user's home folder")
 	}
-	if !filepath.IsAbs(p) {
+	if d.os.windows() && !d.os.isAbs(p) {
+		switch v := winVolume(p); {
+		case len(v) == 2 && len(p) == 2: // "D:" names the drive
+			p += `\`
+		case len(v) == 2:
+			return "", errors.New("a drive-relative path (no folder after the drive letter)")
+		case len(p) > 0 && isWinSep(p[0]): // \code\x: rooted on the current drive
+			p = winVolume(d.home) + p
+		}
+	}
+	if !d.os.isAbs(p) {
 		if pc.cwd == "" {
 			return "", errRelative
 		}
-		p = filepath.Join(pc.cwd, p)
+		p = d.os.join(pc.cwd, p)
 	}
-	return filepath.Clean(p), nil
+	return d.os.canon(p), nil
+}
+
+// expandWindowsVars replaces %USERPROFILE%, %APPDATA% and %LOCALAPPDATA% (any case). Another
+// %NAME% is refused.
+func (d *discoverer) expandWindowsVars(p string) (string, error) {
+	var b strings.Builder
+	for {
+		i := strings.IndexByte(p, '%')
+		if i < 0 {
+			b.WriteString(p)
+			return b.String(), nil
+		}
+		j := strings.IndexByte(p[i+1:], '%')
+		if j < 0 {
+			b.WriteString(p)
+			return b.String(), nil
+		}
+		name := p[i+1 : i+1+j]
+		if !isEnvName(name) {
+			// 100% and the like: not a variable
+			b.WriteString(p[:i+1])
+			p = p[i+1:]
+			continue
+		}
+		v, ok := d.os.windowsEnvDir(d.home, name)
+		if !ok {
+			return "", errors.New("uses an environment variable that cannot be resolved")
+		}
+		b.WriteString(p[:i])
+		b.WriteString(v)
+		p = p[i+1+j+1:]
+	}
+}
+
+func isEnvName(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !(isLetter(c) || c == '_' || (i > 0 && '0' <= c && c <= '9')) {
+			return false
+		}
+	}
+	return true
 }
 
 // quote shortens a value for a warning. It is used only for paths, never for args or env values.

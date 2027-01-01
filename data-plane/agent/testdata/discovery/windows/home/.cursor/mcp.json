@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "fs-home": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "%USERPROFILE%"] }
+  }
+}

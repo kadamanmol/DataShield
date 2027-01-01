@@ -1,4 +1,5 @@
-// Package discovery finds the AI tools installed on a Mac and the folders each one can reach.
+// Package discovery finds the AI tools installed on a computer (macOS, Windows or Linux) and the
+// folders each one can reach.
 //
 // It reads only the tools' own configuration files (never any other file's contents) and checks
 // whether folders exist. The report never holds env values, headers, command-line arguments or
@@ -46,6 +47,8 @@ const (
 type Env struct {
 	Home        string   // the user's home folder
 	ProjectDirs []string // project folders to check for per-project configs (may hold ~ or $HOME)
+
+	os *osLayer // tests only: another operating system's layout; nil is this computer's
 }
 
 // Report is everything discovery found.
@@ -83,11 +86,13 @@ type Reach struct {
 	How   string `json:"how"`
 }
 
-// IsBroadReach reports whether path is the whole home folder or the whole disk. Such reaches stay
-// normal reaches; the rule engine decides how severe they are.
-func IsBroadReach(path, home string) bool {
-	p := filepath.Clean(path)
-	return p == string(filepath.Separator) || (home != "" && p == filepath.Clean(home))
+// IsBroadReach reports whether path is the whole home folder or the whole disk (/, or on Windows
+// the root of any drive such as C:\). Such reaches stay normal reaches; the rule engine decides
+// how severe they are.
+func IsBroadReach(path, home string) bool { return hostOS().isBroadReach(path, home) }
+
+func (o osLayer) isBroadReach(path, home string) bool {
+	return o.isRoot(path) || (home != "" && o.samePath(o.clean(path), o.clean(home)))
 }
 
 // Discover finds the AI tools under env.Home. Missing tools are simply absent; missing or malformed
@@ -96,11 +101,15 @@ func Discover(env Env) (Report, error) {
 	if strings.TrimSpace(env.Home) == "" {
 		return Report{}, errors.New("discovery: home folder is not set")
 	}
-	home, err := filepath.Abs(env.Home)
+	o := hostOS()
+	if env.os != nil {
+		o = *env.os
+	}
+	home, err := o.abs(env.Home)
 	if err != nil {
 		return Report{}, fmt.Errorf("discovery: home folder: %w", err)
 	}
-	d := &discoverer{home: filepath.Clean(home)}
+	d := newDiscoverer(o, home)
 
 	// Project folders: the ones we were given, plus every project Claude Code knows about.
 	for _, p := range env.ProjectDirs {
@@ -128,9 +137,9 @@ func Discover(env Env) (Report, error) {
 	for _, t := range r.Tools {
 		for _, s := range t.Servers {
 			for _, re := range s.Reaches {
-				if IsBroadReach(re.Path, d.home) {
+				if d.os.isBroadReach(re.Path, d.home) {
 					what := "the whole home folder"
-					if re.Path == string(filepath.Separator) {
+					if d.os.isRoot(re.Path) {
 						what = "the whole disk"
 					}
 					d.warnf("%s server %q can reach %s (%s)", t.ID, s.Name, what, re.Path)
@@ -236,10 +245,17 @@ func uniqueSorted(in []string) []string {
 
 // discoverer carries state through one Discover call.
 type discoverer struct {
+	os          osLayer
+	lay         layout
 	home        string
 	projects    []string // absolute, cleaned, unique, in the order found
 	projectSeen map[string]bool
 	warnings    []string
+}
+
+func newDiscoverer(o osLayer, home string) *discoverer {
+	home = o.canon(home)
+	return &discoverer{os: o, lay: o.layout(home), home: home}
 }
 
 func (d *discoverer) warnf(format string, args ...any) {
@@ -262,7 +278,7 @@ func (d *discoverer) addProject(p string) {
 // device. cwd resolves relative paths ("" refuses them). Warnings are dropped. The MCP proxy uses
 // it to decide egress for the server it runs.
 func DescribeServer(home, name, command string, args []string, cwd string) Server {
-	d := &discoverer{home: filepath.Clean(home)}
+	d := newDiscoverer(hostOS(), home)
 	s, ok := d.buildServerArgs(name, rawServer{Command: command}, args, serverSource{file: "(command line)", ctx: pathCtx{cwd: cwd}})
 	if !ok {
 		return Server{Name: name, Egress: true}

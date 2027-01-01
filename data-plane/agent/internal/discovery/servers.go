@@ -3,8 +3,6 @@ package discovery
 import (
 	"encoding/json"
 	"net/url"
-	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 
@@ -141,12 +139,14 @@ func normalizeName(tok string) string {
 
 // commandFields splits a "command" that may hold a whole command line. Leading VAR=value words
 // (an env assignment written into the command) are dropped and never reported.
-func commandFields(command string) []string {
+func commandFields(command string) []string { return hostOS().commandFields(command) }
+
+func (o osLayer) commandFields(command string) []string {
 	c := strings.TrimSpace(command)
 	if c == "" {
 		return nil
 	}
-	if fi, err := os.Stat(c); err == nil && !fi.IsDir() {
+	if fi, err := o.stat(c); err == nil && !fi.IsDir() {
 		return []string{c} // a real program path, possibly with spaces in it
 	}
 	fields := strings.Fields(c)
@@ -196,7 +196,7 @@ func (d *discoverer) buildServerArgs(name string, rs rawServer, argv []string, s
 	if w, ok := mcpwrap.Parse(rs.Command, argv); ok {
 		rs.Command, argv, wrapped = w.Command, w.Args, true
 	}
-	fields := commandFields(rs.Command)
+	fields := d.os.commandFields(rs.Command)
 	if remoteURL != "" || (len(fields) == 0 && (isRemoteType(rs.Type) || isRemoteType(rs.Transport))) {
 		return Server{Name: name, Command: remoteCommand(remoteURL), Egress: true}, true
 	}
@@ -218,7 +218,7 @@ func (d *discoverer) buildServerArgs(name string, rs rawServer, argv []string, s
 		}
 	}
 
-	prog := strings.ToLower(filepath.Base(fields[0]))
+	prog := d.progName(fields[0])
 	if prog == "docker" || prog == "podman" {
 		d.dockerServer(&s, args, pc, src)
 		return s, true
@@ -271,6 +271,20 @@ func (d *discoverer) buildServerArgs(name string, rs rawServer, argv []string, s
 	return s, true
 }
 
+// progName is a program's name in lower case, without its folder and, on Windows, without the
+// .exe, .cmd, .bat or .ps1 that starts it (npx.cmd is npx).
+func (d *discoverer) progName(command string) string {
+	prog := strings.ToLower(d.os.base(command))
+	if d.os.windows() {
+		for _, ext := range []string{".exe", ".cmd", ".bat", ".ps1"} {
+			if strings.HasSuffix(prog, ext) && len(prog) > len(ext) {
+				return strings.TrimSuffix(prog, ext)
+			}
+		}
+	}
+	return prog
+}
+
 // identify finds a known server among the program and its arguments. after is the index in args
 // just past the package name (0 when the program itself is the server).
 func identify(prog string, args []string) (serverKind, int) {
@@ -309,11 +323,11 @@ func (d *discoverer) pathArgs(args []string, pc pathCtx) []Reach {
 			}
 			v = after
 		}
-		if !looksLikePath(v) {
+		if !d.looksLikePath(v) {
 			continue
 		}
 		p, err := d.expand(v, pathCtx{workspace: pc.workspace})
-		if err != nil || !isDir(p) {
+		if err != nil || !d.os.isDir(p) {
 			continue
 		}
 		out = append(out, Reach{Path: p, Write: true, How: HowPathArg})
@@ -321,10 +335,22 @@ func (d *discoverer) pathArgs(args []string, pc pathCtx) []Reach {
 	return out
 }
 
-func looksLikePath(v string) bool {
-	return strings.HasPrefix(v, "/") || v == "~" || strings.HasPrefix(v, "~/") ||
+func (d *discoverer) looksLikePath(v string) bool {
+	if strings.HasPrefix(v, "/") || v == "~" || strings.HasPrefix(v, "~/") ||
 		strings.HasPrefix(v, "$HOME") || strings.HasPrefix(v, "${HOME}") ||
-		strings.HasPrefix(v, "${userHome}") || strings.HasPrefix(v, "${workspaceFolder}")
+		strings.HasPrefix(v, "${userHome}") || strings.HasPrefix(v, "${workspaceFolder}") {
+		return true
+	}
+	if !d.os.windows() {
+		return false
+	}
+	// C:\x, C:/x, ~\x, %USERPROFILE%\x (not \\server\share: a network folder)
+	if winIsAbs(v) && !strings.HasPrefix(winVolume(v), `\\`) {
+		return true
+	}
+	u := strings.ToUpper(v)
+	return strings.HasPrefix(v, `~\`) || strings.HasPrefix(u, "%USERPROFILE%") ||
+		strings.HasPrefix(u, "%APPDATA%") || strings.HasPrefix(u, "%LOCALAPPDATA%")
 }
 
 // dockerValueFlags are docker/podman run options that take a separate value.
@@ -378,10 +404,15 @@ func (d *discoverer) dockerServer(s *Server, args []string, pc pathCtx, src serv
 	}
 }
 
-// dockerVolume handles -v host:container[:options]. Named volumes (no / or ~) are skipped.
+// dockerVolume handles -v host:container[:options]. Named volumes (no / or ~) are skipped. On
+// Windows the host folder may start with a drive letter (C:\data:/data).
 func (d *discoverer) dockerVolume(s *Server, val string, pc pathCtx, src serverSource) {
 	parts := strings.Split(val, ":")
-	if len(parts) < 2 || !looksLikeHostPath(parts[0]) {
+	if d.os.windows() && len(parts) >= 3 && len(parts[0]) == 1 && isLetter(parts[0][0]) &&
+		parts[1] != "" && isWinSep(parts[1][0]) {
+		parts = append([]string{parts[0] + ":" + parts[1]}, parts[2:]...)
+	}
+	if len(parts) < 2 || !d.looksLikeHostPath(parts[0]) {
 		return
 	}
 	write := true
@@ -413,22 +444,43 @@ func (d *discoverer) dockerMount(s *Server, val string, pc pathCtx, src serverSo
 	if typ != "" && typ != "bind" {
 		return
 	}
-	if !looksLikeHostPath(host) {
+	if !d.looksLikeHostPath(host) {
 		return
 	}
 	d.addMount(s, host, write, pc, src)
 }
 
-func looksLikeHostPath(p string) bool {
-	return strings.HasPrefix(p, "/") || strings.HasPrefix(p, "~") || strings.HasPrefix(p, "$") ||
-		strings.HasPrefix(p, ".")
+func (d *discoverer) looksLikeHostPath(p string) bool {
+	if strings.HasPrefix(p, "/") || strings.HasPrefix(p, "~") || strings.HasPrefix(p, "$") ||
+		strings.HasPrefix(p, ".") {
+		return true
+	}
+	return d.os.windows() && (winVolume(p) != "" || strings.HasPrefix(p, "%") || strings.HasPrefix(p, `\`))
 }
 
 func (d *discoverer) addMount(s *Server, host string, write bool, pc pathCtx, src serverSource) {
+	if d.os.windows() {
+		host = dockerWindowsPath(host)
+	}
 	p, err := d.expand(host, pc)
 	if err != nil {
 		d.warnf("%s: MCP server %q: mount %s skipped: %v", src.file, s.Name, quote(host), err)
 		return
 	}
 	s.Reaches = append(s.Reaches, Reach{Path: p, Write: write, How: HowDockerMount})
+}
+
+// dockerWindowsPath turns the forms Docker Desktop accepts for a Windows folder, /c/Users/x and
+// //c/Users/x, into C:\Users\x. Anything else is returned unchanged.
+func dockerWindowsPath(p string) string {
+	t := strings.TrimPrefix(p, "/")
+	if len(t) >= 2 && t[0] == '/' {
+		t = t[1:]
+	} else if t == p {
+		return p
+	}
+	if len(t) >= 1 && isLetter(t[0]) && (len(t) == 1 || t[1] == '/') {
+		return strings.ToUpper(t[:1]) + `:\` + strings.ReplaceAll(strings.TrimPrefix(t[1:], "/"), "/", `\`)
+	}
+	return p
 }

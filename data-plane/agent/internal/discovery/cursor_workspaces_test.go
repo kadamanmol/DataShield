@@ -42,6 +42,7 @@ func TestStripJSONC(t *testing.T) {
 }
 
 func TestFileURIPath(t *testing.T) {
+	unixOS(t, "darwin")
 	cases := []struct {
 		in, want string
 		ok, warn bool
@@ -79,10 +80,7 @@ func TestFileURIPath(t *testing.T) {
 // that every reach the fixture expects for Cursor is found, with the expected write flag, how and
 // egress.
 func TestM6FixtureCursorReach(t *testing.T) {
-	py, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 not on PATH")
-	}
+	py := findPython(t)
 	script, err := filepath.Abs(filepath.Join("..", "..", "..", "..", "synthetic-environment", "device", "build_fixture.py"))
 	if err != nil {
 		t.Fatal(err)
@@ -120,7 +118,8 @@ func TestM6FixtureCursorReach(t *testing.T) {
 	}
 
 	// No ProjectDirs: Cursor's folders must come from the files Cursor itself writes.
-	r, err := Discover(Env{Home: exp.Home})
+	// The fixture is a Mac home; its layout is read the same way on any computer.
+	r, err := Discover(Env{Home: exp.Home, os: &osLayer{goos: "darwin"}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -2,21 +2,13 @@ package discovery
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"sort"
 )
 
-// Config file locations, relative to the home folder (macOS).
-var (
-	claudeDesktopConfig = filepath.Join("Library", "Application Support", "Claude", "claude_desktop_config.json")
-	cursorDir           = ".cursor"
-	cursorGlobalConfig  = filepath.Join(".cursor", "mcp.json")
-	claudeCodeState     = ".claude.json"
-	claudeCodeSettings  = filepath.Join(".claude", "settings.json")
-)
+// Config file locations per operating system: see layout.go.
 
-// Claude Desktop: ~/Library/Application Support/Claude/claude_desktop_config.json, key mcpServers.
+// Claude Desktop: claude_desktop_config.json (macOS ~/Library/Application Support/Claude,
+// Windows %APPDATA%\Claude, Linux ~/.config/Claude), key mcpServers.
 //
 // Gap: desktop extensions (.mcpb, formerly .dxt) installed from inside the app are not read. Their
 // manifest.json declares user_config entries of type "directory" (for example a filesystem
@@ -28,7 +20,7 @@ var (
 // user_config keys of type directory) and its saved settings (enabled flag and only those
 // directory values; other user_config values may be API keys and must never be read out).
 func (d *discoverer) claudeDesktop() (Tool, bool) {
-	path := filepath.Join(d.home, claudeDesktopConfig)
+	path := d.lay.claudeDesktopConfig
 	obj, exists := d.readJSONObject(path)
 	if !exists {
 		return Tool{}, false
@@ -44,7 +36,7 @@ func (d *discoverer) claudeDesktop() (Tool, bool) {
 // folder it opens). Cursor's own agent reaches each of them. Cursor counts as installed when
 // ~/.cursor or Cursor's application support folder exists, or any mcp.json is found.
 func (d *discoverer) cursor() (Tool, bool) {
-	globalPath := filepath.Join(d.home, cursorGlobalConfig)
+	globalPath := d.lay.cursorGlobalConfig
 	t := Tool{ID: ToolCursor, Name: "Cursor"}
 	found := false
 
@@ -56,7 +48,7 @@ func (d *discoverer) cursor() (Tool, bool) {
 
 	var folders []string
 	for _, p := range d.projects {
-		if isDir(filepath.Join(p, cursorDir)) {
+		if d.os.isDir(d.os.join(p, cursorDirName)) {
 			folders = append(folders, p)
 		}
 	}
@@ -70,8 +62,8 @@ func (d *discoverer) cursor() (Tool, bool) {
 		}
 		seen[p] = true
 		builtin.Reaches = append(builtin.Reaches, Reach{Path: p, Write: true, How: HowCursorWorkspace})
-		cfg := filepath.Join(p, cursorGlobalConfig)
-		if cfg == globalPath {
+		cfg := d.os.join(p, cursorDirName, mcpJSONName)
+		if d.os.samePath(cfg, globalPath) {
 			continue // the home folder opened as a workspace: its mcp.json is the global one
 		}
 		obj, exists := d.readJSONObject(cfg)
@@ -87,8 +79,8 @@ func (d *discoverer) cursor() (Tool, bool) {
 	}
 
 	if !found {
-		for _, dir := range []string{filepath.Join(d.home, cursorDir), filepath.Join(d.home, cursorUserDir)} {
-			if isDir(dir) {
+		for _, dir := range []string{d.os.join(d.home, cursorDirName), d.lay.cursorUserDir} {
+			if d.os.isDir(dir) {
 				t.ConfigPath = dir
 				found = true
 				break
@@ -116,7 +108,7 @@ type claudeJSON struct {
 // loadClaudeJSON reads ~/.claude.json and records Claude Code's projects as known projects, so the
 // per-project files of every tool are looked for there too.
 func (d *discoverer) loadClaudeJSON() claudeJSON {
-	cj := claudeJSON{path: filepath.Join(d.home, claudeCodeState)}
+	cj := claudeJSON{path: d.lay.claudeCodeState}
 	obj, exists := d.readJSONObject(cj.path)
 	cj.exists = exists
 	if obj == nil {
@@ -141,7 +133,7 @@ func (d *discoverer) loadClaudeJSON() claudeJSON {
 			delete(cj.projects, k)
 			continue
 		}
-		if fi, err := os.Stat(p); err != nil || !fi.IsDir() {
+		if !d.os.isDir(p) {
 			// Claude Code keeps entries for folders that were deleted or moved. Nothing there can
 			// be reached any more, and their servers can't start: leave them out of the reach map.
 			d.warnf("%s: project %s no longer exists, its MCP servers and folder left out", cj.path, quote(k))
@@ -190,7 +182,7 @@ func (d *discoverer) claudeCode(cj claudeJSON) (Tool, bool) {
 		}
 	}
 
-	userSettings := filepath.Join(d.home, claudeCodeSettings)
+	userSettings := d.lay.claudeCodeSettings
 	if obj, exists := d.readJSONObject(userSettings); exists {
 		if t.ConfigPath == "" {
 			t.ConfigPath = userSettings
@@ -202,13 +194,13 @@ func (d *discoverer) claudeCode(cj claudeJSON) (Tool, bool) {
 	}
 
 	for _, p := range d.projects {
-		for _, name := range []string{"settings.json", "settings.local.json"} {
-			f := filepath.Join(p, ".claude", name)
+		for _, name := range []string{settingsJSONName, "settings.local.json"} {
+			f := d.os.join(p, claudeDirName, name)
 			if obj, exists := d.readJSONObject(f); exists {
 				builtin.Reaches = append(builtin.Reaches, d.additionalDirs(obj, f, pathCtx{cwd: p})...)
 			}
 		}
-		f := filepath.Join(p, ".mcp.json")
+		f := d.os.join(p, ".mcp.json")
 		if obj, exists := d.readJSONObject(f); exists {
 			src := serverSource{file: f, ctx: pathCtx{cwd: p}}
 			t.Servers = append(t.Servers, d.parseServers(obj["mcpServers"], src)...)
@@ -254,17 +246,21 @@ func (d *discoverer) additionalDirs(obj map[string]json.RawMessage, file string,
 	return out
 }
 
-// MCPConfigPath is the user-level MCP config file of a tool under home, the file `mcp install`
-// rewrites: Claude Desktop's claude_desktop_config.json, Cursor's ~/.cursor/mcp.json and Claude
-// Code's ~/.claude.json. "" for an unknown tool id.
-func MCPConfigPath(home, toolID string) string {
+// MCPConfigPath is the user-level MCP config file of a tool under home on this computer, the file
+// `mcp install` rewrites: Claude Desktop's claude_desktop_config.json (in its per-OS folder, see
+// layout.go), Cursor's ~/.cursor/mcp.json and Claude Code's ~/.claude.json. "" for an unknown tool
+// id.
+func MCPConfigPath(home, toolID string) string { return hostOS().mcpConfigPath(home, toolID) }
+
+func (o osLayer) mcpConfigPath(home, toolID string) string {
+	lay := o.layout(home)
 	switch toolID {
 	case ToolClaudeDesktop:
-		return filepath.Join(home, claudeDesktopConfig)
+		return lay.claudeDesktopConfig
 	case ToolCursor:
-		return filepath.Join(home, cursorGlobalConfig)
+		return lay.cursorGlobalConfig
 	case ToolClaudeCode:
-		return filepath.Join(home, claudeCodeState)
+		return lay.claudeCodeState
 	}
 	return ""
 }

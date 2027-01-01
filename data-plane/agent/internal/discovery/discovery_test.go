@@ -210,7 +210,7 @@ func TestDiscover(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			home := fakeHome(t, tc.name)
-			env := Env{Home: home}
+			env := Env{Home: home, os: unixOS(t, "darwin")} // these homes are laid out as on a Mac
 			if tc.projectDirs != nil {
 				env.ProjectDirs = tc.projectDirs(home)
 			}
@@ -308,6 +308,7 @@ func TestJSONShapeAndOrder(t *testing.T) {
 }
 
 func TestExpand(t *testing.T) {
+	unixOS(t, "darwin")
 	d := &discoverer{home: "/Users/u"}
 	cases := []struct {
 		in, want string
@@ -345,6 +346,7 @@ func TestExpand(t *testing.T) {
 }
 
 func TestEgressAndKinds(t *testing.T) {
+	unixOS(t, "darwin")
 	d := &discoverer{home: "/Users/u"}
 	src := serverSource{file: "cfg"}
 	cases := []struct {
@@ -411,6 +413,7 @@ func TestNormalizeName(t *testing.T) {
 }
 
 func TestCommandNeverHoldsInlineEnvOrArgs(t *testing.T) {
+	unixOS(t, "darwin")
 	if got := commandFields("FOO=placeholder BAR=x npx -y pkg --token placeholder"); !reflect.DeepEqual(got, []string{"npx", "-y", "pkg", "--token", "placeholder"}) {
 		t.Errorf("commandFields = %q", got)
 	}
@@ -422,6 +425,7 @@ func TestCommandNeverHoldsInlineEnvOrArgs(t *testing.T) {
 }
 
 func TestIsBroadReach(t *testing.T) {
+	unixOS(t, "darwin")
 	for _, c := range []struct {
 		p    string
 		want bool

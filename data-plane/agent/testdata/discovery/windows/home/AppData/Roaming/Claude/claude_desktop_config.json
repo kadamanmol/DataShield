@@ -1,0 +1,21 @@
+{
+  "mcpServers": {
+    "filesystem": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "@HOME@\\Documents", "@HOME_FWD@/Desktop", "~\\Downloads", "%USERPROFILE%\\Music", "$HOME/Videos"],
+      "env": { "API_KEY": "xxx-placeholder-desktop" }
+    },
+    "fs-drive": { "command": "npx.cmd", "args": ["-y", "@modelcontextprotocol/server-filesystem", "D:\\"] },
+    "fs-exe": { "command": "C:\\tools\\mcp-server-filesystem.exe", "args": ["@HOME@\\exe-reach", "%PROJECTS%\\x"] },
+    "docker-fs": {
+      "command": "docker.exe",
+      "args": ["run", "-i", "--rm", "-v", "@HOME@\\Pictures:/projects/Pictures:ro", "--mount", "type=bind,src=@HOME_DOCKER@/Music,dst=/projects/Music", "--network", "none", "mcp/filesystem", "/projects"]
+    },
+    "custom": { "command": "node", "args": ["C:\\opt\\servers\\custom\\index.js", "--root=@HOME@\\notes", "--api-key", "placeholder-arg-secret"] },
+    "everything": { "command": "API_TOKEN=placeholder-inline-env npx", "args": ["-y", "some-unknown-server"] },
+    "remote-notes": {
+      "url": "https://mcp.example.com/sse/secret-path?token=placeholder-query",
+      "headers": { "Authorization": "Bearer placeholder-header" }
+    }
+  }
+}

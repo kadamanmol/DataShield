@@ -1,0 +1,16 @@
+{
+  "numStartups": 3,
+  "oauthAccount": { "emailAddress": "placeholder@example.com" },
+  "mcpServers": {
+    "fs-root": { "type": "stdio", "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "C:\\"] }
+  },
+  "projects": {
+    "@HOME_FWD@/code/webapp": {
+      "allowedTools": [],
+      "mcpServers": {
+        "git": { "type": "stdio", "command": "uvx", "args": ["mcp-server-git", "--repository", "."] }
+      }
+    },
+    "@HOME_FWD@/code/gone": { "allowedTools": [], "mcpServers": {} }
+  }
+}
