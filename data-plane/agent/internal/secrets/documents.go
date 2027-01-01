@@ -211,6 +211,46 @@ func hasContextWord(lower []byte, words [][]byte) bool {
 	return false
 }
 
+// wordSet finds the same words as hasContextWord in one pass over the line: only positions
+// that start a word and hold one of the words' first bytes are compared. Lines are scanned for
+// every context rule (and the lines before), so this is on the hot path of a scan.
+type wordSet struct {
+	words [][]byte
+	first [256]bool
+}
+
+func newWordSet(words [][]byte) wordSet {
+	s := wordSet{words: words}
+	for _, w := range words {
+		if len(w) > 0 {
+			s.first[w[0]] = true
+		}
+	}
+	return s
+}
+
+// in reports what hasContextWord(lower, s.words) reports.
+func (s *wordSet) in(lower []byte) bool {
+	if len(s.words) == 0 {
+		return false
+	}
+	for i := 0; i < len(lower); i++ {
+		if !s.first[lower[i]] || (i > 0 && isASCIILetter(lower[i-1])) {
+			continue
+		}
+		for _, w := range s.words {
+			if !bytes.HasPrefix(lower[i:], w) {
+				continue
+			}
+			end := i + len(w)
+			if len(w) > 3 || end == len(lower) || !isASCIILetter(lower[end]) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func isASCIILetter(c byte) bool { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
 
 // documentFileExts: file kinds a name hint looks at (images, PDFs, office documents).

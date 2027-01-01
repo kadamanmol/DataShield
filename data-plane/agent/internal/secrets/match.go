@@ -41,8 +41,9 @@ type match struct {
 type fileMatcher struct {
 	key       []byte
 	rules     []*rule
-	codeFile  bool // a source file: see rejectCodeValue
-	capture   bool // keep masked nearby lines of broad-rule matches for the AI review (A2)
+	keywords  *keywordIndex // finds the rules whose keywords are on a line
+	codeFile  bool          // a source file: see rejectCodeValue
+	capture   bool          // keep masked nearby lines of broad-rule matches for the AI review (A2)
 	rawRing   [reviewContextLines][]byte
 	pending   []*reviewContext // contexts still collecting lines after their match
 	matches   []match
@@ -52,6 +53,12 @@ type fileMatcher struct {
 	// rules that look at the line before (a passport's first MRZ line)
 	prevLower [maxContextLines][]byte
 	prevRaw   []byte
+	curLower  []byte // this line, lower-cased, once processLine has made it
+
+	// Which rules have a context word on this line and on the lines before (bit = rule.idx),
+	// and which of those bits are known yet: each line is searched once per rule.
+	ctxCur, ctxCurKnown   uint64
+	ctxPrev, ctxPrevKnown [maxContextLines]uint64
 
 	// state of a multi-line PEM block being read
 	pemRule  *rule
@@ -66,7 +73,11 @@ type fileMatcher struct {
 }
 
 func newFileMatcher(key []byte, rules []*rule) *fileMatcher {
-	return &fileMatcher{key: key, rules: rules, satisfied: map[*rule]bool{}}
+	kw := compiledKeywords
+	if len(rules) != len(compiledRules) || (len(rules) > 0 && rules[0] != compiledRules[0]) {
+		kw = newKeywordIndex(rules)
+	}
+	return &fileMatcher{key: key, rules: rules, keywords: kw, satisfied: map[*rule]bool{}}
 }
 
 // fingerprint is hex(HMAC-SHA256(key, ruleID + ":" + value)).
@@ -131,17 +142,39 @@ func (m *fileMatcher) remember(line []byte) {
 	}
 	last := m.prevLower[maxContextLines-1][:0]
 	copy(m.prevLower[1:], m.prevLower[:maxContextLines-1])
-	m.prevLower[0] = append(last, bytes.ToLower(line)...)
+	lower := m.curLower
+	if lower == nil {
+		lower = bytes.ToLower(line)
+	}
+	m.prevLower[0] = append(last, lower...)
 	m.prevRaw = append(m.prevRaw[:0], line...)
+	m.curLower = nil
+	copy(m.ctxPrev[1:], m.ctxPrev[:maxContextLines-1])
+	copy(m.ctxPrevKnown[1:], m.ctxPrevKnown[:maxContextLines-1])
+	m.ctxPrev[0], m.ctxPrevKnown[0] = m.ctxCur, m.ctxCurKnown
+	m.ctxCur, m.ctxCurKnown = 0, 0
 }
 
 // hasContext reports whether a context word of r is on this line or one of the lines before.
 func (m *fileMatcher) hasContext(r *rule, lower []byte) bool {
-	if hasContextWord(lower, r.contextKw) {
+	bit := uint64(1) << r.idx
+	if m.ctxCurKnown&bit == 0 {
+		m.ctxCurKnown |= bit
+		if r.ctxWords.in(lower) {
+			m.ctxCur |= bit
+		}
+	}
+	if m.ctxCur&bit != 0 {
 		return true
 	}
 	for i := 0; i < r.ContextLines && i < maxContextLines; i++ {
-		if hasContextWord(m.prevLower[i], r.contextKw) {
+		if m.ctxPrevKnown[i]&bit == 0 {
+			m.ctxPrevKnown[i] |= bit
+			if r.ctxWords.in(m.prevLower[i]) {
+				m.ctxPrev[i] |= bit
+			}
+		}
+		if m.ctxPrev[i]&bit != 0 {
 			return true
 		}
 	}
@@ -178,6 +211,7 @@ func (m *fileMatcher) processLine(lineNo int, line []byte) {
 	}
 
 	lower := bytes.ToLower(line)
+	m.curLower = lower
 	for _, r := range m.rules {
 		if r.requiresRe != nil && !m.satisfied[r] && hasKeyword(lower, r.reqKw) && r.requiresRe.Match(line) {
 			m.satisfied[r] = true
@@ -187,10 +221,11 @@ func (m *fileMatcher) processLine(lineNo int, line []byte) {
 	// Spans that specific rules matched (accepted or rejected as placeholders);
 	// fallback rules do not look inside them.
 	var spans [][2]int
+	withKeyword := m.keywords.rulesIn(lower)
 	for pass := 0; pass < 2; pass++ {
 		fallback := pass == 1
 		for _, r := range m.rules {
-			if r.Fallback != fallback || r.Kind == "file_name" || !hasKeyword(lower, r.keywords) {
+			if r.Fallback != fallback || r.Kind == "file_name" || (len(r.keywords) > 0 && withKeyword&(1<<r.idx) == 0) {
 				continue
 			}
 			if len(r.contextKw) > 0 && !m.hasContext(r, lower) {

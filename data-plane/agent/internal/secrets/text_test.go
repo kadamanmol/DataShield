@@ -76,3 +76,51 @@ func TestRuleTitleAndRank(t *testing.T) {
 		t.Fatal("ranks")
 	}
 }
+
+// The one-pass context search finds exactly what hasContextWord finds.
+func TestWordSetMatchesHasContextWord(t *testing.T) {
+	g := newGen(77)
+	for _, r := range compiledRules {
+		if len(r.contextKw) == 0 {
+			continue
+		}
+		alphabet := "abcdpnrtuvxy exicvd-_.:1"
+		for i := 0; i < 20000; i++ {
+			line := []byte(g.s(alphabet, 1+i%40))
+			if i%7 == 0 {
+				w := r.contextKw[i%len(r.contextKw)]
+				at := i % (len(line) + 1)
+				line = append(append(append([]byte{}, line[:at]...), w...), line[at:]...)
+			}
+			if got, want := r.ctxWords.in(line), hasContextWord(line, r.contextKw); got != want {
+				t.Fatalf("%s: %q: one-pass %v, hasContextWord %v", r.ID, line, got, want)
+			}
+		}
+	}
+}
+
+// The one-pass keyword index finds exactly the rules hasKeyword finds.
+func TestKeywordIndexMatchesHasKeyword(t *testing.T) {
+	g := newGen(78)
+	alphabet := "akisghp_txorw-<ecdl 0123456789"
+	for i := 0; i < 20000; i++ {
+		line := []byte(g.s(alphabet, 1+i%60))
+		if i%5 == 0 {
+			r := compiledRules[i%len(compiledRules)]
+			if len(r.keywords) > 0 {
+				w := r.keywords[i%len(r.keywords)]
+				at := i % (len(line) + 1)
+				line = append(append(append([]byte{}, line[:at]...), w...), line[at:]...)
+			}
+		}
+		mask := compiledKeywords.rulesIn(line)
+		for _, r := range compiledRules {
+			if len(r.keywords) == 0 {
+				continue
+			}
+			if got, want := mask&(1<<r.idx) != 0, hasKeyword(line, r.keywords); got != want {
+				t.Fatalf("%s: %q: index %v, hasKeyword %v", r.ID, line, got, want)
+			}
+		}
+	}
+}
