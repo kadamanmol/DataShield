@@ -1,7 +1,7 @@
-"""AWS account rules engine (rules file cloud_aws_v1.json).
+"""AWS account rules engine (rules files cloud_aws_v1.json and cloud_aws_v2.json).
 
 Pure: reads the scanner's inventory dict (schema_version 1, docs/product/features/
-aws-scanner-v1.md) and returns findings. No database, no network, standard library only. The
+aws-scanner-v1.md, or 2, docs/product/features/wave-2-contract.md) and returns findings. No database, no network, standard library only. The
 backend worker stores the result (dedup, reopen, resolve) the way the device rules do.
 
   AWS-S3-001   bucket is public (policy or ACL) and not blocked        bucket    high
@@ -16,6 +16,25 @@ backend worker stores the result (dedup, reopen, resolve) the way the device rul
   AWS-IAM-004  active key > 90 days old (and not AWS-IAM-003)          user+key  low
   AWS-IAM-005  console password and no MFA                             user      medium
   AWS-ROOT-001 root has active access keys / root has no MFA           account   high (each)
+
+Rules v2 (cloud_aws_v2.json). RDS, KMS and CloudTrail rules run on schema_version 2
+inventories only; the ACCESS rules only when the effective access engine's rows are passed
+as `reach` (app.cloud.access.effective_reach), whatever the schema version.
+
+  AWS-RDS-001    publicly_accessible                                   database  high
+  AWS-RDS-002    storage not encrypted                                 database  medium
+  AWS-RDS-003    backup_retention_days == 0                            database  medium
+  AWS-KMS-001    enabled customer key with rotation off                key       low
+  AWS-KMS-002    key policy Allow to "*" with no Condition             key       high
+  AWS-CT-001     no trail that is multi-region, logging and records
+                 management events                                     account   high
+  AWS-CT-002     a logging trail with log file validation off          trail     low
+  AWS-ACCESS-001 reach row: anyone can read, allowed (not conditional) bucket    high
+  AWS-ACCESS-002 reach row: another account can read                   bucket    medium
+
+AWS-ACCESS-001 replaces AWS-S3-001 (and AWS-S3-002) for the same bucket. It does not fire
+while restrict_public_buckets is on for the bucket or the account (S3 then ignores the
+public grant), the same setting AWS-S3-001 honours.
 
 A value the scanner could not read is null. A rule never fires on a null: the rule and the
 subject go into Evaluation.unknowns instead, so the page can say what could not be checked.
@@ -35,7 +54,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from app.rules.catalog import CLOUD_AWS_RULES, CloudRule
+from app.rules.catalog import CLOUD_AWS_RULES, CLOUD_AWS_V2_RULES, CloudRule
 
 # The severity logic each rule names in the rules file; the file and this engine must agree.
 SEVERITY_LOGIC = {
@@ -52,6 +71,20 @@ SEVERITY_LOGIC = {
 }
 if {r.id: r.severity for r in CLOUD_AWS_RULES.values()} != SEVERITY_LOGIC:
     raise RuntimeError("cloud_aws_v1.json does not match the rules engine")
+SEVERITY_LOGIC_V2 = {
+    **SEVERITY_LOGIC,
+    "AWS-RDS-001": "high",
+    "AWS-RDS-002": "medium",
+    "AWS-RDS-003": "medium",
+    "AWS-KMS-001": "low",
+    "AWS-KMS-002": "high",
+    "AWS-CT-001": "high",
+    "AWS-CT-002": "low",
+    "AWS-ACCESS-001": "high",
+    "AWS-ACCESS-002": "medium",
+}
+if {r.id: r.severity for r in CLOUD_AWS_V2_RULES.values()} != SEVERITY_LOGIC_V2:
+    raise RuntimeError("cloud_aws_v2.json does not match the rules engine")
 
 KEY_MAX_AGE = timedelta(days=90)
 SEVERITY_RANK = {"high": 0, "medium": 1, "low": 2}
@@ -75,7 +108,7 @@ class CloudFinding:
     severity: str  # "high" | "medium" | "low"
     title: str
     subject_arn: str
-    subject_kind: str  # "bucket" | "user" | "role" | "account"
+    subject_kind: str  # "bucket" | "user" | "role" | "account" | "database" | "key" | "trail"
     key_last4: str | None
     details: dict[str, Any]
     fix: str
@@ -326,7 +359,7 @@ class _Collector:
         key_last4: str | None = None,
         problem: str | None = None,
     ) -> None:
-        rule: CloudRule = CLOUD_AWS_RULES[rule_id]
+        rule: CloudRule = CLOUD_AWS_V2_RULES[rule_id]  # v1 rules are the same in both files
         extra = problem or key_last4
         self.findings.append(
             CloudFinding(
@@ -643,8 +676,275 @@ def _root(inv: Mapping[str, Any], out: _Collector) -> None:
         out.unknown("AWS-ROOT-001", arn, "account", "root MFA status not read")
 
 
-def evaluate_all(inventory: Mapping[str, Any], *, now: datetime) -> Evaluation:
-    """Findings and the checks that could not be made, both in a stable order."""
+# ---------------------------------------------------------------- rules v2: RDS, KMS, CloudTrail
+
+
+def _schema_version(inv: Mapping[str, Any]) -> int:
+    v = inv.get("schema_version")
+    return v if isinstance(v, int) else 1
+
+
+def _rds(inv: Mapping[str, Any], out: _Collector) -> None:
+    instances = inv.get("rds_instances")
+    if not isinstance(instances, list):
+        for rule_id in ("AWS-RDS-001", "AWS-RDS-002", "AWS-RDS-003"):
+            out.unknown(rule_id, None, "database", "database instances not read")
+        return
+    for db in instances:
+        arn = db.get("arn") if isinstance(db, Mapping) else None
+        if not arn:
+            continue
+        base = {"db_id": db.get("id"), "engine": db.get("engine"), "region": db.get("region")}
+        public = _flag(db.get("publicly_accessible"))
+        if public is True:
+            out.add("AWS-RDS-001", "high", arn, "database", {**base, "publicly_accessible": True})
+        elif public is None:
+            out.unknown("AWS-RDS-001", arn, "database", "public accessibility not read")
+        encrypted = _flag(db.get("storage_encrypted"))
+        if encrypted is False:
+            out.add("AWS-RDS-002", "medium", arn, "database", {**base, "storage_encrypted": False})
+        elif encrypted is None:
+            out.unknown("AWS-RDS-002", arn, "database", "storage encryption not read")
+        retention = db.get("backup_retention_days")
+        if isinstance(retention, bool) or not isinstance(retention, int):
+            out.unknown("AWS-RDS-003", arn, "database", "backup retention not read")
+        elif retention == 0:
+            out.add("AWS-RDS-003", "medium", arn, "database", {**base, "backup_retention_days": 0})
+
+
+def _open_key_statements(policy: Any) -> list[dict[str, Any]] | None:
+    """Allow statements of a key policy that name anyone ("*", {"AWS": "*"} or NotPrincipal)
+    with no Condition: their Sid and actions (never a condition value). None: unreadable."""
+    doc = _document(policy)
+    if doc is None:
+        return None
+    found = []
+    for st in _statements(doc):
+        if st.get("Effect") != "Allow" or st.get("Condition"):
+            continue
+        principal = st.get("Principal")
+        anyone = (
+            "NotPrincipal" in st
+            or principal == "*"
+            or (isinstance(principal, Mapping) and "*" in _as_list(principal.get("AWS")))
+        )
+        if anyone:
+            actions = st.get("NotAction") if "NotAction" in st else st.get("Action")
+            found.append(
+                {
+                    "sid": st.get("Sid"),
+                    "principal": "NotPrincipal" if "NotPrincipal" in st else "*",
+                    "actions": sorted(str(a) for a in _as_list(actions)),
+                    "not_action": "NotAction" in st,
+                }
+            )
+    return found
+
+
+def _kms(inv: Mapping[str, Any], out: _Collector) -> None:
+    keys = inv.get("kms_keys")
+    if not isinstance(keys, list):
+        out.unknown("AWS-KMS-001", None, "key", "KMS keys not read")
+        out.unknown("AWS-KMS-002", None, "key", "KMS keys not read")
+        return
+    for k in keys:
+        arn = k.get("arn") if isinstance(k, Mapping) else None
+        if not arn:
+            continue
+        manager = k.get("manager")
+        if manager == "AWS":
+            continue  # AWS managed: no rotation check, no policy read
+        base = {"key_id": k.get("id"), "region": k.get("region"), "aliases": k.get("aliases")}
+        if manager != "CUSTOMER":
+            out.unknown("AWS-KMS-001", arn, "key", "key manager not read")
+            out.unknown("AWS-KMS-002", arn, "key", "key manager not read")
+            continue
+        state = k.get("state")
+        rotation = _flag(k.get("rotation_enabled"))
+        if state is None:
+            out.unknown("AWS-KMS-001", arn, "key", "key state not read")
+        elif state == "Enabled":
+            if rotation is False:
+                out.add(
+                    "AWS-KMS-001",
+                    "low",
+                    arn,
+                    "key",
+                    {**base, "state": state, "rotation_enabled": False},
+                )
+            elif rotation is None:
+                out.unknown("AWS-KMS-001", arn, "key", "key rotation status not read")
+        statements = _open_key_statements(k.get("policy"))
+        if statements is None:
+            out.unknown("AWS-KMS-002", arn, "key", "key policy not read")
+        elif statements:
+            out.add("AWS-KMS-002", "high", arn, "key", {**base, "statements": statements})
+
+
+def _trails(inv: Mapping[str, Any], out: _Collector) -> None:
+    account_id = inv.get("account_id")
+    account_arn = (
+        f"arn:{_partition(inv)}:iam::{account_id}:root"
+        if isinstance(account_id, str) and _ACCOUNT_ID.match(account_id)
+        else None
+    )
+    trails = inv.get("trails")
+    if not isinstance(trails, list):
+        out.unknown("AWS-CT-001", account_arn, "account", "trails not read")
+        out.unknown("AWS-CT-002", None, "trail", "trails not read")
+        return
+    unique: dict[str, Mapping[str, Any]] = {}
+    for t in trails:
+        if isinstance(t, Mapping) and (t.get("arn") or t.get("name")):
+            unique.setdefault(str(t.get("arn") or t.get("name")), t)
+
+    covered = _or(
+        False,
+        *(
+            _and(
+                _flag(t.get("is_multi_region")),
+                _flag(t.get("is_logging")),
+                _flag(t.get("has_management_events")),
+            )
+            for t in unique.values()
+        ),
+    )
+    if covered is False:
+        if account_arn is None:
+            out.unknown("AWS-CT-001", None, "account", "account id not read")
+        else:
+            summary = [
+                {
+                    "name": t.get("name"),
+                    "home_region": t.get("home_region"),
+                    "is_multi_region": t.get("is_multi_region"),
+                    "is_logging": t.get("is_logging"),
+                    "has_management_events": t.get("has_management_events"),
+                }
+                for _, t in sorted(unique.items())
+            ]
+            out.add("AWS-CT-001", "high", account_arn, "account", {"trails": summary})
+    elif covered is None:
+        out.unknown("AWS-CT-001", account_arn, "account", "trail settings not read")
+
+    for subject, t in sorted(unique.items()):
+        logging_on = _flag(t.get("is_logging"))
+        validation = _flag(t.get("log_file_validation"))
+        if logging_on is None:
+            out.unknown("AWS-CT-002", subject, "trail", "trail status not read")
+        elif logging_on and validation is None:
+            out.unknown("AWS-CT-002", subject, "trail", "log file validation not read")
+        elif logging_on and validation is False:
+            details = {
+                "name": t.get("name"),
+                "home_region": t.get("home_region"),
+                "is_logging": True,
+                "log_file_validation": False,
+            }
+            out.add("AWS-CT-002", "low", subject, "trail", details)
+
+
+# ---------------------------------------------------------------- rules v2: effective access
+
+
+def _row_dict(row: Any) -> Mapping[str, Any] | None:
+    if isinstance(row, Mapping):
+        return row
+    to_dict = getattr(row, "to_dict", None)
+    return to_dict() if callable(to_dict) else None
+
+
+def _access_rules(inv: Mapping[str, Any], reach: Iterable[Any], out: _Collector) -> set[str]:
+    """AWS-ACCESS-001/002 from the engine's rows; returns the buckets AWS-ACCESS-001 fired on."""
+    account_pab = _block_settings((inv.get("account") or {}).get("s3_public_access_block"))
+    buckets = {
+        b.get("arn") or f"arn:aws:s3:::{b.get('name')}": b
+        for b in inv.get("buckets") or []
+        if isinstance(b, Mapping)
+    }
+    by_bucket: dict[str, list[Mapping[str, Any]]] = {}
+    for raw in reach:
+        row = _row_dict(raw)
+        if row and isinstance(row.get("bucket_arn"), str) and row.get("can_read") is True:
+            by_bucket.setdefault(row["bucket_arn"], []).append(row)
+
+    fired: set[str] = set()
+    for bucket_arn in sorted(by_bucket):
+        rows = sorted(by_bucket[bucket_arn], key=lambda r: str(r.get("principal_arn")))
+        anyone = [
+            r
+            for r in rows
+            if r.get("principal_kind") == "anyone" and r.get("decision") == "allowed"
+        ]
+        if anyone:
+            b = buckets.get(bucket_arn) or {}
+            restricted = _or(
+                _setting(_block_settings(b.get("public_access_block")), "restrict_public_buckets"),
+                _setting(account_pab, "restrict_public_buckets"),
+            )
+            if restricted is False:
+                r = anyone[0]
+                details = {
+                    "principal": "*",
+                    "can_write": r.get("can_write") is True,
+                    "via": list(r.get("via") or []),
+                    "policy_keys": list(r.get("policy_keys") or []),
+                    "limits": dict(r.get("limits") or {}),
+                    "confidence": r.get("confidence"),
+                }
+                out.add("AWS-ACCESS-001", "high", bucket_arn, "bucket", details)
+                fired.add(bucket_arn)
+            elif restricted is None:
+                out.unknown(
+                    "AWS-ACCESS-001", bucket_arn, "bucket", "public access block settings not read"
+                )
+
+        external = [r for r in rows if r.get("principal_kind") == "external_account"]
+        if external:
+            accounts = [
+                {
+                    "principal_arn": r.get("principal_arn"),
+                    "account_id": _principal_account(str(r.get("principal_arn") or "")),
+                    "can_write": r.get("can_write") is True,
+                    "decision": r.get("decision"),
+                    "confidence": r.get("confidence"),
+                    "via": list(r.get("via") or []),
+                }
+                for r in external
+            ]
+            details = {
+                "accounts": accounts,
+                "conditional": all(r.get("decision") != "allowed" for r in external),
+            }
+            out.add("AWS-ACCESS-002", "medium", bucket_arn, "bucket", details)
+    return fired
+
+
+def _replace_public_bucket_rules(out: _Collector, buckets: set[str]) -> None:
+    """AWS-ACCESS-001 is the stronger proof: drop AWS-S3-001 (and AWS-S3-002, which only
+    fires on buckets that are not already public) for the same bucket."""
+    if not buckets:
+        return
+    replaced = ("AWS-S3-001", "AWS-S3-002")
+    out.findings = [
+        f for f in out.findings if not (f.rule_id in replaced and f.subject_arn in buckets)
+    ]
+    out.unknowns = [
+        u for u in out.unknowns if not (u.rule_id in replaced and u.subject_arn in buckets)
+    ]
+
+
+# ---------------------------------------------------------------- entry points
+
+
+def evaluate_all(
+    inventory: Mapping[str, Any], *, now: datetime, reach: Iterable[Any] | None = None
+) -> Evaluation:
+    """Findings and the checks that could not be made, both in a stable order.
+
+    reach: the effective access engine's rows (ReachRow objects or their dicts) for this
+    inventory. When given, the ACCESS rules run; when None they are skipped.
+    """
     if now.tzinfo is None:
         now = now.replace(tzinfo=UTC)
     out = _Collector()
@@ -652,6 +952,12 @@ def evaluate_all(inventory: Mapping[str, Any], *, now: datetime) -> Evaluation:
     _users(inventory, now, out)
     _roles(inventory, out)
     _root(inventory, out)
+    if _schema_version(inventory) >= 2:
+        _rds(inventory, out)
+        _kms(inventory, out)
+        _trails(inventory, out)
+    if reach is not None:
+        _replace_public_bucket_rules(out, _access_rules(inventory, reach, out))
     findings = sorted(
         out.findings,
         key=lambda f: (SEVERITY_RANK[f.severity], f.rule_id, f.subject_arn, f.dedup_subject),
@@ -663,9 +969,11 @@ def evaluate_all(inventory: Mapping[str, Any], *, now: datetime) -> Evaluation:
     return Evaluation(findings=findings, unknowns=unknowns)
 
 
-def evaluate(inventory: dict, *, now: datetime) -> list[CloudFinding]:
-    """Every finding the AWS rules produce for one inventory (schema_version 1).
+def evaluate(
+    inventory: dict, *, now: datetime, reach: Iterable[Any] | None = None
+) -> list[CloudFinding]:
+    """Every finding the AWS rules produce for one inventory (schema_version 1 or 2).
 
     Same input, same list in the same order: high first, then by rule id and subject.
     """
-    return evaluate_all(inventory, now=now).findings
+    return evaluate_all(inventory, now=now, reach=reach).findings

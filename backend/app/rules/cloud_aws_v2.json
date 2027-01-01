@@ -1,0 +1,196 @@
+{
+  "ruleset": "cloud_aws",
+  "version": "2",
+  "rules": [
+    {
+      "id": "AWS-S3-001",
+      "version": "1",
+      "title": "Bucket is public",
+      "subject": "bucket",
+      "severity": "high",
+      "maps_to": "DS-005",
+      "description": "The bucket's policy is public or its ACL grants access to everyone, and public access is not blocked for it at the bucket or the account level. Anyone on the internet may be able to read or change what is in it.",
+      "fix": "Turn on Block Public Access for the bucket (or for the whole account), then remove the public statement from the bucket policy and the public grant from the bucket ACL."
+    },
+    {
+      "id": "AWS-S3-002",
+      "version": "1",
+      "title": "Public access not fully blocked",
+      "subject": "bucket",
+      "severity": "medium",
+      "maps_to": "DS-005",
+      "description": "Neither the bucket nor the account turns on all four Block Public Access settings, so a later policy or ACL change could make the bucket public.",
+      "fix": "Turn on all four Block Public Access settings for the account, or for this bucket if the account must allow public buckets elsewhere."
+    },
+    {
+      "id": "AWS-S3-003",
+      "version": "1",
+      "title": "Versioning off",
+      "subject": "bucket",
+      "severity": "low",
+      "maps_to": null,
+      "description": "Versioning is not enabled, so an overwritten or deleted object cannot be recovered.",
+      "fix": "Enable versioning on the bucket, and add a lifecycle rule that expires old versions to control cost."
+    },
+    {
+      "id": "AWS-S3-004",
+      "version": "1",
+      "title": "Access logging off",
+      "subject": "bucket",
+      "severity": "low",
+      "maps_to": null,
+      "description": "Server access logging is off, so there is no record of who read or changed objects in the bucket.",
+      "fix": "Enable server access logging to a separate log bucket, or turn on CloudTrail data events for this bucket."
+    },
+    {
+      "id": "AWS-IAM-001",
+      "version": "1",
+      "title": "Full admin access",
+      "subject": "identity",
+      "severity": "high",
+      "maps_to": "DS-003",
+      "description": "A policy attached to this user or role, directly, inline or through a group, allows every action on every resource (for example AdministratorAccess). Anyone who gets its credentials controls the whole account.",
+      "fix": "Replace the admin policy with one that allows only the actions and resources this identity needs. Keep full admin for a small number of people who sign in with MFA."
+    },
+    {
+      "id": "AWS-IAM-002",
+      "version": "1",
+      "title": "Role can be assumed too broadly",
+      "subject": "role",
+      "severity": "high_if_anyone_medium_if_other_account",
+      "maps_to": "DS-003",
+      "description": "The role's trust policy lets anyone assume it, or lets another AWS account assume it without an external ID condition.",
+      "fix": "Name only the accounts or roles that need this role in its trust policy, and require an sts:ExternalId condition for every third-party account."
+    },
+    {
+      "id": "AWS-IAM-003",
+      "version": "1",
+      "title": "Unused access key",
+      "subject": "access_key",
+      "severity": "medium",
+      "maps_to": "DS-004",
+      "description": "An active access key was never used and is more than 90 days old, or was last used more than 90 days ago. A key nobody uses is a credential that can leak without anyone noticing.",
+      "fix": "Deactivate the key, wait to confirm nothing breaks, then delete it."
+    },
+    {
+      "id": "AWS-IAM-004",
+      "version": "1",
+      "title": "Old access key",
+      "subject": "access_key",
+      "severity": "low",
+      "maps_to": "DS-004",
+      "description": "An active access key is more than 90 days old. The longer a key lives, the more places it may have been copied to.",
+      "fix": "Create a new key, switch the applications that use it, then deactivate and delete the old key. Prefer roles or short-lived credentials where you can."
+    },
+    {
+      "id": "AWS-IAM-005",
+      "version": "1",
+      "title": "Console user without MFA",
+      "subject": "user",
+      "severity": "medium",
+      "maps_to": "DS-003",
+      "description": "The user can sign in to the AWS console with a password and has no MFA device, so a leaked password is enough to get in.",
+      "fix": "Turn on MFA for the user, or remove the console password if the user does not need the console."
+    },
+    {
+      "id": "AWS-ROOT-001",
+      "version": "1",
+      "title": "Root account risk",
+      "subject": "account",
+      "severity": "high",
+      "maps_to": "DS-003",
+      "description": "The root user has active access keys or no MFA. Root can do anything in the account and cannot be limited by IAM policies.",
+      "fix": "Delete the root user's access keys and turn on MFA for root. Use IAM users or roles for everyday work."
+    },
+    {
+      "id": "AWS-RDS-001",
+      "version": "2",
+      "title": "Database reachable from the internet",
+      "subject": "database",
+      "severity": "high",
+      "maps_to": "DS-005",
+      "description": "The database instance is marked publicly accessible, so it gets a public address and anyone on the internet who can reach its port can try to sign in.",
+      "fix": "Turn off Publicly accessible for the instance and reach it through a private network, a bastion or RDS Proxy. Keep its security group closed to 0.0.0.0/0."
+    },
+    {
+      "id": "AWS-RDS-002",
+      "version": "2",
+      "title": "Database storage not encrypted",
+      "subject": "database",
+      "severity": "medium",
+      "maps_to": "DS-002",
+      "description": "The database's storage, snapshots and backups are not encrypted at rest.",
+      "fix": "Take a snapshot, copy it with encryption turned on (a customer managed KMS key is best), restore a new instance from the encrypted copy and move traffic to it."
+    },
+    {
+      "id": "AWS-RDS-003",
+      "version": "2",
+      "title": "Database has no automatic backups",
+      "subject": "database",
+      "severity": "medium",
+      "maps_to": null,
+      "description": "Automatic backups are off (retention 0 days), so the database cannot be restored to a point in time after a mistake or an attack.",
+      "fix": "Set the backup retention period to at least 7 days."
+    },
+    {
+      "id": "AWS-KMS-001",
+      "version": "2",
+      "title": "Key rotation off",
+      "subject": "key",
+      "severity": "low",
+      "maps_to": null,
+      "description": "Automatic yearly rotation is off for this enabled customer managed key, so the same key material stays in use for ever.",
+      "fix": "Turn on automatic key rotation for the key."
+    },
+    {
+      "id": "AWS-KMS-002",
+      "version": "2",
+      "title": "Key usable by anyone",
+      "subject": "key",
+      "severity": "high",
+      "maps_to": "DS-005",
+      "description": "The key policy allows Principal \"*\" with no condition, so any AWS principal, in any account, may be able to use the key to decrypt data protected by it.",
+      "fix": "Replace \"*\" in the key policy with the accounts and roles that need the key, or add conditions such as kms:CallerAccount or aws:PrincipalOrgID."
+    },
+    {
+      "id": "AWS-CT-001",
+      "version": "2",
+      "title": "No trail records all regions",
+      "subject": "account",
+      "severity": "high",
+      "maps_to": null,
+      "description": "No CloudTrail trail is logging management events in every region, so actions in some regions leave no record.",
+      "fix": "Create a multi-region trail that logs management events (or turn on an organization trail) and make sure it is logging."
+    },
+    {
+      "id": "AWS-CT-002",
+      "version": "2",
+      "title": "Trail log validation off",
+      "subject": "trail",
+      "severity": "low",
+      "maps_to": null,
+      "description": "Log file validation is off for a logging trail, so a changed or deleted log file cannot be detected.",
+      "fix": "Turn on log file validation for the trail."
+    },
+    {
+      "id": "AWS-ACCESS-001",
+      "version": "2",
+      "title": "Bucket readable by anyone",
+      "subject": "bucket",
+      "severity": "high",
+      "maps_to": "DS-005",
+      "description": "The effective access check shows that anyone on the internet can read objects in the bucket: a bucket policy grants it without a condition and nothing denies or blocks it. This replaces 'Bucket is public' for the same bucket.",
+      "fix": "Remove the statement that grants \"*\" from the bucket policy, and turn on Block Public Access for the bucket or the account."
+    },
+    {
+      "id": "AWS-ACCESS-002",
+      "version": "2",
+      "title": "Bucket readable by another AWS account",
+      "subject": "bucket",
+      "severity": "medium",
+      "maps_to": "DS-005",
+      "description": "The effective access check shows that another AWS account can read objects in the bucket through the bucket policy.",
+      "fix": "Remove the other account from the bucket policy if it no longer needs access, or narrow the grant to the role and prefix it needs."
+    }
+  ]
+}
