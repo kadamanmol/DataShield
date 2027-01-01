@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -126,14 +127,14 @@ func TestInstallUninstallRoundTrip(t *testing.T) {
 			if b, _ := os.ReadFile(res.Backup); string(b) != orig {
 				t.Fatal("backup differs from the original")
 			}
-			if fi, _ := os.Stat(res.Backup); fi.Mode().Perm() != 0o600 {
+			if fi, _ := os.Stat(res.Backup); runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
 				t.Fatalf("backup mode %v", fi.Mode())
 			}
 			wrapped, _ := os.ReadFile(path)
 			if !json.Valid(wrapped) {
 				t.Fatalf("not JSON:\n%s", wrapped)
 			}
-			if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o644 {
+			if fi, _ := os.Stat(path); runtime.GOOS != "windows" && fi.Mode().Perm() != 0o644 {
 				t.Fatalf("config mode changed to %v", fi.Mode())
 			}
 			checkWrappers(t, tool, wrapped, wantWrapped[tool])
@@ -352,6 +353,9 @@ func TestSymlinkedConfigStaysALink(t *testing.T) {
 	link := discovery.MCPConfigPath(home, discovery.ToolCursor)
 	_ = os.MkdirAll(filepath.Dir(link), 0o755)
 	if err := os.Symlink(dots, link); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skip("creating symlinks needs extra rights on Windows")
+		}
 		t.Fatal(err)
 	}
 	if _, err := Install(Options{Home: home, ToolID: discovery.ToolCursor, All: true, AgentPath: agent, Now: fixedNow}); err != nil {

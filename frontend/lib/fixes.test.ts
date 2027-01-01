@@ -74,6 +74,7 @@ describe("fix labels", () => {
 
   it("describes a subject given as text or as a risk's subject", () => {
     expect(fixSubjectText("arn:aws:s3:::acme")).toBe("arn:aws:s3:::acme");
+    expect(fixSubjectText({ kind: "server", label: "Cursor · fs", tool_id: "cursor", server: "fs" })).toBe("Cursor · fs");
     expect(fixSubjectText({ kind: "folder", path: "/Users/dev", tool_id: "cursor", server: "fs" })).toBe(
       "cursor · fs · /Users/dev",
     );

@@ -90,6 +90,8 @@ export function fixSubjectText(subject: FixFinding["subject"]): string {
   if (subject == null) return "";
   if (typeof subject === "string") return subject;
   const s = subject as Record<string, unknown>;
+  // The backend sends a ready-made label for every subject; use it when present.
+  if (typeof s.label === "string" && s.label.length > 0) return s.label;
   const parts = [s.tool_id, s.server, s.path, s.arn, s.name].filter(
     (v): v is string => typeof v === "string" && v.length > 0,
   );
