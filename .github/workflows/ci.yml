@@ -92,6 +92,52 @@ jobs:
           test ! -e dist/pkg-expanded/Scripts
           if grep -Eq '<(pre|post)install' dist/pkg-expanded/PackageInfo; then echo "the package has install scripts" >&2; exit 1; fi
 
+  # The same agent on Linux: lint, vet for every target system, the tests (with the M6 fake home
+  # built in the Linux layout and scanned end to end) and the Linux and Windows builds.
+  agent-linux:
+    runs-on: ubuntu-latest
+    defaults:
+      run: {working-directory: data-plane/agent}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: {go-version-file: data-plane/agent/go.mod, cache: false}
+      - run: make lint
+      - name: Vet for macOS and Windows too
+        run: GOOS=darwin go vet ./... && GOOS=windows go vet ./...
+      - name: Tests (macOS-only tests skip themselves)
+        run: go test -count=1 -timeout 5m ./...
+      - run: make build-linux build-windows
+
+  # The agent on Windows: vet, the tests (Windows paths for real, the Credential Manager, the
+  # proxy's process tree and file lock, the fake home in the Windows layout) and the build.
+  agent-windows:
+    runs-on: windows-latest
+    defaults:
+      run: {working-directory: data-plane/agent, shell: bash}
+    steps:
+      # Keep LF endings: test data is compared byte for byte.
+      - name: No line-ending conversion
+        run: git config --global core.autocrlf false
+        working-directory: ${{ github.workspace }}
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: {go-version-file: data-plane/agent/go.mod, cache: false}
+      - run: go vet ./...
+      - name: Tests (including the real Credential Manager)
+        run: go test -count=1 -timeout 10m ./...
+        env: {DATASHIELD_CREDMAN_TEST: "1"}
+      - name: Build (amd64 and arm64)
+        run: |
+          if command -v make >/dev/null; then
+            make build-windows
+          else
+            for arch in amd64 arm64; do
+              CGO_ENABLED=0 GOOS=windows GOARCH=$arch go build -trimpath -o dist/datashield-agent-windows-$arch.exe ./cmd/datashield-agent
+            done
+          fi
+          ls -l dist
+
   frontend:
     runs-on: ubuntu-latest
     defaults:

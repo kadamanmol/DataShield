@@ -7,10 +7,7 @@
 // `mcp uninstall` to restore the original from these args alone.
 package mcpwrap
 
-import (
-	"path/filepath"
-	"strings"
-)
+import "strings"
 
 // NoArgsFlag marks a server whose config had no "args" key, so uninstall removes it again.
 const NoArgsFlag = "--no-args"
@@ -25,9 +22,14 @@ type Wrapped struct {
 }
 
 // IsAgent reports whether a program path names the DataShield agent (any build of it:
-// datashield-agent, datashield-agent-darwin-arm64).
+// datashield-agent, datashield-agent-darwin-arm64, C:\...\datashield-agent.exe). Both / and \
+// separate folders, so a Windows config reads the same on any computer.
 func IsAgent(command string) bool {
-	base := strings.ToLower(filepath.Base(strings.TrimSpace(command)))
+	base := strings.ToLower(strings.TrimSpace(command))
+	if i := strings.LastIndexAny(base, `/\`); i >= 0 {
+		base = base[i+1:]
+	}
+	base = strings.TrimSuffix(base, ".exe")
 	return base == "datashield-agent" || strings.HasPrefix(base, "datashield-agent-")
 }
 

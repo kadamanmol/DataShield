@@ -139,6 +139,7 @@ func TestCodeValueChecksKeepRandomValues(t *testing.T) {
 	}
 }
 
+// The macOS lists; TestDefaultSkipsPerOS covers Linux and Windows.
 func TestDefaultSkipsDownloadedCode(t *testing.T) {
 	home := t.TempDir()
 	mixed := newGen(9).s(alnum, 32)
@@ -198,7 +199,7 @@ func TestDefaultSkipsDownloadedCode(t *testing.T) {
 	writeFile(t, filepath.Join(home, "Library/Application Support/Firefox/Profiles/p.default/prefs.js"), "// prefs\n")
 
 	var reasons []string
-	opt := Options{Home: home, OnSkip: func(dir string, why SkipReason) {
+	opt := Options{goos: "darwin", Home: home, OnSkip: func(dir string, why SkipReason) {
 		rel, _ := filepath.Rel(home, dir)
 		reasons = append(reasons, rel+"="+string(why))
 	}}
@@ -218,16 +219,16 @@ func TestDefaultSkipsDownloadedCode(t *testing.T) {
 
 	// A root inside a skipped folder is still scanned.
 	root := filepath.Join(home, ".cache/uv/archive-v0")
-	if got := scanDir(t, Options{Home: home}, root); len(got) != 1 {
+	if got := scanDir(t, Options{goos: "darwin", Home: home}, root); len(got) != 1 {
 		t.Errorf("root inside a skipped folder: got %d findings, want 1", len(got))
 	}
 	// An empty SkipDirs scans everything, downloaded code included.
-	if got := scanDir(t, Options{Home: home, SkipDirs: []string{}}, home); len(got) != len(skipped)+len(kept) {
+	if got := scanDir(t, Options{goos: "darwin", Home: home, SkipDirs: []string{}}, home); len(got) != len(skipped)+len(kept) {
 		t.Errorf("empty SkipDirs: got %d findings, want %d", len(got), len(skipped)+len(kept))
 	}
 	// ExtraSkipDirs adds to the defaults and is reported as custom.
 	var custom int
-	opt = Options{Home: home, ExtraSkipDirs: []string{"Library/Containers"}, OnSkip: func(_ string, why SkipReason) {
+	opt = Options{goos: "darwin", Home: home, ExtraSkipDirs: []string{"Library/Containers"}, OnSkip: func(_ string, why SkipReason) {
 		if why == SkipCustom {
 			custom++
 		}

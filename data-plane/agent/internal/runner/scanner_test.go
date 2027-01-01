@@ -11,11 +11,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"datashield/agent/internal/ai"
 	"datashield/agent/internal/client"
 	"datashield/agent/internal/config"
 	"datashield/agent/internal/discovery"
@@ -38,16 +40,26 @@ func (c *fakeClock) Advance(d time.Duration) {
 	c.t = c.t.Add(d)
 }
 
+// testHome is an absolute path on every system (C:\h on Windows); hp joins a slash path to it.
+var testHome = func() string {
+	if runtime.GOOS == "windows" {
+		return `C:\h`
+	}
+	return "/h"
+}()
+
+func hp(rel string) string { return filepath.Join(testHome, filepath.FromSlash(rel)) }
+
 var stubReport = discovery.Report{Tools: []discovery.Tool{{
-	ID: "claude-desktop", Name: "Claude Desktop", ConfigPath: "/h/config.json",
+	ID: "claude-desktop", Name: "Claude Desktop", ConfigPath: hp("config.json"),
 	Servers: []discovery.Server{{Name: "filesystem", Command: "npx", Reaches: []discovery.Reach{
-		{Path: "/h/projects", Write: true, How: "mcp-filesystem-args"},
-		{Path: "/h/projects/", Write: false, How: "mcp-path-arg"}, // same folder, scanned once
+		{Path: hp("projects"), Write: true, How: "mcp-filesystem-args"},
+		{Path: hp("projects") + string(filepath.Separator), Write: false, How: "mcp-path-arg"}, // same folder, scanned once
 	}}},
 }}}
 
 func stubFinding(key []byte) secrets.Finding {
-	return secrets.Finding{Path: "/h/projects/.env", Line: 2, RuleID: "github-token",
+	return secrets.Finding{Path: hp("projects/.env"), Line: 2, RuleID: "github-token",
 		Fingerprint: strings.Repeat("ab", 32), Severity: "high"}
 }
 
@@ -71,7 +83,7 @@ func newScanSetup(t *testing.T) *scanSetup {
 	st := &scanSetup{srv: cs, keys: &keystore.Memory{}, clock: clock,
 		waits: &[]time.Duration{}, keysIn: &[][]byte{}, roots: &[][]string{}}
 	st.s = &Scanner{
-		Env:  discovery.Env{Home: "/h"},
+		Env:  discovery.Env{Home: testHome},
 		Keys: st.keys,
 		Uploader: &upload.Uploader{Client: client.New(srv.URL), Key: key, CredentialID: "cred-1", DeviceID: "dev-1",
 			Log: quietLog(), Sleep: func(context.Context, time.Duration) error { return nil }},
@@ -100,7 +112,7 @@ func TestScanOnceUploadsOneCompleteBatch(t *testing.T) {
 	if !out.KeyCreated || len((*st.keysIn)[0]) != keystore.FingerprintKeySize {
 		t.Fatal("fingerprint key not made on first scan")
 	}
-	if got := (*st.roots)[0]; len(got) != 1 || got[0] != "/h/projects" {
+	if got := (*st.roots)[0]; len(got) != 1 || got[0] != hp("projects") {
 		t.Fatalf("roots %v", got)
 	}
 	if out.Took != 10*time.Minute {
@@ -332,7 +344,7 @@ func TestRunAllStopsBothJobsWhenRevoked(t *testing.T) {
 			<-ctx.Done()
 			return ctx.Err()
 		}}
-	s := &Scanner{Env: discovery.Env{Home: "/h"}, Keys: ks, Log: quietLog(),
+	s := &Scanner{Env: discovery.Env{Home: testHome}, Keys: ks, Log: quietLog(),
 		Uploader: &upload.Uploader{Client: c, Key: key, CredentialID: cfg.CredentialID, DeviceID: cfg.DeviceID, Log: quietLog(), Sleep: func(context.Context, time.Duration) error { return nil }},
 		Discover: func(discovery.Env) (discovery.Report, error) { return stubReport, nil },
 		// Upload only after the first heartbeat, so the refused upload can't stop everything
@@ -359,7 +371,7 @@ func TestRunAllStopsBothJobsWhenRevoked(t *testing.T) {
 func TestRealDiscoveryAndScanMatchContract(t *testing.T) {
 	home := t.TempDir()
 	proj := filepath.Join(home, "projects")
-	cfgDir := filepath.Join(home, "Library", "Application Support", "Claude")
+	cfgDir := filepath.Dir(discovery.MCPConfigPath(home, discovery.ToolClaudeDesktop))
 	for _, d := range []string{proj, cfgDir} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			t.Fatal(err)
@@ -398,16 +410,16 @@ func TestScanPassesHomeAndSkipSettings(t *testing.T) {
 	st.s.Settings = config.ScanSettings{SkipDirs: []string{"vendor"}}
 	st.s.ScanFiles = func(_ context.Context, _ []string, opt secrets.Options) ([]secrets.Finding, error) {
 		got = opt
-		opt.OnSkip("/h/.cache/uv", secrets.SkipDownloaded)
-		opt.OnSkip("/h/projects/.git", secrets.SkipHousekeeping)
-		opt.OnSkip("/h/projects/vendor", secrets.SkipCustom)
+		opt.OnSkip(hp(".cache/uv"), secrets.SkipDownloaded)
+		opt.OnSkip(hp("projects/.git"), secrets.SkipHousekeeping)
+		opt.OnSkip(hp("projects/vendor"), secrets.SkipCustom)
 		return nil, nil
 	}
 	out, err := st.s.Once(context.Background(), ScanOptions{DryRun: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Home != "/h" || got.SkipDirs != nil || len(got.ExtraSkipDirs) != 1 || got.ExtraSkipDirs[0] != "vendor" {
+	if got.Home != testHome || got.SkipDirs != nil || len(got.ExtraSkipDirs) != 1 || got.ExtraSkipDirs[0] != "vendor" {
 		t.Fatalf("options %+v", got)
 	}
 	if len(out.Skipped) != 3 || out.SkippedCount(secrets.SkipDownloaded) != 1 || out.SkippedCount(secrets.SkipCustom) != 1 {
@@ -454,5 +466,38 @@ func TestAfterUploadRunsAfterTheUploadAndCannotFailTheScan(t *testing.T) {
 	st.srv.SetRevoked(true)
 	if _, err := st.s.Once(context.Background(), ScanOptions{}); err == nil || calls != 1 {
 		t.Fatalf("a failed upload must not be followed by AfterUpload: %v, %d", err, calls)
+	}
+}
+
+// Photos and the AI checks use Apple's frameworks: on Windows and Linux they are off without
+// looking for their helpers, and the outcome says why.
+func TestPhotosAndAIAreMacOSOnly(t *testing.T) {
+	for _, goos := range []string{"linux", "windows"} {
+		st := newScanSetup(t)
+		st.s.goos = goos
+		out, err := st.s.Once(context.Background(), ScanOptions{DryRun: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !out.NotMacOS || out.Photos != PhotosOffOS || out.AIChecks != ai.StatusOffDevice {
+			t.Errorf("%s: NotMacOS=%v photos=%s ai=%s", goos, out.NotMacOS, out.Photos, out.AIChecks)
+		}
+	}
+	st := newScanSetup(t)
+	st.s.goos = "darwin"
+	out, err := st.s.Once(context.Background(), ScanOptions{DryRun: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.NotMacOS || out.Photos == PhotosOffOS {
+		t.Errorf("darwin: NotMacOS=%v photos=%s", out.NotMacOS, out.Photos)
+	}
+	// Settings still win, and injected helpers still run (tests of the AI layer use them).
+	st = newScanSetup(t)
+	st.s.goos = "linux"
+	st.s.Settings.SkipPhotos = true
+	st.s.Settings.AIOff = true
+	if out, _ := st.s.Once(context.Background(), ScanOptions{DryRun: true}); out.Photos != PhotosOffConfig || out.AIChecks != ai.StatusOffSettings {
+		t.Errorf("settings: photos=%s ai=%s", out.Photos, out.AIChecks)
 	}
 }

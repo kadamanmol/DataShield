@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"datashield/agent/internal/discovery"
 )
 
 // An AI tool that rewrites its config after `mcp install` (Claude Code does, while it runs)
@@ -14,7 +16,7 @@ func TestMCPStatusWarnsWhenAToolUndoesTheInstall(t *testing.T) {
 	isolate(t)
 	useAgentPath(t)
 	home, _ := fakeHome(t)
-	cfg := filepath.Join(home, "Library", "Application Support", "Claude", "claude_desktop_config.json")
+	cfg := discovery.MCPConfigPath(home, discovery.ToolClaudeDesktop)
 	orig, _ := os.ReadFile(cfg)
 	var out, errOut bytes.Buffer
 	if code := realMain([]string{"mcp", "install", "--tool", "claude-desktop", "--server", "filesystem", "--home", home}, &out, &errOut); code != 0 {

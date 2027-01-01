@@ -1,6 +1,6 @@
 # DataShield device agent
 
-A small Go program that runs on a Mac. It enrolls the device with the DataShield control plane,
+A small Go program that runs on a Mac (and on Windows and Linux, see "Windows and Linux"). It enrolls the device with the DataShield control plane,
 sends a signed heartbeat every 5 minutes, and every 6 hours finds the AI tools on the device
 (Claude Desktop, Cursor, Claude Code), scans the folders they can reach for secrets and uploads
 what it found (M2 to M5).
@@ -15,8 +15,8 @@ No third-party Go dependencies: only the standard library.
 | --- | --- |
 | `cmd/datashield-agent` | The command: `enroll`, `run`, `discover`, `scan`, `status`, `mcp`, `version` |
 | `internal/devicetoken` | Signs short-lived EdDSA device tokens (2 min lifetime; the server allows 5) |
-| `internal/keystore` | Keeps the Ed25519 device key and the fingerprint key in the macOS login Keychain (`dev.datashield.agent`) |
-| `internal/config` | Settings file `~/Library/Application Support/DataShield/agent.json` (no secrets, mode 0600) |
+| `internal/keystore` | Keeps the Ed25519 device key and the fingerprint key in the macOS login Keychain (`dev.datashield.agent`), Windows Credential Manager or the Linux Secret Service |
+| `internal/config` | Settings file `agent.json` in `~/Library/Application Support/DataShield` (Windows `%APPDATA%\DataShield`, Linux `~/.config/DataShield`; no secrets, mode 0600) |
 | `internal/client` | HTTP client for `/v1/devices/enroll`, `/v1/devices/heartbeat` and `/v1/devices/findings` |
 | `internal/discovery` | Finds the AI tools and the folders their MCP servers (and built-in agents) reach |
 | `internal/secrets` | Scans those folders for secrets; reports rule, path, line and a keyed fingerprint, never the value |
@@ -257,11 +257,50 @@ minutes a scan), the scan carries on with its rules. The upload says whether the
 Build and install the helper on the Mac as [`ml/README.md`](ml/README.md) says. It is not
 built in CI.
 
+## Windows and Linux
+
+The same agent builds for Windows and Linux (`make build-windows`, `make build-linux`: amd64 and
+arm64 each, unsigned). What differs:
+
+| | macOS | Windows | Linux |
+| --- | --- | --- | --- |
+| Claude Desktop config | `~/Library/Application Support/Claude/` | `%APPDATA%\Claude\` | `~/.config/Claude/` (`$XDG_CONFIG_HOME`) |
+| Cursor | `~/.cursor/mcp.json`; workspaces in `~/Library/Application Support/Cursor/User` | `%USERPROFILE%\.cursor\mcp.json`; `%APPDATA%\Cursor\User` | `~/.cursor/mcp.json`; `~/.config/Cursor/User` |
+| Claude Code | `~/.claude.json`, `~/.claude/settings.json` | the same under `%USERPROFILE%` | the same |
+| Keys | login Keychain | Credential Manager, generic credentials `DataShield Agent/device-key` and `/fingerprint-key` (advapi32, no cgo) | Secret Service through `secret-tool` when installed and answering; otherwise `~/.config/DataShield/keys.json` (0600), with a one-time warning that a file is less protected |
+| Default skips | `Library/Caches`, SDKs | `AppData\Local\Temp`, `.cache`, package caches, `AppData\Local\Programs` | `~/.cache`, Trash, snap and flatpak folders |
+| Photos, AI checks | with the Swift helpers | off: "Photos: not read (macOS only)", "AI checks: off (macOS only)" | the same as Windows |
+
+`%APPDATA%` and `$XDG_CONFIG_HOME` count only when the home folder scanned is the user's own;
+`--home DIR` always uses the default places under DIR.
+
+Windows paths in configs may use `\` or `/`, a drive letter (`C:\`, `c:/`), `~`,
+`%USERPROFILE%`, `%APPDATA%` or `%LOCALAPPDATA%`; another `%VAR%` is left out with a warning.
+Cursor's `file:///c%3A/...` URIs, `npx.cmd`/`.exe` programs and Docker `C:\x:/y` or `/c/x:/y`
+mounts are understood. The root of any drive counts as the whole disk (scanned as the home
+folder, like `/`).
+
+The MCP proxy on Windows starts the server in its own process group inside a job object:
+Ctrl-C, Ctrl-Break or closing the console sends the server Ctrl-Break, and its whole process
+tree is ended if it is still running 5 seconds later; anything it leaves running ends when the
+proxy exits or is killed. The event queue is locked with `LockFileEx` (flock on macOS and
+Linux). `mcp install` recognises `datashield-agent.exe`.
+
+The device reports `windows` or `linux` as its platform, with the release (`Windows 11 23H2
+(build 22631)` from the registry, or `PRETTY_NAME` from `/etc/os-release`).
+
+Tests: the Windows layout and path handling are tested on every system through a simulated
+Windows (`internal/discovery/platform.go`), and for real in CI's `agent-windows` job, which also
+round-trips the real Credential Manager (`DATASHIELD_CREDMAN_TEST=1`). The Linux Secret Service
+test runs only with `DATASHIELD_SECRET_SERVICE_TEST=1`. `internal/runner/fixture_e2e_test.go`
+builds the M6 fake home in the running system's layout (`build_fixture.py --layout`) and checks
+a real discovery and scan against its `expected.json`.
+
 ## Fingerprint key
 
 A fingerprint is `hex(HMAC-SHA256(key, rule_id + ":" + secret))`. The key is 32 random bytes made
 on the first scan and kept in the login Keychain as a second item (service `dev.datashield.agent`,
-account `fingerprint-key`), never in the settings file and never sent. The same secret gets the
+account `fingerprint-key`; on Windows and Linux next to the device key, see above), never in the settings file and never sent. The same secret gets the
 same fingerprint on this device across scans, so the server can tell a moved secret from a new
 one; without the key nobody can test a guess against it or match it across devices. Deleting the
 item makes every secret look new on the next scan. `scan --dry-run` uses the stored key if there
@@ -347,7 +386,14 @@ installs the agent, it needs a paid Apple Developer membership and these steps, 
 
 ## Known gaps
 
-- Only macOS has a key store; other platforms build but cannot enroll.
+- Windows and Linux have no background service or installer yet (macOS: `packaging/macos`), and
+  their builds are unsigned.
+- On Windows, Claude Desktop installed from the Microsoft Store may keep its config in a
+  virtualized `%LOCALAPPDATA%\Packages\...` folder, which is not read.
+- On Windows a process the MCP server starts in the instant before it joins the proxy's job
+  object is not ended with it.
+- On Linux, a keyring that is locked when the agent runs (no one logged in) makes the keys
+  unreadable until it is unlocked; the file fallback is used only when `secret-tool` fails.
 - A `scan` started by hand while `run` is scanning is not blocked (the no-overlap guard is per
   process); both batches are valid, the later one wins.
 - The AI checks' helper is built by hand on a Mac; the agent's tests use a stand-in for it.

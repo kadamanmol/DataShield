@@ -32,7 +32,7 @@ func TestDiscoverSeesThroughWrappedServers(t *testing.T) {
 		"agent-cli": map[string]any{"command": agent, "args": []string{"scan"}},
 	}}
 	raw, _ := json.Marshal(cfg)
-	path := filepath.Join(home, claudeDesktopConfig)
+	path := MCPConfigPath(home, ToolClaudeDesktop)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}

@@ -9,10 +9,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"datashield/agent/internal/config"
+	"datashield/agent/internal/discovery"
 	"datashield/agent/internal/keystore"
 	"datashield/agent/internal/upload/contracttest"
 )
@@ -41,7 +43,14 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-const testAgent = "/opt/datashield/datashield-agent"
+// testAgent is an absolute agent path on every system; on Windows written with / so it reads
+// the same inside a JSON config.
+var testAgent = func() string {
+	if runtime.GOOS == "windows" {
+		return "C:/DataShield/datashield-agent.exe"
+	}
+	return "/opt/datashield/datashield-agent"
+}()
 
 func useAgentPath(t *testing.T) {
 	old := agentPath
@@ -53,7 +62,7 @@ func TestMCPInstallStatusUninstall(t *testing.T) {
 	isolate(t)
 	useAgentPath(t)
 	home, _ := fakeHome(t)
-	cfg := filepath.Join(home, "Library", "Application Support", "Claude", "claude_desktop_config.json")
+	cfg := discovery.MCPConfigPath(home, discovery.ToolClaudeDesktop)
 	orig, _ := os.ReadFile(cfg)
 	var out, errOut bytes.Buffer
 	if code := realMain([]string{"mcp", "install", "--tool", "claude-desktop", "--all", "--home", home}, &out, &errOut); code != 0 {
@@ -141,7 +150,7 @@ func TestMCPRunQueuesEventsAndScanUploadsThem(t *testing.T) {
 	if err != nil || bytes.Contains(queue, []byte(secret)) || bytes.Contains(queue, []byte("key ")) || bytes.Count(queue, []byte("\n")) != 1 {
 		t.Fatalf("queue %q %v", queue, err)
 	}
-	if fi, _ := os.Stat(filepath.Join(filepath.Dir(cfgPath), "mcp-events.jsonl")); fi.Mode().Perm() != 0o600 {
+	if fi, _ := os.Stat(filepath.Join(filepath.Dir(cfgPath), "mcp-events.jsonl")); runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
 		t.Fatalf("queue mode %v", fi.Mode())
 	}
 

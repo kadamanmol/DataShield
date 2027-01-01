@@ -1,8 +1,13 @@
-// Package keystore keeps the device's Ed25519 private key and its fingerprint key.
+// Package keystore keeps the device's Ed25519 private key and its fingerprint key. They are never
+// written to the settings file.
 //
-// On macOS the keys are stored in the login Keychain through the system `security` tool, so they are
-// encrypted at rest and never written to the settings file. Other platforms are not supported
-// yet; tests use the in-memory store.
+//   - macOS: the login Keychain, through the system `security` tool (keychain_darwin.go).
+//   - Windows: the user's Credential Manager, through advapi32 (credman_windows.go).
+//   - Linux: the Secret Service (GNOME Keyring, KWallet) through `secret-tool` when it is
+//     installed and answers; otherwise a file readable only by the user, keys.json next to the
+//     settings file, with a one-time warning that it is less protected (secretstore.go).
+//
+// Other systems are not supported; tests use the in-memory store.
 package keystore
 
 import (
@@ -10,6 +15,15 @@ import (
 	"errors"
 	"sync"
 )
+
+// Names of the two stored items (Keychain accounts, Credential Manager and Secret Service names).
+const (
+	service            = "dev.datashield.agent"
+	account            = "device-key"
+	fingerprintAccount = "fingerprint-key"
+)
+
+var errItemNotFound = errors.New("keystore: item not found")
 
 // ErrNotFound means no key is stored.
 var ErrNotFound = errors.New("keystore: no device key stored")

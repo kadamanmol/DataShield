@@ -5,22 +5,22 @@ import (
 	"errors"
 	"io/fs"
 	"net/url"
-	"os"
-	"path/filepath"
 	"strings"
 )
 
 // Cursor is built on VS Code and keeps VS Code's per-workspace storage: one folder per window
-// ever opened, under ~/Library/Application Support/Cursor/User/workspaceStorage/<hash>/, each with
-// a workspace.json that says what the window had open:
+// ever opened, under <Cursor user folder>/workspaceStorage/<hash>/ (macOS ~/Library/Application
+// Support/Cursor/User, Windows %APPDATA%\Cursor\User, Linux ~/.config/Cursor/User), each with a
+// workspace.json that says what the window had open:
 //
 //	{"folder": "file:///Users/me/code/webapp"}                      a single folder (URI, percent-encoded)
+//	{"folder": "file:///c%3A/Users/me/code/webapp"}                 the same on Windows
 //	{"workspace": "file:///Users/me/team.code-workspace"}           a multi-root workspace file
 //
 // A .code-workspace file (JSON with comments) lists its folders as {"path": "..."} (absolute or
 // relative to the file's own folder) or {"uri": "file:///..."}. Untitled multi-root workspaces
-// live under ~/Library/Application Support/Cursor/Workspaces/<id>/workspace.json and are read the
-// same way, through the "workspace" URI that points at them.
+// live under <Cursor app folder>/Workspaces/<id>/workspace.json and are read the same way, through
+// the "workspace" URI that points at them.
 //
 // Every folder found this way has been opened in Cursor, so Cursor's own agent can read and write
 // it, and its <folder>/.cursor/mcp.json (if any) applies there.
@@ -37,16 +37,11 @@ import (
 // Gap: a workspaceStorage entry can outlive the folder's place in "Open Recent", so a folder
 // opened once long ago may still count as reached while it exists. That is the safe direction for
 // an exposure report. Folders that no longer exist are skipped quietly.
-var (
-	cursorUserDir          = filepath.Join("Library", "Application Support", "Cursor", "User")
-	cursorWorkspaceStorage = filepath.Join(cursorUserDir, "workspaceStorage")
-)
-
 // cursorOpenedFolders returns the existing folders recorded in Cursor's workspaceStorage, in a
 // stable order (storage folder name, then the order inside a workspace file).
 func (d *discoverer) cursorOpenedFolders() []string {
-	storage := filepath.Join(d.home, cursorWorkspaceStorage)
-	entries, err := os.ReadDir(storage)
+	storage := d.os.join(d.lay.cursorUserDir, "workspaceStorage")
+	entries, err := d.os.readDir(storage)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
@@ -59,13 +54,13 @@ func (d *discoverer) cursorOpenedFolders() []string {
 		if !e.IsDir() {
 			continue
 		}
-		file := filepath.Join(storage, e.Name(), "workspace.json")
+		file := d.os.join(storage, e.Name(), "workspace.json")
 		obj, _ := d.readJSONObject(file)
 		if obj == nil {
 			continue // no file (an empty window), or a warning was already given
 		}
 		if uri, ok := d.uriField(obj, "folder", file); ok {
-			if p, ok := d.fileURIPath(uri, file, "folder"); ok && isDir(p) {
+			if p, ok := d.fileURIPath(uri, file, "folder"); ok && d.os.isDir(p) {
 				out = append(out, p)
 			}
 		}
@@ -110,11 +105,18 @@ func (d *discoverer) fileURIPath(raw, file, key string) (string, bool) {
 	if u.Host != "" && u.Host != "localhost" {
 		return "", false // a network share named by host; not a local folder
 	}
-	if u.Path == "" || !filepath.IsAbs(u.Path) {
+	p := u.Path
+	if d.os.winSyntax() {
+		// file:///c:/Users/me -> c:/Users/me (the colon may have been written %3A)
+		if len(p) >= 3 && p[0] == '/' && isLetter(p[1]) && p[2] == ':' {
+			p = p[1:]
+		}
+	}
+	if p == "" || !d.os.isAbs(p) {
 		d.warnf("%s: %s is a file URI without an absolute path, skipped", file, key)
 		return "", false
 	}
-	return filepath.Clean(u.Path), true
+	return d.os.canon(p), true
 }
 
 // codeWorkspaceFolders reads the folders of a .code-workspace file. A file that no longer exists
@@ -136,7 +138,7 @@ func (d *discoverer) codeWorkspaceFolders(file string) []string {
 		d.warnf("%s: folders is not a list of folder entries, skipped", file)
 		return nil
 	}
-	base := filepath.Dir(file)
+	base := d.os.dir(file)
 	var out []string
 	for _, f := range folders {
 		var p string
@@ -146,10 +148,10 @@ func (d *discoverer) codeWorkspaceFolders(file string) []string {
 			if p == "" {
 				continue
 			}
-			if !filepath.IsAbs(p) {
-				p = filepath.Join(base, p)
+			if !d.os.isAbs(p) {
+				p = d.os.join(base, p)
 			}
-			p = filepath.Clean(p)
+			p = d.os.canon(p)
 		case f.URI != nil:
 			var ok bool
 			if p, ok = d.fileURIPath(*f.URI, file, "folders[].uri"); !ok {
@@ -158,7 +160,7 @@ func (d *discoverer) codeWorkspaceFolders(file string) []string {
 		default:
 			continue
 		}
-		if isDir(p) {
+		if d.os.isDir(p) {
 			out = append(out, p)
 		}
 	}

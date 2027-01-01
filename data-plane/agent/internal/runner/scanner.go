@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"sync/atomic"
 	"time"
@@ -56,7 +57,16 @@ type Scanner struct {
 	// never fails the scan.
 	AfterUpload func(ctx context.Context, report discovery.Report) (string, error)
 
+	goos    string // "" is this computer's; tests set another to check the macOS-only parts
 	running atomic.Bool
+}
+
+func (s *Scanner) notMacOS() bool {
+	goos := s.goos
+	if goos == "" {
+		goos = runtime.GOOS
+	}
+	return goos != "darwin"
 }
 
 // ScanOptions change one scan.
@@ -82,6 +92,9 @@ type ScanOutcome struct {
 	Photos       PhotoStatus  // whether photos and scanned PDFs were read
 	PhotosLeft   int          // photos left for the next scan by the per-scan limits
 	AfterUpload  string       // AfterUpload's summary line
+	// NotMacOS: photos and the AI checks use Apple's frameworks, so they are off on Windows and
+	// Linux (Photos is PhotosOffOS, AIChecks is ai.StatusOffDevice).
+	NotMacOS bool
 }
 
 // PhotoStatus says whether a scan read the text in photos, and if not, why.
@@ -92,6 +105,7 @@ const (
 	PhotosOffConfig PhotoStatus = "off-settings"       // "skip_photos": true
 	PhotosNoHelper  PhotoStatus = "off-helper-missing" // datashield-vision isn't installed
 	PhotosError     PhotoStatus = "off-error"          // the helper didn't start
+	PhotosOffOS     PhotoStatus = "off-not-macos"      // the reader uses Apple's Vision: macOS only
 )
 
 // PhotoLibraryCount counts the photos in the skipped Photos libraries, on the device only.
@@ -130,6 +144,7 @@ func (s *Scanner) Once(ctx context.Context, opt ScanOptions) (ScanOutcome, error
 	}
 	defer s.running.Store(false)
 	var out ScanOutcome
+	out.NotMacOS = s.notMacOS()
 
 	key, err := s.fingerprintKey(opt, &out)
 	if err != nil {
@@ -224,6 +239,9 @@ func (s *Scanner) startVision(ctx context.Context) (vision.Reader, PhotoStatus, 
 	if s.StartVision != nil {
 		return s.StartVision(ctx)
 	}
+	if s.notMacOS() {
+		return nil, PhotosOffOS, func() {}
+	}
 	path, err := vision.FindHelper()
 	if err != nil {
 		return nil, PhotosNoHelper, func() {}
@@ -241,6 +259,9 @@ func (s *Scanner) startAI(ctx context.Context) (ai.Model, ai.Status, func()) {
 	}
 	if s.StartAI != nil {
 		return s.StartAI(ctx)
+	}
+	if s.notMacOS() {
+		return nil, ai.StatusOffDevice, func() {}
 	}
 	path, err := ai.FindHelper()
 	if err != nil {
@@ -340,7 +361,7 @@ func ScanRoots(r discovery.Report, home string) []string {
 		for _, srv := range t.Servers {
 			for _, reach := range srv.Reaches {
 				p := filepath.Clean(reach.Path)
-				if p == string(filepath.Separator) {
+				if discovery.IsDiskRoot(p) { // / or C:\: the home folder stands for it
 					if home == "" {
 						continue
 					}

@@ -11,8 +11,11 @@ import (
 	"strings"
 	"testing"
 
+	"datashield/agent/internal/ai"
 	"datashield/agent/internal/config"
+	"datashield/agent/internal/discovery"
 	"datashield/agent/internal/keystore"
+	"datashield/agent/internal/runner"
 	"datashield/agent/internal/upload/contracttest"
 )
 
@@ -22,7 +25,7 @@ func fakeHome(t *testing.T) (home, secret string) {
 	t.Helper()
 	home = t.TempDir()
 	proj := filepath.Join(home, "projects")
-	cfgDir := filepath.Join(home, "Library", "Application Support", "Claude")
+	cfgDir := filepath.Dir(discovery.MCPConfigPath(home, discovery.ToolClaudeDesktop)) // this computer's layout
 	for _, d := range []string{proj, cfgDir} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			t.Fatal(err)
@@ -47,6 +50,8 @@ func isolate(t *testing.T) *keystore.Memory {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	t.Setenv("HOME", dir)
+	t.Setenv("APPDATA", dir)     // Windows: os.UserConfigDir
+	t.Setenv("USERPROFILE", dir) // Windows: os.UserHomeDir
 	mem := &keystore.Memory{}
 	old := fingerprintKeys
 	fingerprintKeys = func() keystore.FingerprintKeys { return mem }
@@ -238,5 +243,19 @@ func TestRelativeHomeIsMadeAbsolute(t *testing.T) {
 	}
 	if !filepath.IsAbs(e.Home) || filepath.Base(e.Home) != "home" {
 		t.Errorf("Home = %q, want an absolute path ending in home", e.Home)
+	}
+}
+
+func TestMacOSOnlyLines(t *testing.T) {
+	off := runner.ScanOutcome{NotMacOS: true, Photos: runner.PhotosOffOS, AIChecks: ai.StatusOffDevice}
+	if got := photoLine(off); got != "Photos: not read (macOS only)." {
+		t.Errorf("photo line: %q", got)
+	}
+	if got := aiLine(off); got != "AI checks: off (macOS only)." {
+		t.Errorf("AI line: %q", got)
+	}
+	mac := runner.ScanOutcome{AIChecks: ai.StatusOffDevice}
+	if got := aiLine(mac); !strings.Contains(got, "Apple silicon") {
+		t.Errorf("a Mac that can't run the model: %q", got)
 	}
 }

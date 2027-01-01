@@ -233,7 +233,7 @@ func TestSkipDirs(t *testing.T) {
 	writeFile(t, filepath.Join(root, "Library", "Prefs", "d.env"), line)
 	writeFile(t, filepath.Join(root, "src", "e.env"), line)
 
-	got := scanDir(t, Options{}, root)
+	got := scanDir(t, Options{goos: "darwin"}, root) // Library/Caches is skipped without a home on macOS
 	var names []string
 	for _, g := range got {
 		names = append(names, filepath.Base(g.Path))

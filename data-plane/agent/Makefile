@@ -1,7 +1,7 @@
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
-.PHONY: test lint build-macos pkg
+.PHONY: test lint build-macos build-linux build-windows pkg
 
 test:
 	go test ./...
@@ -52,3 +52,13 @@ pkg: build-macos
 	  --identifier "$(PKG_ID)" --version "$(PKG_VERSION)" --ownership recommended \
 	  --filter '\.DS_Store$$' "dist/$(PKG_NAME)"
 	@echo "Built dist/$(PKG_NAME): unsigned; installs to $(PKG_INSTALL)."
+
+build-linux:
+	mkdir -p dist
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$(LDFLAGS)" -o dist/datashield-agent-linux-amd64 ./cmd/datashield-agent
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "$(LDFLAGS)" -o dist/datashield-agent-linux-arm64 ./cmd/datashield-agent
+
+build-windows:
+	mkdir -p dist
+	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "$(LDFLAGS)" -o dist/datashield-agent-windows-amd64.exe ./cmd/datashield-agent
+	CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -trimpath -ldflags "$(LDFLAGS)" -o dist/datashield-agent-windows-arm64.exe ./cmd/datashield-agent

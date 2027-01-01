@@ -61,6 +61,12 @@ def snapshot(root: Path) -> dict[str, tuple[str, bytes]]:
     return out
 
 
+def _rehome(items: list[dict], old: Path, new: Path) -> list[dict]:
+    """items with every path under old moved under new."""
+    text = json.dumps(items).replace(json.dumps(str(old))[1:-1], json.dumps(str(new))[1:-1])
+    return json.loads(text)
+
+
 class BuildFixtureTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -85,6 +91,26 @@ class BuildFixtureTest(unittest.TestCase):
             _, other = build_fixture.build(Path(tmp) / "c", seed=7)
         self.assertEqual(len(other), len(self.secrets))
         self.assertTrue(set(other).isdisjoint(self.secrets))
+
+    def test_layouts(self) -> None:
+        for layout, app in (("linux", ".config"), ("windows", "AppData/Roaming")):
+            with self.subTest(layout=layout), tempfile.TemporaryDirectory() as tmp:
+                out = Path(os.path.realpath(tmp)) / "fx"
+                exp, secrets = build_fixture.build(out, seed=42, layout=layout)
+                home = out / "home"
+                self.assertFalse((home / "Library").exists())
+                cfg = home / app / "Claude/claude_desktop_config.json"
+                json.loads(cfg.read_text(encoding="utf-8"))
+                ws = list((home / app / "Cursor/User/workspaceStorage").glob("*/workspace.json"))
+                self.assertEqual(len(ws), 1)
+                uri = json.loads(ws[0].read_text(encoding="utf-8"))["folder"]
+                self.assertEqual(uri, (home / "code/webapp").as_uri())
+                # Only the two config locations differ from the macOS build.
+                self.assertEqual(exp["reach"], _rehome(self.expected["reach"], self.out_a, out))
+                self.assertEqual(exp["findings"], _rehome(self.expected["findings"], self.out_a, out))
+                self.assertEqual(len(secrets), len(self.secrets))
+        with self.assertRaises(SystemExit):
+            build_fixture.build(Path(self._tmp.name) / "bad", layout="plan9")
 
     def test_refuses_non_empty_out_dir(self) -> None:
         with self.assertRaises(SystemExit):

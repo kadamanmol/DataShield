@@ -1,4 +1,4 @@
-//go:build !darwin
+//go:build !darwin && !windows && !linux
 
 package keystore
 
@@ -7,15 +7,18 @@ import (
 	"errors"
 )
 
-var errUnsupported = errors.New("keystore: only macOS is supported in this release")
+var errUnsupported = errors.New("keystore: only macOS, Windows and Linux are supported")
 
 type unsupported struct{}
 
-// Default returns the platform key store. Only macOS has one for now.
+// Default returns the platform key store. This system has none.
 func Default() Store { return unsupported{} }
 
-// DefaultFingerprintKeys returns the platform store for the fingerprint key. Only macOS has one.
+// DefaultFingerprintKeys returns the platform store for the fingerprint key. This system has none.
 func DefaultFingerprintKeys() FingerprintKeys { return unsupported{} }
+
+// DefaultPlace names where Default keeps the keys, for messages.
+func DefaultPlace() string { return "nowhere (unsupported system)" }
 
 func (unsupported) Save(ed25519.PrivateKey) error     { return errUnsupported }
 func (unsupported) Load() (ed25519.PrivateKey, error) { return nil, errUnsupported }

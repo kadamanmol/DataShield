@@ -81,6 +81,7 @@ func TestAIOffInSettings(t *testing.T) {
 func TestNoHelperScansWithRules(t *testing.T) {
 	t.Setenv("DATASHIELD_ML_HELPER", "")
 	st := newScanSetup(t)
+	st.s.goos = "darwin" // elsewhere the AI checks are off before any helper is looked for
 	out, err := st.s.Once(context.Background(), ScanOptions{DryRun: true})
 	if err != nil {
 		t.Fatal(err)
