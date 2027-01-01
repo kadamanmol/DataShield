@@ -739,3 +739,125 @@ input[aria-invalid="true"] {
 .mcp-install {
   margin: 0.5rem 0;
 }
+
+/* Fix-it workflows (wave 3): the fix panel, row badges and the Fix queue */
+textarea {
+  font: inherit;
+  width: 100%;
+  padding: 0.5rem 0.625rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  resize: vertical;
+}
+
+.dialog-wide {
+  max-width: 720px;
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
+}
+
+.fix-panel-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.fix-panel-header h2 {
+  margin: 0;
+}
+
+.fix-section {
+  margin: 1rem 0;
+}
+
+.fix-section h3 {
+  font-size: 1rem;
+  margin: 0 0 0.5rem;
+}
+
+.fix-steps li {
+  margin-bottom: 0.35rem;
+}
+
+.command-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.5rem;
+  align-items: start;
+  margin-bottom: 0.5rem;
+}
+
+.command-row .code-block {
+  margin: 0;
+}
+
+.cloud-note {
+  font-weight: 600;
+}
+
+.fix-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 0 1rem;
+}
+
+.fix-form .form-field:last-child {
+  grid-column: 1 / -1;
+}
+
+.fix-note {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.fix-timeline li {
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.no-guided-fix {
+  font-weight: 600;
+}
+
+.fix-actions {
+  margin: 0.5rem 0 0;
+}
+
+.other-findings {
+  margin-bottom: 1.5rem;
+}
+
+.other-findings summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.fix-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.5rem;
+  align-items: center;
+  margin: 0 0 1rem;
+}
+
+.fix-counts {
+  margin-bottom: 1.5rem;
+}
+
+.card-current {
+  border-color: var(--primary);
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+
+.link-button {
+  font: inherit;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--primary);
+  cursor: pointer;
+  text-decoration: underline;
+}

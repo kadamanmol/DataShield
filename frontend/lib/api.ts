@@ -10,16 +10,26 @@ import type {
   CloudAccountOut,
   CloudAccountUpdate,
   CloudInventory,
+  CurrentUser,
   DeviceExplanations,
   Device,
   DeviceExposure,
   EnrollmentToken,
   ErrorDetail,
   ExposureDeviceSummary,
+  FindingFix,
   FindingStatusFilter,
   McpActivity,
+  Member,
   Organization,
   ReachRow,
+  RemediationCounts,
+  RemediationEvent,
+  RemediationList,
+  RemediationListFilters,
+  RemediationListItem,
+  RemediationOut,
+  RemediationUpdate,
   ScanJobOut,
   TokenResponse,
 } from "./types";
@@ -99,7 +109,7 @@ export function setUnauthorizedHandler(handler: UnauthorizedHandler | null): voi
 }
 
 interface RequestOptions {
-  method?: "GET" | "POST" | "PATCH" | "DELETE";
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
   /** Send the access token and treat 401 as "signed out" (default true). */
   auth?: boolean;
@@ -298,4 +308,108 @@ export async function getBucketAccess(
     if (Array.isArray(o.reach)) return o.reach as ReachRow[];
   }
   return [];
+}
+
+// ---------------------------------------------------------------- members
+
+export function getCurrentUser(signal?: AbortSignal): Promise<CurrentUser> {
+  return apiFetch<CurrentUser>("/v1/auth/me", { signal });
+}
+
+export function listMembers(orgId: string, signal?: AbortSignal): Promise<Member[]> {
+  return apiFetch<Member[]>(`/v1/organizations/${seg(orgId)}/members`, { signal });
+}
+
+// ---------------------------------------------------------------- fix-it workflows (wave 3)
+
+const org = (orgId: string) => `/v1/organizations/${seg(orgId)}`;
+
+/** Steps, commands and tracking for one finding. 404 from a backend without fixes. */
+export function getFindingFix(orgId: string, findingId: string, signal?: AbortSignal): Promise<FindingFix> {
+  return apiFetch<FindingFix>(`${org(orgId)}/findings/${seg(findingId)}/fix`, { signal });
+}
+
+/** Creates the finding's remediation on the first call; changes only the fields sent. */
+export function updateRemediation(orgId: string, findingId: string, body: RemediationUpdate): Promise<RemediationOut> {
+  return apiFetch<RemediationOut>(`${org(orgId)}/findings/${seg(findingId)}/remediation`, { method: "PUT", body });
+}
+
+/**
+ * The Fix queue. The contract gives "a list with the finding summary; counts by state", so an
+ * object holding the list under `items` (or `remediations`) and a bare list are both accepted;
+ * counts are worked out from the list when the backend doesn't send them.
+ */
+export async function listRemediations(
+  orgId: string,
+  filters: RemediationListFilters = {},
+  signal?: AbortSignal,
+): Promise<RemediationList> {
+  const params = new URLSearchParams();
+  if (filters.state) params.set("state", filters.state);
+  if (filters.assignee) params.set("assignee", filters.assignee);
+  if (filters.source) params.set("source", filters.source);
+  const query = params.toString();
+  const body = await apiFetch<unknown>(`${org(orgId)}/remediations${query ? `?${query}` : ""}`, { signal });
+  let items: RemediationListItem[] = [];
+  let counts: RemediationCounts | null = null;
+  if (Array.isArray(body)) {
+    items = body as RemediationListItem[];
+  } else if (body && typeof body === "object") {
+    const o = body as { items?: unknown; remediations?: unknown; counts?: unknown };
+    const list = Array.isArray(o.items) ? o.items : Array.isArray(o.remediations) ? o.remediations : [];
+    items = list as RemediationListItem[];
+    if (o.counts && typeof o.counts === "object") counts = o.counts as RemediationCounts;
+  }
+  if (!counts) {
+    counts = {};
+    for (const item of items) {
+      const state = item.state as keyof RemediationCounts;
+      counts[state] = (counts[state] ?? 0) + 1;
+    }
+  }
+  return { items, counts };
+}
+
+/** The remediation's timeline, oldest first. A bare list or `{events: [...]}`. */
+export async function getRemediationEvents(
+  orgId: string,
+  remediationId: string,
+  signal?: AbortSignal,
+): Promise<RemediationEvent[]> {
+  const body = await apiFetch<unknown>(`${org(orgId)}/remediations/${seg(remediationId)}/events`, { signal });
+  const list = Array.isArray(body)
+    ? body
+    : body && typeof body === "object" && Array.isArray((body as { events?: unknown }).events)
+      ? (body as { events: unknown[] }).events
+      : [];
+  return list.filter((e): e is Record<string, unknown> => e != null && typeof e === "object").map(normalizeEvent);
+}
+
+const str = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
+
+/**
+ * The contract names the event fields only in words ("who, when, from_state, to_state, note"),
+ * so the time may come as `at`, `created_at` or `occurred_at`, and who as `actor`, `user` or
+ * `who` (a user object or an email).
+ */
+function normalizeEvent(raw: Record<string, unknown>, index: number): RemediationEvent {
+  const who = raw.actor ?? raw.user ?? raw.who ?? null;
+  let actor: RemediationEvent["actor"] = null;
+  if (typeof who === "string" && who) actor = { id: who, email: who };
+  else if (who && typeof who === "object") {
+    const w = who as Record<string, unknown>;
+    const email = str(w.email);
+    if (email) actor = { id: str(w.id) ?? str(w.user_id) ?? email, email };
+  } else {
+    const email = str(raw.actor_email) ?? str(raw.user_email);
+    if (email) actor = { id: str(raw.actor_user_id) ?? str(raw.user_id) ?? email, email };
+  }
+  return {
+    id: str(raw.id) ?? String(index),
+    at: str(raw.at) ?? str(raw.created_at) ?? str(raw.occurred_at) ?? "",
+    actor,
+    from_state: str(raw.from_state),
+    to_state: str(raw.to_state) ?? "",
+    note: str(raw.note),
+  };
 }
