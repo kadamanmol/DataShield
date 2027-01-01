@@ -148,10 +148,11 @@ export interface DeviceExposure {
 
 // ------------------------------------------------ AI rules (risks)
 
-export type RiskRuleId = "AI-001" | "AI-002" | "AI-003" | "AI-004";
+export type RiskRuleId = "AI-001" | "AI-002" | "AI-003" | "AI-004" | "AI-005" | "AI-006";
 
 export interface RiskSubject {
-  kind: "file" | "folder";
+  /** "server" (AI-005, AI-006): the MCP server the events went to; path may be empty. */
+  kind: "file" | "folder" | "server" | string;
   path: string;
   tool_id: string | null; // folder rules only
   server: string | null; // folder rules only
@@ -180,6 +181,33 @@ export interface FolderRiskEvidence {
   open_secrets: number;
 }
 
+/** Counts of proxy events by what the proxy did. */
+export interface McpActionCounts {
+  logged: number;
+  redacted: number;
+  blocked: number;
+}
+
+/**
+ * AI-005 and AI-006: one MCP server and one secret rule, from the local MCP proxy's events.
+ * Counts, times and the MCP tool name only; never an argument or result text. Every field is
+ * optional because the backend shape (wave 2, P2) was fixed only in words: "counts, first and
+ * last event time, tool_name, action".
+ */
+export interface McpRiskEvidence {
+  rule_id?: string; // the secret rule, e.g. "aws-access-key-id"
+  severity?: Severity | string;
+  tool_id?: string;
+  server?: string;
+  server_name?: string;
+  tool_name?: string | null; // the MCP tool that was called, e.g. "fetch"
+  action?: "logged" | "redacted" | "blocked" | string;
+  count?: number;
+  counts?: Partial<McpActionCounts> | null;
+  first_event_at?: string | null;
+  last_event_at?: string | null;
+}
+
 export interface ExposureRisk {
   id: string;
   rule_id: RiskRuleId | string;
@@ -190,7 +218,7 @@ export interface ExposureRisk {
   first_seen_at: string;
   last_seen_at: string;
   subject: RiskSubject;
-  evidence: FileRiskEvidence | FolderRiskEvidence;
+  evidence: FileRiskEvidence | FolderRiskEvidence | McpRiskEvidence;
 }
 
 /** Plain-language explanations of a device's open findings (GET .../explanations). */
@@ -255,10 +283,27 @@ export interface ScanProgress {
   [key: string]: unknown;
 }
 
+export type ScanTrigger = "manual" | "schedule";
+
+/**
+ * What changed since the previous scan (wave 2). Each value is a count; a list of IDs is also
+ * accepted and counted.
+ */
+export interface ScanDiff {
+  new_findings?: number | unknown[];
+  resolved_findings?: number | unknown[];
+  new_assets?: number | unknown[];
+  missing_assets?: number | unknown[];
+}
+
 export interface ScanJobOut {
   id: string;
   cloud_account_id: string;
   status: ScanJobStatus | string;
+  /** Wave 2: who started it. Absent from an older backend. */
+  trigger?: ScanTrigger | string | null;
+  /** Wave 2: changes since the previous scan; null for the first scan or an unfinished one. */
+  diff?: ScanDiff | null;
   created_at: string;
   started_at: string | null;
   finished_at: string | null;
@@ -281,7 +326,14 @@ export interface CloudAccountOut {
   created_at: string;
   last_scan: ScanJobOut | null;
   setup: CloudAccountSetup;
+  /** Wave 2: automatic scans. Absent from an older backend. */
+  scan_schedule?: ScanSchedule | string;
+  next_scan_at?: string | null;
+  /** Wave 2: which read-only policy the role has (1: buckets and IAM only; 2: also RDS, KMS, CloudTrail). */
+  policy_version?: 1 | 2 | number | null;
 }
+
+export type ScanSchedule = "off" | "daily" | "weekly";
 
 export interface CloudAccountCreate {
   provider: "aws";
@@ -293,6 +345,7 @@ export interface CloudAccountUpdate {
   role_arn?: string;
   name?: string;
   regions?: string[];
+  scan_schedule?: ScanSchedule;
 }
 
 export type CloudIdentityType = "aws_iam_user" | "aws_iam_role";
@@ -314,13 +367,49 @@ export interface BucketAttributes {
   tags?: Record<string, string> | null;
 }
 
+/** Who an accessor is in a reach row (wave 2 effective access). */
+export type PrincipalKind = "user" | "role" | "anyone" | "external_account" | "aws_service";
+
+/** Which limits the effective access engine checked for a reach row. */
+export interface ReachLimits {
+  boundary?: "checked" | "none" | "unknown" | string;
+  scp?: "checked" | "not_available" | string;
+  kms?: "checked" | "not_needed" | "unknown" | string;
+  bucket_policy_deny?: "checked" | string;
+}
+
+export type ReachDecision = "allowed" | "conditional";
+export type ReachConfidence = "effective" | "inferred";
+
 export interface BucketReachEntry {
   accessor_id: string;
   name: string;
+  /** aws_iam_user, aws_iam_role; wave 2 adds aws_anyone, aws_external_account (and AWS services). */
   type: CloudIdentityType | string;
   can_read: boolean;
   can_write: boolean;
-  conditional: boolean; // the granting statement has a Condition that v1 doesn't evaluate
+  conditional: boolean; // the granting statement has a Condition that isn't evaluated
+  // Wave 2 (effective access). Absent from an older backend.
+  principal_kind?: PrincipalKind | string;
+  /** "identity_policy", "bucket_policy", "assumed_role:<role ARN>" for each hop of a role chain. */
+  via?: string[];
+  decision?: ReachDecision | string;
+  confidence?: ReachConfidence | string;
+  limits?: ReachLimits | null;
+}
+
+/** GET /cloud-accounts/{id}/access?bucket_arn=: one effective access row (engine ReachRow). */
+export interface ReachRow {
+  principal_arn: string; // "*" for anyone, arn:aws:iam::<id>:root for another account
+  principal_kind: PrincipalKind | string;
+  bucket_arn: string;
+  can_read: boolean;
+  can_write: boolean;
+  decision: ReachDecision | string;
+  via: string[];
+  policy_keys?: string[];
+  limits?: ReachLimits | null;
+  confidence: ReachConfidence | string;
 }
 
 export interface CloudBucket {
@@ -382,9 +471,106 @@ export interface CloudInventoryCounts {
   [key: string]: unknown;
 }
 
+/** RDS instance facts (assets.attributes, the scanner's fields). Unknown values are null. */
+export interface DatabaseAttributes {
+  region?: string | null;
+  engine?: string | null;
+  publicly_accessible?: boolean | null;
+  storage_encrypted?: boolean | null;
+  kms_key_arn?: string | null;
+  backup_retention_days?: number | null;
+  deletion_protection?: boolean | null;
+  iam_auth_enabled?: boolean | null;
+  tags?: Record<string, string> | null;
+}
+
+/** The key policy as stored: who it names and whether any statement has a condition. */
+export interface KeyPolicySummary {
+  principals?: string[] | null;
+  has_conditions?: boolean | null;
+}
+
+/** KMS key facts (assets.attributes). The key policy is only kept as a summary. */
+export interface KeyAttributes {
+  region?: string | null;
+  id?: string | null;
+  manager?: "CUSTOMER" | "AWS" | string | null;
+  state?: string | null;
+  rotation_enabled?: boolean | null;
+  aliases?: string[] | null;
+  policy_summary?: KeyPolicySummary | null;
+}
+
+/** CloudTrail trail facts (assets.attributes). */
+export interface TrailAttributes {
+  home_region?: string | null;
+  is_multi_region?: boolean | null;
+  is_logging?: boolean | null;
+  log_file_validation?: boolean | null;
+  kms_key_arn?: string | null;
+  s3_bucket_name?: string | null;
+  has_management_events?: boolean | null;
+}
+
+/** One RDS instance, KMS key or trail in the inventory (wave 2). */
+export interface CloudResource<A> {
+  id: string;
+  name: string;
+  arn: string;
+  region: string | null;
+  attributes: A | null;
+  open_findings: SeverityCounts;
+}
+
+export type CloudDatabase = CloudResource<DatabaseAttributes>;
+export type CloudKey = CloudResource<KeyAttributes>;
+export type CloudTrail = CloudResource<TrailAttributes>;
+
 export interface CloudInventory {
   buckets: CloudBucket[];
   identities: CloudIdentity[];
   findings: CloudFinding[];
   counts: CloudInventoryCounts;
+  // Wave 2. Absent from an older backend.
+  databases?: CloudDatabase[];
+  keys?: CloudKey[];
+  trails?: CloudTrail[];
+}
+
+// ------------------------------------------------ local MCP proxy (wave 2)
+// GET /v1/organizations/{org_id}/devices/{device_id}/mcp-activity. Rule IDs, counts and the
+// server and MCP tool names only: never an argument or result text.
+
+export interface McpEventRule {
+  rule_id: string;
+  severity: Severity | string;
+  count: number;
+}
+
+export interface McpEvent {
+  id: string;
+  at: string;
+  tool_id: string;
+  server_name: string;
+  direction: "to_server" | "from_server" | string;
+  method: string;
+  tool_name: string | null;
+  action: "logged" | "redacted" | "blocked" | "too_large" | string;
+  rules: McpEventRule[];
+}
+
+export interface McpServerActivity {
+  accessor_id: string | null;
+  tool_id: string;
+  server_name: string;
+  can_send_out: boolean;
+  wrapped: boolean;
+  events_7d: McpActionCounts;
+  last_event_at: string | null;
+}
+
+export interface McpActivity {
+  wrapped_servers: { tool_id: string; server_name: string }[];
+  servers: McpServerActivity[];
+  recent: McpEvent[]; // the last 50 events
 }

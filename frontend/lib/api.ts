@@ -17,7 +17,9 @@ import type {
   ErrorDetail,
   ExposureDeviceSummary,
   FindingStatusFilter,
+  McpActivity,
   Organization,
+  ReachRow,
   ScanJobOut,
   TokenResponse,
 } from "./types";
@@ -213,6 +215,12 @@ export function getDeviceExplanations(
   );
 }
 
+/** What the local MCP proxy saw on a device: wrapped servers, 7-day counts and recent events
+ * (rule IDs and counts only, never values). 404 from a backend without the MCP proxy. */
+export function getDeviceMcpActivity(orgId: string, deviceId: string, signal?: AbortSignal): Promise<McpActivity> {
+  return apiFetch<McpActivity>(`/v1/organizations/${seg(orgId)}/devices/${seg(deviceId)}/mcp-activity`, { signal });
+}
+
 // ---------------------------------------------------------------- cloud accounts (AWS)
 
 const cloudAccounts = (orgId: string) => `/v1/organizations/${seg(orgId)}/cloud-accounts`;
@@ -269,4 +277,25 @@ export function getScanJob(orgId: string, scanId: string, signal?: AbortSignal):
 
 export function getCloudInventory(orgId: string, accountId: string, signal?: AbortSignal): Promise<CloudInventory> {
   return apiFetch<CloudInventory>(`${cloudAccounts(orgId)}/${seg(accountId)}/inventory`, { signal });
+}
+
+/**
+ * Effective access rows for one bucket (wave 2). The contract names the rows only, so a bare list
+ * and an object holding them under `rows` (or `reach`) are both accepted.
+ */
+export async function getBucketAccess(
+  orgId: string,
+  accountId: string,
+  bucketArn: string,
+  signal?: AbortSignal,
+): Promise<ReachRow[]> {
+  const query = new URLSearchParams({ bucket_arn: bucketArn }).toString();
+  const body = await apiFetch<unknown>(`${cloudAccounts(orgId)}/${seg(accountId)}/access?${query}`, { signal });
+  if (Array.isArray(body)) return body as ReachRow[];
+  if (body && typeof body === "object") {
+    const o = body as { rows?: unknown; reach?: unknown };
+    if (Array.isArray(o.rows)) return o.rows as ReachRow[];
+    if (Array.isArray(o.reach)) return o.reach as ReachRow[];
+  }
+  return [];
 }

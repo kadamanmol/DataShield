@@ -4,7 +4,9 @@ import {
   ApiError,
   apiFetch,
   createEnrollmentToken,
+  getBucketAccess,
   getDeviceExposure,
+  getDeviceMcpActivity,
   listDevices,
   listExposureDevices,
   login,
@@ -12,6 +14,7 @@ import {
   parseError,
   revokeDevice,
   setUnauthorizedHandler,
+  updateCloudAccount,
 } from "./api";
 import { clearToken, getToken, safeNextPath, setToken } from "./auth";
 
@@ -139,6 +142,32 @@ describe("authenticated requests", () => {
       "/api/v1/organizations/org-1/devices/dev-1/exposure?status=all",
     ]);
     expect(fetchMock.mock.calls.every(([, init]) => (init?.method ?? "GET") === "GET")).toBe(true);
+  });
+
+  it("uses the wave 2 endpoints: MCP activity, bucket access and the scan schedule", async () => {
+    setToken("jwt-1", 900);
+    const row = { principal_arn: "*", principal_kind: "anyone", bucket_arn: "arn:aws:s3:::a b" };
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(200, { wrapped_servers: [], servers: [], recent: [] }))
+      .mockResolvedValueOnce(jsonResponse(200, [row]))
+      .mockResolvedValueOnce(jsonResponse(200, { rows: [row] }))
+      .mockResolvedValueOnce(jsonResponse(200, { unexpected: true }))
+      .mockResolvedValueOnce(jsonResponse(200, { id: "acc-1", scan_schedule: "weekly" }));
+
+    await getDeviceMcpActivity("org-1", "dev-1");
+    expect(await getBucketAccess("org-1", "acc-1", "arn:aws:s3:::a b")).toEqual([row]);
+    expect(await getBucketAccess("org-1", "acc-1", "arn:aws:s3:::a b")).toEqual([row]);
+    expect(await getBucketAccess("org-1", "acc-1", "arn:aws:s3:::a b")).toEqual([]);
+    await updateCloudAccount("org-1", "acc-1", { scan_schedule: "weekly" });
+
+    const urls = fetchMock.mock.calls.map(([url]) => url);
+    expect(urls[0]).toBe("/api/v1/organizations/org-1/devices/dev-1/mcp-activity");
+    expect(urls[1]).toBe(
+      "/api/v1/organizations/org-1/cloud-accounts/acc-1/access?bucket_arn=arn%3Aaws%3As3%3A%3A%3Aa+b",
+    );
+    const patch = fetchMock.mock.calls[4][1];
+    expect(patch?.method).toBe("PATCH");
+    expect(JSON.parse(String(patch?.body))).toEqual({ scan_schedule: "weekly" });
   });
 
   it("encodes path segments", async () => {
