@@ -41,6 +41,28 @@ export function isNameOnly(ruleId: string): boolean {
   return ruleId === "sensitive-file-name";
 }
 
+/**
+ * Where in the file a finding is. The agent reads the text of PDF, Word and Excel files, and
+ * for those the line is a page, a paragraph or a row.
+ */
+export function lineLabel(f: { rule_id: string; path: string; line: number | null }): string {
+  if (isNameOnly(f.rule_id)) return "name only";
+  if (f.line == null) return "—";
+  const ext = f.path.toLowerCase().match(/\.([a-z]+)$/)?.[1];
+  switch (ext) {
+    case "pdf":
+      return `page ${f.line}`;
+    case "docx":
+    case "docm":
+      return `paragraph ${f.line}`;
+    case "xlsx":
+    case "xlsm":
+      return `row ${f.line}`;
+    default:
+      return String(f.line);
+  }
+}
+
 /** A readable name for a scanner rule; unknown IDs are shown as they are. */
 export function ruleName(ruleId: string): string {
   return RULE_NAMES[ruleId] ?? ruleId;

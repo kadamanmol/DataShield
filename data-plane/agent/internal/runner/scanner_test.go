@@ -352,4 +352,14 @@ func TestScanPassesHomeAndSkipSettings(t *testing.T) {
 	if got.SkipDirs == nil || len(got.SkipDirs) != 0 {
 		t.Fatalf("no_default_skips: SkipDirs %v, want empty and not nil", got.SkipDirs)
 	}
+	if got.SkipDocuments {
+		t.Fatal("documents skipped without skip_documents")
+	}
+	st.s.Settings.SkipDocuments = true
+	if _, err := st.s.Once(context.Background(), ScanOptions{DryRun: true}); err != nil {
+		t.Fatal(err)
+	}
+	if !got.SkipDocuments {
+		t.Fatal("skip_documents not passed to the scan")
+	}
 }

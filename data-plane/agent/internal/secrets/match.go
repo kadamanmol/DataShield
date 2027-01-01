@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"datashield/agent/internal/doctext"
 	"encoding/hex"
 	"errors"
 	"io"
@@ -91,6 +92,21 @@ func (m *fileMatcher) scanReader(ctx context.Context, r io.Reader) ([]match, err
 		m.processLine(lineNo, sc.Bytes())
 	}
 	// bufio.ErrTooLong (line > 1 MiB) or a read error: keep what was found so far.
+	return m.finish(), nil
+}
+
+// scanLines runs the rules over lines already taken out of a document, each with its own
+// number (a page, paragraph or row; several lines can share one).
+func (m *fileMatcher) scanLines(ctx context.Context, lines []doctext.Line) ([]match, error) {
+	for i, l := range lines {
+		if i%ctxCheckLines == ctxCheckLines-1 {
+			if err := ctx.Err(); err != nil {
+				m.resetPEM()
+				return nil, err
+			}
+		}
+		m.processLine(l.N, []byte(l.Text))
+	}
 	return m.finish(), nil
 }
 

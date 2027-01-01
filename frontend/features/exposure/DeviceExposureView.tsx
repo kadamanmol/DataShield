@@ -7,7 +7,7 @@ import { ApiError, getDeviceExposure } from "@/lib/api";
 import {
   canSendOut,
   howLabel,
-  isNameOnly,
+  lineLabel,
   isPersonalDocument,
   isWorstCase,
   pluralize,
@@ -199,7 +199,9 @@ function WorstCase({ findings, tools }: { findings: ExposureFinding[]; tools: Ex
 }
 
 function location(f: ExposureFinding): string {
-  return f.line != null ? `${f.path}:${f.line}` : f.path;
+  const where = lineLabel(f);
+  if (f.line == null || where === "name only") return f.path;
+  return /^\d+$/.test(where) ? `${f.path}:${where}` : `${f.path}, ${where}`;
 }
 
 function SummaryCards({ summary }: { summary: DeviceExposure["summary"] }) {
@@ -348,7 +350,7 @@ function FindingsSection({
                 <th scope="col">Severity</th>
                 <th scope="col">Secret</th>
                 <th scope="col">File</th>
-                <th scope="col">Line</th>
+                <th scope="col">Where in file</th>
                 <th scope="col">Reachable by</th>
                 {status !== "open" && <th scope="col">Status</th>}
                 <th scope="col">First seen</th>
@@ -378,7 +380,7 @@ function FindingsSection({
                     <td className="wrap">
                       <code className="path">{f.path}</code>
                     </td>
-                    <td>{isNameOnly(f.rule_id) ? "name only" : (f.line ?? "—")}</td>
+                    <td>{lineLabel(f)}</td>
                     <td className="wrap">
                       {f.reachable_by.length === 0 ? (
                         <span className="muted">No AI tool now</span>

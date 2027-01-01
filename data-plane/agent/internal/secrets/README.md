@@ -114,8 +114,30 @@ start a word on the same line or one of the two lines before (`context_keywords`
 words). The fingerprint is made from the digits only, so a card written with or without
 spaces is one card. Example IDs with all-same or counting digits (`A1234567`) are skipped.
 `TestNoDocumentsWithoutContext` checks that 20,000 lines of valid card and Aadhaar numbers
-without a context word give nothing. Photos, PDFs and office files are not read yet: only
-their names are checked.
+without a context word give nothing. Photos are not read yet: only their names are
+checked.
+
+### PDF, Word and Excel files
+
+The text of `.pdf`, `.docx`/`.docm` and `.xlsx`/`.xlsm` files is read by
+[`internal/doctext`](../doctext/README.md) and every rule runs on it, so a card number in a
+bank statement or an API key in a handover document is found like one in a text file. A
+finding's `line` is the page (PDF), the paragraph or table row (Word), or the sheet row
+(Excel); the dashboard shows "page 2", "paragraph 3" or "row 5". A Word table row and an
+Excel row are one line, with each Excel cell written after its column's heading
+(`Card number 4111…`), so the card and ID rules see their context word.
+
+These files are read up to 25 MiB each, not 1 MiB, with caps on the text kept (4 MiB) and on
+decompressed data (64 MiB), so a crafted file can't use up memory. Encrypted, damaged and
+scanned (image-only) files give no text and are skipped quietly; old `.doc`/`.xls` files
+are not read. `"skip_documents": true` in the settings file turns document reading off
+(`Options.SkipDocuments`); file names are still checked.
+
+`TestOfficeDocuments` plants cards, IDs and a key in the three formats, including a PDF
+over 1 MiB, with an invoice, a contacts sheet and meeting notes as look-alikes. On 511
+documents made from real text (300 PDFs, 150 Word files, 60 sheets of 3,000 rows of
+phone numbers and 16-digit order ids, one 21 MB PDF) the scan found nothing and took
+about 5 seconds.
 
 ### Severity by place
 
@@ -177,7 +199,7 @@ Files and folders:
   real keys live there. Without `Home`, only the "anywhere" names and `Library/Caches`
   are skipped.
 - Files larger than `MaxFileBytes` (default 1 MiB), non-regular files, and binary files
-  (a NUL byte in the first 8 KiB).
+  (a NUL byte in the first 8 KiB). PDF, Word and Excel files are read instead (above).
 - The rest of a file after a line longer than 1 MiB (findings before it are kept).
 - A file or folder already scanned from another root (matched by device and inode, so
   hard links count as the same file).

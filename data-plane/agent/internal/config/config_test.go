@@ -59,11 +59,11 @@ func TestLoadScanSettings(t *testing.T) {
 	}
 	p := filepath.Join(dir, "agent.json")
 	// Not enrolled, only a scan section: a dry run still gets the settings.
-	if err := os.WriteFile(p, []byte(`{"scan":{"skip_dirs":["vendor"],"no_default_skips":true}}`), 0o600); err != nil {
+	if err := os.WriteFile(p, []byte(`{"scan":{"skip_dirs":["vendor"],"no_default_skips":true,"skip_documents":true}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	s, err := LoadScanSettings(p)
-	if err != nil || len(s.SkipDirs) != 1 || s.SkipDirs[0] != "vendor" || !s.NoDefaultSkips {
+	if err != nil || len(s.SkipDirs) != 1 || s.SkipDirs[0] != "vendor" || !s.NoDefaultSkips || !s.SkipDocuments {
 		t.Fatalf("got %+v, %v", s, err)
 	}
 	if _, err := Load(p); !errors.Is(err, ErrNotEnrolled) {

@@ -57,7 +57,7 @@ All paths below are under `<out>/home/`.
 | `shared/design-docs` | Claude Code additional directory | `notes.md` (anthropic-api-key) |
 | `.codex` | Claude Code additional directory | `auth.json` (generic-secret-assignment, expected `high`: an AI-tool login file) |
 | `.hermes` | Claude Code additional directory | `.env` (generic-secret-assignment, expected `high`: a `.env` key) |
-| `Desktop/notes/personal` | Claude Desktop `filesystem` | Made-up cards and IDs with valid check digits: `bank.txt` (card-number, high), `ids.md` (aadhaar-number high, pan-number and passport-number medium), `passport-page.txt` (passport-mrz, high), `Aadhaar card front.jpg` (sensitive-file-name, low; only the name) |
+| `Desktop/notes/personal` | Claude Desktop `filesystem` | Made-up cards and IDs with valid check digits: `bank.txt` (card-number, high), `ids.md` (aadhaar-number high, pan-number and passport-number medium), `passport-page.txt` (passport-mrz, high), `Aadhaar card front.jpg` (sensitive-file-name, low; only the name); and in documents, whose line is the page, paragraph or row: `statement-dec.pdf` (card-number high on page 3; 1.7 MB, over the 1 MiB text-file limit), `kyc-flat.docx` (aadhaar-number high, pan-number medium, in table rows), `cards.xlsx` (card-number high, row 2) |
 
 Every rule ID from the wave-1 interface list appears at least once.
 
@@ -76,6 +76,7 @@ Every rule ID from the wave-1 interface list appears at least once.
 | `code/ml-pipeline/datasets/accounts.env` | `symlink-not-followed` | `datasets` is a relative symlink to the unreached `private/finance`; symlinks are not followed |
 | `private/finance/accounts.env`, `.aws/credentials`, `.ssh/id_ed25519`, `Downloads/old-project/.env`, `code/legacy-app/.env` | `not-reached` | Real-shaped secrets in folders no AI tool reaches; the agent scans reached folders only (`code/legacy-app` checks that reaching two projects does not mean reaching all of `code/`) |
 | `.codex/.tmp/plugins`, `.hermes/hermes-agent` | `skipped-dir` | A token in a downloaded Codex plugin's docs and in the code Hermes installs; both are downloaded code |
+| `Desktop/notes/invoice-1142.pdf`, `Desktop/notes/contacts.xlsx` | `no-card-word-or-prefix` | The same look-alikes inside a PDF and a sheet (order ids that pass the Luhn check, phone numbers) |
 | `Desktop/notes/orders.log` | `no-card-word-or-prefix` | Numbers that pass the Luhn check but have no card word nearby, a phone number, and a card word next to a number with no card prefix |
 | `.hermes/state.json` | `fingerprint-name` | A 64-character hex `secret_fingerprint`: a hash of a secret, not a secret |
 | `.claude.json` | `not-reached` | The home folder is not reached, so its fake token is not a finding; discovery must also never copy MCP `env` values |

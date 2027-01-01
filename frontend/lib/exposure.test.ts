@@ -4,6 +4,7 @@ import {
   deviceExposureHref,
   howLabel,
   isNameOnly,
+  lineLabel,
   isPersonalDocument,
   isWorstCase,
   ruleName,
@@ -19,6 +20,16 @@ describe("personal documents", () => {
     expect(isPersonalDocument("github-token")).toBe(false);
     expect(isNameOnly("sensitive-file-name")).toBe(true);
     expect(isNameOnly("card-number")).toBe(false);
+  });
+
+  it("says page, paragraph or row for PDF, Word and Excel files", () => {
+    const at = (path: string, line: number | null, rule_id = "card-number") => lineLabel({ path, line, rule_id });
+    expect(at("/Users/a/Documents/statement.PDF", 2)).toBe("page 2");
+    expect(at("/Users/a/kyc.docx", 3)).toBe("paragraph 3");
+    expect(at("/Users/a/cards.xlsx", 5)).toBe("row 5");
+    expect(at("/Users/a/.env", 7)).toBe("7");
+    expect(at("/Users/a/notes", null)).toBe("—");
+    expect(at("/Users/a/Aadhaar.pdf", 1, "sensitive-file-name")).toBe("name only");
   });
 });
 

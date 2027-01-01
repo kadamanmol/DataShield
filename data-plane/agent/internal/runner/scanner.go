@@ -112,6 +112,7 @@ func (s *Scanner) Once(ctx context.Context, opt ScanOptions) (ScanOutcome, error
 		FingerprintKey: key,
 		Home:           s.Env.Home,
 		ExtraSkipDirs:  s.Settings.SkipDirs,
+		SkipDocuments:  s.Settings.SkipDocuments,
 		OnSkip: func(dir string, why secrets.SkipReason) {
 			out.Skipped = append(out.Skipped, SkippedDir{Path: dir, Reason: why})
 		},

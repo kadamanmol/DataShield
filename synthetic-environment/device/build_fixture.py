@@ -24,9 +24,13 @@ import re
 import string
 import sys
 import urllib.parse
+import zipfile
+import zlib
+from io import BytesIO
 from pathlib import Path
+from xml.sax.saxutils import escape as xml_escape
 
-FIXTURE_VERSION = 4
+FIXTURE_VERSION = 5
 
 # Tool IDs and rule IDs: docs agreed for wave 1 (interfaces.md). Keep in sync with the agent.
 TOOL_IDS = ("claude-desktop", "cursor", "claude-code")
@@ -101,6 +105,118 @@ def mrz_digit(field: str) -> str:
         return ord(ch) - ord("A") + 10 if ch.isalpha() else 0
 
     return str(sum(value(ch) * (7, 3, 1)[i % 3] for i, ch in enumerate(field)) % 10)
+
+
+# -- documents (PDF, Word, Excel) built with the standard library --------------------------
+# Small but well-formed files, written the way common tools write them, so the agent's
+# document readers are tested end to end. Fixed zip timestamps keep builds identical.
+
+_ZIP_TIME = (2026, 1, 1, 0, 0, 0)
+_WORD_NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+_TYPES = '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>'
+
+
+def _zip(parts: dict[str, str]) -> bytes:
+    buf = BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for name in sorted(parts):
+            z.writestr(zipfile.ZipInfo(name, date_time=_ZIP_TIME), parts[name])
+    return buf.getvalue()
+
+
+def docx_bytes(items: list) -> bytes:
+    """A Word file. A str item is a paragraph; a list item is a table row of cells."""
+    body = []
+    for item in items:
+        if isinstance(item, list):
+            cells = "".join(f"<w:tc><w:p><w:r><w:t>{xml_escape(c)}</w:t></w:r></w:p></w:tc>" for c in item)
+            body.append(f"<w:tbl><w:tr>{cells}</w:tr></w:tbl>")
+        else:
+            body.append(f'<w:p><w:r><w:t xml:space="preserve">{xml_escape(item)}</w:t></w:r></w:p>')
+    doc = f'<?xml version="1.0" encoding="UTF-8"?><w:document {_WORD_NS}><w:body>{"".join(body)}</w:body></w:document>'
+    return _zip({"[Content_Types].xml": _TYPES, "word/document.xml": doc})
+
+
+def xlsx_bytes(rows: list[list[str]]) -> bytes:
+    """An Excel workbook with one sheet; cells are shared strings, as Excel writes text."""
+    shared: list[str] = []
+    index: dict[str, int] = {}
+    xml_rows = []
+    for r, row in enumerate(rows, 1):
+        cells = []
+        for c, value in enumerate(row):
+            if value not in index:
+                index[value] = len(shared)
+                shared.append(value)
+            cells.append(f'<c r="{chr(65 + c)}{r}" t="s"><v>{index[value]}</v></c>')
+        xml_rows.append(f'<row r="{r}">{"".join(cells)}</row>')
+    ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+    sst = "".join(f"<si><t>{xml_escape(v)}</t></si>" for v in shared)
+    return _zip({
+        "[Content_Types].xml": _TYPES,
+        "xl/sharedStrings.xml": f'<?xml version="1.0" encoding="UTF-8"?><sst {ns}>{sst}</sst>',
+        "xl/worksheets/sheet1.xml": (
+            f'<?xml version="1.0" encoding="UTF-8"?><worksheet {ns}><sheetData>'
+            f'{"".join(xml_rows)}</sheetData></worksheet>'
+        ),
+    })
+
+
+def _pdf_escape(line: str) -> str:
+    return line.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+
+
+def pdf_bytes(pages: list[list[str]], compress: bool = True) -> bytes:
+    """A PDF with one text line per entry on each page (Helvetica), with an xref table."""
+    objs: list[bytes] = [b"", b"", b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    kids = []
+    for lines in pages:
+        ops = ["BT /F1 10 Tf 50 800 Td 12 TL"] + [f"({_pdf_escape(ln)}) Tj T*" for ln in lines] + ["ET"]
+        data = "\n".join(ops).encode("latin-1")
+        head = b"<< /Length %d >>" % len(data)
+        if compress:
+            data = zlib.compress(data)
+            head = b"<< /Filter /FlateDecode /Length %d >>" % len(data)
+        objs.append(head + b"\nstream\n" + data + b"\nendstream")
+        objs.append(b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents %d 0 R >>" % len(objs))
+        kids.append(b"%d 0 R" % len(objs))
+    objs[0] = b"<< /Type /Catalog /Pages 2 0 R >>"
+    objs[1] = b"<< /Type /Pages /Kids [%s] /Count %d /Resources << /Font << /F1 3 0 R >> >> >>" % (
+        b" ".join(kids), len(kids))
+    out = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
+    offsets = []
+    for i, body in enumerate(objs, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % i + body + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+    out += b"".join(b"%010d 00000 n \n" % o for o in offsets)
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, xref)
+    return bytes(out)
+
+
+def document_units(path: str) -> list[str]:
+    """Read back a document made above: one string per page (PDF), paragraph or table row
+    (Word), or row (Excel), numbered from 1 the way the agent reports them."""
+    if path.endswith(".pdf"):
+        units = []
+        for m in re.finditer(rb"stream\n(.*?)\nendstream", Path(path).read_bytes(), re.DOTALL):
+            data = m.group(1)
+            if not data.startswith(b"BT"):
+                data = zlib.decompress(data)
+            parts = re.findall(rb"\(((?:\\.|[^\\)])*)\) Tj", data)
+            units.append(" ".join(re.sub(r"\\(.)", r"\1", t.decode("latin-1")) for t in parts))
+        return units
+    with zipfile.ZipFile(path) as z:
+        if path.endswith(".docx"):
+            xml = z.read("word/document.xml").decode()
+            return [
+                " | ".join(re.findall(r"<w:t(?: [^>]*)?>(.*?)</w:t>", m.group(1) or m.group(2)))
+                for m in re.finditer(r"<w:tr>(.*?)</w:tr>|<w:p>(.*?)</w:p>", xml)
+            ]
+        shared = re.findall(r"<t>(.*?)</t>", z.read("xl/sharedStrings.xml").decode())
+        rows = re.findall(r"<row [^>]*>(.*?)</row>", z.read("xl/worksheets/sheet1.xml").decode())
+        return [" | ".join(shared[int(v)] for v in re.findall(r"<v>(\d+)</v>", r)) for r in rows]
 
 
 class SecretGen:
@@ -822,6 +938,42 @@ def build(out_dir: str | os.PathLike, seed: int = 42) -> tuple[dict, list[str]]:
         ],
     )
     fx.must_not("Desktop/notes/orders.log", "no-card-word-or-prefix")
+
+    # ===== 9. Cards and IDs inside PDF, Word and Excel files (all made up) ================
+    # The agent reads their text; a finding's line is the page, the paragraph or table row,
+    # or the sheet row. The statement is over 1 MiB, the limit for text files, and is read.
+    card2 = g.card("5" + g._s("12345", 1))  # Mastercard: 51 to 55
+    filler = ["Transaction summary for the period, no action needed on this line."] * 56
+    grouped2 = " ".join(card2[i : i + 4] for i in range(0, 16, 4))
+    statement = pdf_bytes(
+        [["Monthly statement, December"] + filler, filler]
+        + [["Your primary card", grouped2, "Valid thru 09/29"]]
+        + [filler] * 400,
+        compress=False,
+    )
+    fx.write_bytes("Desktop/notes/personal/statement-dec.pdf", statement)
+    fx.finding("Desktop/notes/personal/statement-dec.pdf", "card-number", 3, "high")
+    aadhaar2, pan2 = g.aadhaar(), g.pan()
+    grouped_aadhaar2 = " ".join(aadhaar2[i : i + 4] for i in range(0, 12, 4))
+    fx.write_bytes(
+        "Desktop/notes/personal/kyc-flat.docx",
+        docx_bytes(["KYC for the flat rental", ["Aadhaar", grouped_aadhaar2], ["PAN", pan2]]),
+    )
+    fx.finding("Desktop/notes/personal/kyc-flat.docx", "aadhaar-number", 2, "high")
+    fx.finding("Desktop/notes/personal/kyc-flat.docx", "pan-number", 3, "medium")
+    card3 = g.card("4")
+    fx.write_bytes(
+        "Desktop/notes/personal/cards.xlsx",
+        xlsx_bytes([["Bank", "Card number", "Notes"], ["ICICI", card3, "travel"]]),
+    )
+    fx.finding("Desktop/notes/personal/cards.xlsx", "card-number", 2, "high")
+    invoice = [["Invoice INV-1142", "Order " + g.luhn_number("4", 16), "Call +91 98765 43210", "Total 4,250.00"]]
+    fx.write_bytes("Desktop/notes/invoice-1142.pdf", pdf_bytes(invoice))
+    fx.must_not("Desktop/notes/invoice-1142.pdf", "no-card-word-or-prefix")
+    contacts = [["Name", "Phone", "Order id"]]
+    contacts += [[f"Customer {i}", f"98765{i:05d}", g.luhn_number("4", 16)] for i in range(20)]
+    fx.write_bytes("Desktop/notes/contacts.xlsx", xlsx_bytes(contacts))
+    fx.must_not("Desktop/notes/contacts.xlsx", "no-card-word-or-prefix")
 
     expected = {
         "fixture_version": FIXTURE_VERSION,

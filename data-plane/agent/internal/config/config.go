@@ -30,6 +30,8 @@ type ScanSettings struct {
 	SkipDirs []string `json:"skip_dirs,omitempty"`
 	// NoDefaultSkips scans the default folders too (downloaded code, .git and so on).
 	NoDefaultSkips bool `json:"no_default_skips,omitempty"`
+	// SkipDocuments stops reading the text of PDF, Word and Excel files.
+	SkipDocuments bool `json:"skip_documents,omitempty"`
 }
 
 // LoadScanSettings reads only the "scan" section, so a dry run works on a device that is not

@@ -10,6 +10,7 @@ package secrets
 
 import (
 	"context"
+	"datashield/agent/internal/doctext"
 	"errors"
 	"io"
 	"io/fs"
@@ -43,6 +44,9 @@ type Options struct {
 	// Home is the home folder. It places the default downloaded-code folders and bounds the
 	// search for a code project above a test or docs file. "" turns both off.
 	Home string
+	// SkipDocuments turns off reading the text of PDF, Word and Excel files (their names are
+	// still checked). By default they are read, up to doctext.MaxFileBytes each.
+	SkipDocuments bool
 	// OnSkip, when set, is called once for each folder the scan does not walk into.
 	OnSkip func(dir string, reason SkipReason)
 }
@@ -205,6 +209,9 @@ func (s *scanner) scanFile(path string) error {
 	}
 	s.seenFiles[id] = true
 	s.fileNameHints(path)
+	if !s.opt.SkipDocuments && doctext.Kind(path) != "" {
+		return s.scanDocument(path)
+	}
 	if info.Size() > s.opt.MaxFileBytes {
 		return nil
 	}
@@ -218,6 +225,29 @@ func (s *scanner) scanFile(path string) error {
 		}
 		return err // context cancelled
 	}
+	s.add(path, matches)
+	return nil
+}
+
+// scanDocument runs the rules over the text of a PDF, Word or Excel file. A finding's line is
+// the page (PDF), paragraph (Word) or row (Excel). Files that can't be read (encrypted,
+// damaged, too large) are skipped like binary files.
+func (s *scanner) scanDocument(path string) error {
+	doc, err := doctext.Extract(path)
+	if err != nil && len(doc.Lines) == 0 {
+		return nil
+	}
+	m := newFileMatcher(s.opt.FingerprintKey, compiledRules)
+	matches, err := m.scanLines(s.ctx, doc.Lines)
+	if err != nil {
+		return err // context cancelled
+	}
+	s.add(path, matches)
+	return nil
+}
+
+// add turns a file's matches into findings, setting each one's severity by where the file is.
+func (s *scanner) add(path string, matches []match) {
 	testDoc := testDocPath(path) && s.projects.inProject(filepath.Dir(path), s.skipper.home)
 	allLow := s.places.allLow(path)
 	broadHigh := !testDoc && s.places.broadRuleHigh(path)
@@ -252,7 +282,6 @@ func (s *scanner) scanFile(path string) error {
 			Severity:    severity,
 		})
 	}
-	return nil
 }
 
 // fileNameHints reports image, PDF and office files whose name says they hold an ID document

@@ -89,12 +89,15 @@ optional `scan` section of the settings file changes this:
 {
   "scan": {
     "skip_dirs": ["vendor", "Library/Containers/com.example.app"],
-    "no_default_skips": false
+    "no_default_skips": false,
+    "skip_documents": false
   }
 }
 ```
 
-`skip_dirs` adds folders to skip; `no_default_skips: true` scans the default folders too.
+`skip_dirs` adds folders to skip; `no_default_skips: true` scans the default folders too;
+`skip_documents: true` stops reading the text of PDF, Word and Excel files (their names are
+still checked).
 
 ## Fingerprint key
 
