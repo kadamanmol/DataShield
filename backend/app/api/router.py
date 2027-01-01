@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from app.auth.router import router as auth_router
+from app.cloud.router import router as cloud_router
 from app.devices.findings_router import router as device_findings_router
 from app.devices.router import admin_router as device_admin_router
 from app.devices.router import agent_router as device_agent_router
@@ -16,3 +17,4 @@ api_router.include_router(device_agent_router)
 api_router.include_router(device_findings_router)
 api_router.include_router(exposure_router)
 api_router.include_router(explain_router)
+api_router.include_router(cloud_router)
