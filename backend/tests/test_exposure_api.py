@@ -205,7 +205,9 @@ def test_device_exposure_shape_and_sorting(client, org, agent):
         "first_seen_at",
         "last_seen_at",
         "reachable_by",
+        "remediation_state",
     }
+    assert first["remediation_state"] is None
     assert first["rule_id"] == "aws-access-key-id" and first["status"] == "open"
     assert datetime.fromisoformat(first["first_seen_at"]).utcoffset() is not None
     assert [x["folder_path"] for x in f] == [

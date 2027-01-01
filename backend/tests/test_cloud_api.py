@@ -521,7 +521,9 @@ def test_inventory_shape(client, org, app_engine):
         "fix",
         "first_seen_at",
         "last_seen_at",
+        "remediation_state",
     }
+    assert {f["remediation_state"] for f in findings} == {None}
     order = {"high": 0, "medium": 1, "low": 2}
     assert [order[f["severity"]] for f in findings] == sorted(
         order[f["severity"]] for f in findings
