@@ -98,6 +98,7 @@ func cmdDiscover(args []string, stdout, stderr io.Writer) error {
 // batch it would have sent.
 type scanJSON struct {
 	DryRun       bool                     `json:"dry_run"`
+	MCPEvents    string                   `json:"mcp_events,omitempty"`
 	TemporaryKey bool                     `json:"temporary_fingerprint_key,omitempty"`
 	Summary      upload.Summary           `json:"summary"`
 	Upload       *client.FindingsResponse `json:"upload,omitempty"`
@@ -140,6 +141,7 @@ func cmdScan(ctx context.Context, args []string, stdout, stderr io.Writer) error
 			CredentialID: cfg.CredentialID, DeviceID: cfg.DeviceID,
 			Retry: cliRetry, Log: log,
 		}
+		s.AfterUpload = afterScanUpload(cfg, key, log)
 	}
 	out, err := s.Once(ctx, runner.ScanOptions{DryRun: *dryRun})
 	if errors.Is(err, client.ErrUnauthorized) {
@@ -149,7 +151,7 @@ func cmdScan(ctx context.Context, args []string, stdout, stderr io.Writer) error
 		return err
 	}
 	if *asJSON {
-		j := scanJSON{DryRun: *dryRun, TemporaryKey: out.TemporaryKey, Summary: out.Prepared.Summary, Skipped: out.Skipped}
+		j := scanJSON{DryRun: *dryRun, TemporaryKey: out.TemporaryKey, Summary: out.Prepared.Summary, Skipped: out.Skipped, MCPEvents: out.AfterUpload}
 		if out.Result != nil {
 			j.Upload = &out.Result.Response
 		}
@@ -227,6 +229,9 @@ func printSummary(w io.Writer, out runner.ScanOutcome, dryRun bool) {
 		r := out.Result.Response
 		fmt.Fprintf(w, "Upload: %s (batch %s): %d findings, %d resolved since the last scan.\n",
 			r.Status, r.BatchID, r.Counts.Findings, r.Counts.ResolvedFindings)
+	}
+	if out.AfterUpload != "" {
+		fmt.Fprintln(w, out.AfterUpload)
 	}
 }
 

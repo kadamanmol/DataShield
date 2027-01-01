@@ -407,6 +407,9 @@ func BenchmarkProxyMessage64KB(b *testing.B) {
 
 // The contract's budget: no more than 5 ms per message under 64 KB.
 func TestProxyAddsUnder5msPerMessage(t *testing.T) {
+	if raceOn || testing.Short() {
+		t.Skip("timing is not meaningful under -race or -short")
+	}
 	msg := []byte(benchMessage())
 	if len(msg) >= 64<<10 {
 		t.Fatalf("message is %d bytes", len(msg))

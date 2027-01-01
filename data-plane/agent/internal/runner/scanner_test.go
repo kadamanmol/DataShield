@@ -363,3 +363,27 @@ func TestScanPassesHomeAndSkipSettings(t *testing.T) {
 		t.Fatal("skip_documents not passed to the scan")
 	}
 }
+
+// AfterUpload runs only after an accepted upload, and its failure never fails the scan.
+func TestAfterUploadRunsAfterTheUploadAndCannotFailTheScan(t *testing.T) {
+	st := newScanSetup(t)
+	calls := 0
+	st.s.AfterUpload = func(_ context.Context, r discovery.Report) (string, error) {
+		calls++
+		if len(r.Tools) != 1 {
+			t.Errorf("report %+v", r)
+		}
+		return "MCP proxy events: not sent", errors.New("server unreachable")
+	}
+	out, err := st.s.Once(context.Background(), ScanOptions{})
+	if err != nil || out.Result == nil || calls != 1 || out.AfterUpload != "MCP proxy events: not sent" {
+		t.Fatalf("err %v, calls %d, outcome line %q", err, calls, out.AfterUpload)
+	}
+	if _, err := st.s.Once(context.Background(), ScanOptions{DryRun: true}); err != nil || calls != 1 {
+		t.Fatalf("a dry run must not send: %v, %d", err, calls)
+	}
+	st.srv.SetRevoked(true)
+	if _, err := st.s.Once(context.Background(), ScanOptions{}); err == nil || calls != 1 {
+		t.Fatalf("a failed upload must not be followed by AfterUpload: %v, %d", err, calls)
+	}
+}

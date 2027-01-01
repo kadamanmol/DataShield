@@ -5,6 +5,7 @@
 //	datashield-agent discover
 //	datashield-agent scan [--dry-run] [--json]
 //	datashield-agent status
+//	datashield-agent mcp install|uninstall|status|upload|run ...
 //	datashield-agent version
 package main
 
@@ -42,6 +43,7 @@ Usage:
   datashield-agent discover [--home DIR] [--project DIR]...
   datashield-agent scan [--dry-run] [--json] [--home DIR] [--project DIR]...
   datashield-agent status
+  datashield-agent mcp install|uninstall|status|upload|run ...
   datashield-agent version
 
 Commands:
@@ -52,6 +54,8 @@ Commands:
   scan      find the AI tools, scan the folders they reach for secrets and upload the result;
             prints counts only. --dry-run sends nothing; --json prints JSON instead
   status    show whether the server accepts this device
+  mcp       run AI tools' local MCP servers through the DataShield proxy, which checks tool
+            calls for secrets (see datashield-agent mcp help)
 
 The enrollment token can also be given in DATASHIELD_ENROLLMENT_TOKEN, which keeps it out of
 your shell history. A scan never sends secret values: only the rule that matched, the file
@@ -82,6 +86,12 @@ func realMain(args []string, stdout, stderr io.Writer) int {
 		err = cmdScan(ctx, args[1:], stdout, stderr)
 	case "status":
 		err = cmdStatus(ctx, stdout)
+	case "mcp":
+		var code int
+		code, err = cmdMCP(ctx, args[1:], stdout, stderr)
+		if err == nil && code != 0 {
+			return code
+		}
 	case "version", "--version", "-v":
 		fmt.Fprintln(stdout, version)
 	case "help", "--help", "-h":
@@ -188,7 +198,8 @@ func cmdRun(ctx context.Context, stderr io.Writer) error {
 			Client: c, Key: key, CredentialID: cfg.CredentialID, DeviceID: cfg.DeviceID,
 			Retry: upload.DefaultRetry, Log: log,
 		},
-		Log: log,
+		AfterUpload: afterScanUpload(cfg, key, log),
+		Log:         log,
 	}
 	return runner.RunAll(ctx, h, s)
 }
