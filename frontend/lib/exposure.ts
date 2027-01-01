@@ -7,6 +7,8 @@ import type {
   ExposureTool,
   FileRiskEvidence,
   FolderRiskEvidence,
+  McpActionCounts,
+  McpRiskEvidence,
   Severity,
 } from "./types";
 
@@ -197,6 +199,50 @@ export function isFileEvidence(e: ExposureRisk["evidence"]): e is FileRiskEviden
 
 export function isFolderEvidence(e: ExposureRisk["evidence"]): e is FolderRiskEvidence {
   return typeof (e as FolderRiskEvidence).folder_path === "string";
+}
+
+// ------------------------------------------------------------------ local MCP proxy (wave 2)
+
+/** AI-005 (secret sent to an AI tool that can send data out) and AI-006 (secret blocked). */
+export const MCP_RISK_RULES = new Set(["AI-005", "AI-006"]);
+
+/** Evidence from the MCP proxy's events: anything that isn't file or folder evidence. */
+export function isMcpEvidence(e: ExposureRisk["evidence"] | null | undefined): e is McpRiskEvidence {
+  return e != null && typeof e === "object" && !isFileEvidence(e) && !isFolderEvidence(e);
+}
+
+/** The counts in AI-005/AI-006 evidence by action; a single `count` is put under `action`. */
+export function mcpEvidenceCounts(e: McpRiskEvidence): Partial<McpActionCounts> {
+  if (e.counts && typeof e.counts === "object") return e.counts;
+  if (typeof e.count === "number") {
+    const key = e.action === "redacted" || e.action === "blocked" ? e.action : "logged";
+    return { [key]: e.count };
+  }
+  return {};
+}
+
+const ACTION_LABELS: Record<string, string> = {
+  logged: "Logged",
+  redacted: "Redacted",
+  blocked: "Blocked",
+  too_large: "Too large to check",
+};
+
+/** What the MCP proxy did with a message, in plain words; unknown values shown as they are. */
+export function mcpActionLabel(action: string): string {
+  return ACTION_LABELS[action] ?? action;
+}
+
+/** Sent by the AI tool to the server, or returned by the server to the tool. */
+export function mcpDirectionLabel(direction: string): string {
+  if (direction === "to_server") return "sent to the server";
+  if (direction === "from_server") return "returned by the server";
+  return direction;
+}
+
+/** The command that puts every local MCP server of a tool behind DataShield's proxy. */
+export function mcpInstallCommand(toolId: string): string {
+  return `datashield-agent mcp install --tool ${toolId} --all`;
 }
 
 export function pluralize(count: number, one: string, many: string = `${one}s`): string {

@@ -7,7 +7,6 @@ import { SeverityBadge, SeverityBreakdown } from "@/features/exposure/badges";
 import { ApiError, getCloudAccount, getCloudInventory } from "@/lib/api";
 import {
   PUBLIC_LABELS,
-  REACH_NOTE,
   ageInDays,
   canManageCloud,
   cloudHref,
@@ -20,14 +19,16 @@ import {
   isScanActive,
   keyLabel,
   loggingLabel,
+  needsPolicyUpdate,
+  policyText,
   publicState,
+  reachNote,
   scanHasResults,
   subjectLabel,
   versioningLabel,
 } from "@/lib/cloud";
 import { pluralize } from "@/lib/exposure";
 import type {
-  BucketReachEntry,
   CloudAccountOut,
   CloudBucket,
   CloudFinding,
@@ -38,8 +39,13 @@ import type {
 } from "@/lib/types";
 
 import { AccountStatusBadge, Time } from "./badges";
+import { BucketAccessPanel, ReachCell } from "./BucketAccess";
 import { cloudMessageFor } from "./CloudAccountsView";
+import { CopyBlock } from "./ConnectAwsPanel";
+import { DatabaseTable, KeyTable, TrailTable } from "./ResourceTables";
 import { ScanControl } from "./ScanControl";
+import { ScanHistory } from "./ScanHistory";
+import { ScheduleControl } from "./ScheduleControl";
 
 type LoadState =
   | { kind: "loading" }
@@ -83,6 +89,14 @@ export function CloudAccountView({ orgId, accountId, role }: { orgId: string; ac
   }, [orgId, accountId, requestKey]);
 
   const reload = useCallback(() => setReloadKey((k) => k + 1), []);
+  // A PATCH (the scan schedule) returns the updated account; keep the inventory as it is.
+  const onAccountChanged = useCallback(
+    (account: CloudAccountOut) =>
+      setResult((prev) =>
+        prev && prev.state.kind === "ready" ? { key: prev.key, state: { ...prev.state, account } } : prev,
+      ),
+    [],
+  );
   // While reloading (after a scan finishes), keep showing this account's last good result.
   const stale = result?.state.kind === "ready" && result.state.account.id === accountId ? result.state : null;
   const state: LoadState = result?.key === requestKey ? result.state : (stale ?? { kind: "loading" });
@@ -132,7 +146,8 @@ export function CloudAccountView({ orgId, accountId, role }: { orgId: string; ac
       inventory.identities.length > 0 ||
       inventory.findings.length > 0 ||
       (lastScan !== null && scanHasResults(lastScan.status)));
-  const canScan = canManageCloud(role) && account.status === "verified";
+  const canManage = canManageCloud(role);
+  const canScan = canManage && account.status === "verified";
 
   return (
     <div>
@@ -153,6 +168,9 @@ export function CloudAccountView({ orgId, accountId, role }: { orgId: string; ac
         canScan={canScan}
         onFinished={reload}
       />
+      <ScheduleControl orgId={orgId} account={account} canManage={canManage} onChanged={onAccountChanged} />
+
+      {needsPolicyUpdate(account) && account.status !== "disabled" && <PolicyUpdate account={account} />}
 
       {account.status !== "verified" && (
         <p className="alert alert-warn" role="note">
@@ -175,14 +193,68 @@ export function CloudAccountView({ orgId, accountId, role }: { orgId: string; ac
           </p>
         </section>
       ) : (
-        <Inventory inventory={inventory} partial={lastScan?.status === "partial"} />
+        <Inventory
+          orgId={orgId}
+          accountId={account.id}
+          inventory={inventory}
+          partial={lastScan?.status === "partial"}
+          needsUpdate={needsPolicyUpdate(account)}
+        />
       )}
+
+      <ScanHistory orgId={orgId} accountId={account.id} refreshKey={`${reloadKey}|${lastScan?.id ?? ""}`} />
     </div>
   );
 }
 
-function Inventory({ inventory, partial }: { inventory: CloudInventory; partial: boolean }) {
-  const { buckets, identities, findings } = inventory;
+/**
+ * The role still has the v1 policy (buckets and IAM only): show the v2 permissions policy and
+ * CloudFormation template that `setup` now returns.
+ */
+function PolicyUpdate({ account }: { account: CloudAccountOut }) {
+  const { setup } = account;
+  return (
+    <section className="panel panel-highlight" aria-labelledby="policy-update-heading">
+      <h2 id="policy-update-heading">Update the role to scan databases, keys and trails</h2>
+      <p>
+        The role <code>{setup.role_name}</code> in this account has DataShield&apos;s first permissions policy, which
+        only reads bucket and IAM settings. Replace its permissions policy with the one below, or update the stack
+        with the CloudFormation template, to also check RDS databases, KMS keys and CloudTrail trails. The new
+        permissions still only list and read settings. Then press Verify on the Cloud page and scan again.
+      </p>
+      <details>
+        <summary>Show the new policy and template</summary>
+        <CopyBlock
+          id="permissions-policy-v2"
+          label="Permissions policy (JSON)"
+          value={policyText(setup.permissions_policy)}
+          copyLabel="Copy permissions policy"
+        />
+        <CopyBlock
+          id="cloudformation-template-v2"
+          label="CloudFormation template (YAML)"
+          value={setup.cloudformation_yaml}
+          copyLabel="Copy CloudFormation template"
+        />
+      </details>
+    </section>
+  );
+}
+
+function Inventory({
+  orgId,
+  accountId,
+  inventory,
+  partial,
+  needsUpdate,
+}: {
+  orgId: string;
+  accountId: string;
+  inventory: CloudInventory;
+  partial: boolean;
+  needsUpdate: boolean;
+}) {
+  const { buckets, findings } = inventory;
   const fixFirst = fixFirstFindings(findings);
   const openCount = findings.filter((f) => f.status === "open").length;
   return (
@@ -193,11 +265,11 @@ function Inventory({ inventory, partial }: { inventory: CloudInventory; partial:
           skipped. Nothing was marked as removed.
         </p>
       )}
-      <FixFirst findings={fixFirst} openCount={openCount} buckets={buckets} identities={identities} />
+      <FixFirst findings={fixFirst} openCount={openCount} inventory={inventory} />
       <p className="muted small reach-note" role="note">
-        {REACH_NOTE}
+        {reachNote(buckets)}
       </p>
-      <Tabs buckets={buckets} identities={identities} findings={findings} />
+      <Tabs orgId={orgId} accountId={accountId} inventory={inventory} needsUpdate={needsUpdate} />
     </>
   );
 }
@@ -205,14 +277,13 @@ function Inventory({ inventory, partial }: { inventory: CloudInventory; partial:
 function FixFirst({
   findings,
   openCount,
-  buckets,
-  identities,
+  inventory,
 }: {
   findings: CloudFinding[];
   openCount: number;
-  buckets: CloudBucket[];
-  identities: CloudIdentity[];
+  inventory: CloudInventory;
 }) {
+  const { buckets, identities } = inventory;
   const anyHigh = findings.some((f) => f.severity === "high");
   return (
     <section className={anyHigh ? "panel panel-danger" : "panel"} aria-labelledby="cloud-fix-first-heading">
@@ -223,12 +294,12 @@ function FixFirst({
             ? "No open findings in the last scan."
             : `No high or medium findings are open. ${pluralize(openCount, "low finding")} ${
                 openCount === 1 ? "is" : "are"
-              } listed with the buckets and identities below.`}
+              } listed in the tabs below.`}
         </p>
       ) : (
         <ol className="fix-first cloud-findings">
           {findings.map((f) => {
-            const subject = subjectLabel(f.subject_arn, buckets, identities);
+            const subject = subjectLabel(f.subject_arn, buckets, identities, inventory, f.rule_id);
             const evidence = evidenceSummary(f.details);
             return (
               <li key={f.id}>
@@ -253,30 +324,57 @@ function FixFirst({
   );
 }
 
-type TabId = "buckets" | "identities";
+type TabId = "buckets" | "identities" | "databases" | "keys" | "trails";
 
 function Tabs({
-  buckets,
-  identities,
-  findings,
+  orgId,
+  accountId,
+  inventory,
+  needsUpdate,
 }: {
-  buckets: CloudBucket[];
-  identities: CloudIdentity[];
-  findings: CloudFinding[];
+  orgId: string;
+  accountId: string;
+  inventory: CloudInventory;
+  needsUpdate: boolean;
 }) {
+  const { buckets, identities, findings, databases, keys, trails } = inventory;
   const [tab, setTab] = useState<TabId>("buckets");
   const base = useId();
   const tabs: { id: TabId; label: string }[] = [
     { id: "buckets", label: `Buckets (${buckets.length})` },
     { id: "identities", label: `Identities (${identities.length})` },
   ];
+  // Wave 2 lists; an older backend doesn't send them, and then the tabs aren't shown.
+  if (databases) tabs.push({ id: "databases", label: `Databases (${databases.length})` });
+  if (keys) tabs.push({ id: "keys", label: `Keys (${keys.length})` });
+  if (trails) tabs.push({ id: "trails", label: `Trails (${trails.length})` });
 
   function onKeyDown(e: KeyboardEvent<HTMLButtonElement>) {
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
     e.preventDefault();
-    const next: TabId = tab === "buckets" ? "identities" : "buckets";
+    const i = tabs.findIndex((t) => t.id === tab);
+    const step = e.key === "ArrowRight" ? 1 : -1;
+    const next = tabs[(i + step + tabs.length) % tabs.length].id;
     setTab(next);
     document.getElementById(`${base}-${next}-tab`)?.focus();
+  }
+
+  let panel;
+  switch (tab) {
+    case "identities":
+      panel = <IdentityTable identities={identities} />;
+      break;
+    case "databases":
+      panel = <DatabaseTable databases={databases ?? []} needsUpdate={needsUpdate} />;
+      break;
+    case "keys":
+      panel = <KeyTable keys={keys ?? []} needsUpdate={needsUpdate} />;
+      break;
+    case "trails":
+      panel = <TrailTable trails={trails ?? []} needsUpdate={needsUpdate} />;
+      break;
+    default:
+      panel = <BucketTable orgId={orgId} accountId={accountId} buckets={buckets} findings={findings} />;
   }
 
   return (
@@ -300,88 +398,84 @@ function Tabs({
         ))}
       </div>
       <div role="tabpanel" id={`${base}-${tab}-panel`} aria-labelledby={`${base}-${tab}-tab`} tabIndex={0}>
-        {tab === "buckets" ? (
-          <BucketTable buckets={buckets} findings={findings} />
-        ) : (
-          <IdentityTable identities={identities} />
-        )}
+        {panel}
       </div>
     </section>
   );
 }
 
-function BucketTable({ buckets, findings }: { buckets: CloudBucket[]; findings: CloudFinding[] }) {
+function BucketTable({
+  orgId,
+  accountId,
+  buckets,
+  findings,
+}: {
+  orgId: string;
+  accountId: string;
+  buckets: CloudBucket[];
+  findings: CloudFinding[];
+}) {
+  const [openArn, setOpenArn] = useState<string | null>(null);
   if (buckets.length === 0) return <p className="muted">No S3 buckets in this account.</p>;
-  return (
-    <div className="table-wrap">
-      <table className="table">
-        <caption className="visually-hidden">S3 buckets</caption>
-        <thead>
-          <tr>
-            <th scope="col">Bucket</th>
-            <th scope="col">Region</th>
-            <th scope="col">Public access</th>
-            <th scope="col">Encryption</th>
-            <th scope="col">Versioning</th>
-            <th scope="col">Access logging</th>
-            <th scope="col">Open findings</th>
-            <th scope="col">Who can reach it</th>
-          </tr>
-        </thead>
-        <tbody>
-          {buckets.map((b) => {
-            const pub = PUBLIC_LABELS[publicState(b, findings)];
-            return (
-              <tr key={b.id}>
-                <th scope="row">
-                  <code className="path">{b.name}</code>
-                </th>
-                <td>{b.region ?? b.attributes?.region ?? "—"}</td>
-                <td>
-                  <span className={pub.className}>{pub.label}</span>
-                </td>
-                <td>{encryptionLabel(b.attributes)}</td>
-                <td>{versioningLabel(b.attributes)}</td>
-                <td>{loggingLabel(b.attributes)}</td>
-                <td>
-                  <SeverityBreakdown counts={b.open_findings} />
-                </td>
-                <td className="wrap">
-                  <Reach entries={b.reachable_by} bucket={b.name} />
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function Reach({ entries, bucket }: { entries: BucketReachEntry[]; bucket: string }) {
-  if (entries.length === 0) return <span className="muted">No user or role found</span>;
+  const open = buckets.find((b) => b.arn === openArn) ?? null;
   return (
     <>
-      <span>{pluralize(entries.length, "identity", "identities")}</span>
-      <ul className="plain-list access-list" aria-label={`Identities that can reach ${bucket}`}>
-        {entries.map((e) => (
-          <li key={e.accessor_id}>
-            {e.name} <span className="muted small">({identityTypeLabel(e.type).toLowerCase()})</span>{" "}
-            <span className="badge-row">
-              {e.can_read && <span className="badge badge-muted">read</span>}
-              {e.can_write && <span className="badge badge-warn">write</span>}
-              {e.conditional && (
-                <span
-                  className="badge"
-                  title="The policy that grants this has conditions DataShield doesn't check yet, so the access may be narrower"
-                >
-                  conditional
-                </span>
-              )}
-            </span>
-          </li>
-        ))}
-      </ul>
+      <div className="table-wrap">
+        <table className="table">
+          <caption className="visually-hidden">S3 buckets</caption>
+          <thead>
+            <tr>
+              <th scope="col">Bucket</th>
+              <th scope="col">Region</th>
+              <th scope="col">Public access</th>
+              <th scope="col">Encryption</th>
+              <th scope="col">Versioning</th>
+              <th scope="col">Access logging</th>
+              <th scope="col">Open findings</th>
+              <th scope="col">Who can reach it</th>
+            </tr>
+          </thead>
+          <tbody>
+            {buckets.map((b) => {
+              const pub = PUBLIC_LABELS[publicState(b, findings)];
+              return (
+                <tr key={b.id}>
+                  <th scope="row">
+                    <code className="path">{b.name}</code>
+                  </th>
+                  <td>{b.region ?? b.attributes?.region ?? "—"}</td>
+                  <td>
+                    <span className={pub.className}>{pub.label}</span>
+                  </td>
+                  <td>{encryptionLabel(b.attributes)}</td>
+                  <td>{versioningLabel(b.attributes)}</td>
+                  <td>{loggingLabel(b.attributes)}</td>
+                  <td>
+                    <SeverityBreakdown counts={b.open_findings} />
+                  </td>
+                  <td className="wrap">
+                    <ReachCell entries={b.reachable_by} bucket={b.name} />
+                    <div>
+                      <button
+                        type="button"
+                        className="button button-small"
+                        aria-label={`Access details for ${b.name}`}
+                        aria-expanded={openArn === b.arn}
+                        onClick={() => setOpenArn(openArn === b.arn ? null : b.arn)}
+                      >
+                        Access details
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {open && (
+        <BucketAccessPanel orgId={orgId} accountId={accountId} bucket={open} onClose={() => setOpenArn(null)} />
+      )}
     </>
   );
 }

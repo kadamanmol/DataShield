@@ -709,3 +709,33 @@ input[aria-invalid="true"] {
   color: var(--text);
   border-bottom-color: var(--primary);
 }
+
+/* Cloud, wave 2: schedule, scan history, effective access */
+.tabs {
+  flex-wrap: wrap;
+}
+
+.schedule-control {
+  margin: -0.75rem 0 1.5rem;
+}
+
+.schedule-text {
+  margin: 0.35rem 0 0;
+}
+
+.bucket-access {
+  margin-top: 1rem;
+}
+
+.bucket-access h3 {
+  margin: 0;
+}
+
+.limit-gap {
+  color: var(--warn);
+}
+
+/* Device, wave 2: AI activity from the local MCP proxy */
+.mcp-install {
+  margin: 0.5rem 0;
+}

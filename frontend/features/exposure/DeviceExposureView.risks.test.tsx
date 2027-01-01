@@ -13,17 +13,19 @@ import {
   devicePath,
   exposure,
   exposureWithRisks,
+  mcpActivityPath,
   resolvedFinding,
   resolvedRisk,
   riskConfigSendOut,
   riskEnvSendOut,
 } from "./fixtures";
-import { fetchMock, json, onGet, requestedPaths, resetRoutes } from "./testing";
+import { apiError, fetchMock, json, onGet, requestedPaths, resetRoutes } from "./testing";
 
 beforeEach(() => {
   resetRoutes();
   vi.stubGlobal("fetch", fetchMock);
   setToken("jwt-test", 900);
+  onGet(mcpActivityPath(), () => apiError(404, "not_found", "Not found")); // a backend without the MCP proxy
 });
 
 afterEach(() => {

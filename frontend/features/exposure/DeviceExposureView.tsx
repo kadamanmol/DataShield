@@ -12,9 +12,12 @@ import {
   howLabel,
   isFileEvidence,
   isFolderEvidence,
+  isMcpEvidence,
   isPersonalDocument,
   isWorstCase,
   lineLabel,
+  mcpActionLabel,
+  mcpEvidenceCounts,
   pluralize,
   ruleName,
   serverLabel,
@@ -33,6 +36,7 @@ import type {
   FindingExplanation,
   FindingStatusFilter,
   FolderRiskEvidence,
+  McpRiskEvidence,
 } from "@/lib/types";
 
 import {
@@ -45,6 +49,7 @@ import {
   ToolEgressBadge,
 } from "./badges";
 import { messageFor } from "./ExposureOverview";
+import { McpActivitySection } from "./McpActivitySection";
 import { ScanHint } from "./ScanHint";
 
 const STATUS_OPTIONS: { value: FindingStatusFilter; label: string }[] = [
@@ -215,6 +220,8 @@ export function DeviceExposureView({ orgId, deviceId }: { orgId: string; deviceI
       {risks && <RisksSection risks={risks} tools={tools} status={status} filter={filter} busy={busy} scanned={scanned} />}
 
       {scanned && <ToolsSection tools={tools} />}
+
+      <McpActivitySection orgId={orgId} deviceId={deviceId} tools={tools} refreshKey={String(reloadKey)} />
 
       <FindingsSection
         findings={findings}
@@ -407,7 +414,7 @@ function statusLabel(status: string): string {
   return status === "resolved" ? "Resolved" : status === "open" ? "Open" : status;
 }
 
-/** The AI rules' findings (AI-001 to AI-004): what is risky, why, and how to fix it. */
+/** The AI rules' findings (AI-001 to AI-006): what is risky, why, and how to fix it. */
 function RisksSection({
   risks,
   tools,
@@ -467,11 +474,16 @@ function RiskItem({ risk, tools, showStatus }: { risk: ExposureRisk; tools: Expo
         <div>
           <dt>Where</dt>
           <dd>
-            {subject.kind === "folder" ? (
+            {subject.kind === "folder" || (subject.kind !== "file" && (subject.tool_id || subject.server)) ? (
               <>
                 {subject.tool_id ? toolName(subject.tool_id, tools) : "AI tool"}
-                {subject.server ? ` · ${serverLabel(subject.server)}` : ""} ·{" "}
-                <code className="path">{subject.path}</code>
+                {subject.server ? ` · ${serverLabel(subject.server)}` : ""}
+                {subject.path && (
+                  <>
+                    {" "}
+                    · <code className="path">{subject.path}</code>
+                  </>
+                )}
               </>
             ) : (
               <code className="path">{subject.path}</code>
@@ -485,6 +497,8 @@ function RiskItem({ risk, tools, showStatus }: { risk: ExposureRisk; tools: Expo
               <FileEvidence evidence={evidence} tools={tools} />
             ) : isFolderEvidence(evidence) ? (
               <FolderEvidence evidence={evidence} />
+            ) : isMcpEvidence(evidence) && Object.keys(evidence).length > 0 ? (
+              <McpEvidence evidence={evidence} />
             ) : (
               <span className="muted">No details.</span>
             )}
@@ -548,6 +562,38 @@ function FileEvidence({ evidence, tools }: { evidence: FileRiskEvidence; tools: 
             ))}
           </ul>
         </>
+      )}
+    </>
+  );
+}
+
+/** AI-005 and AI-006: what the MCP proxy saw, as counts and times only. */
+function McpEvidence({ evidence }: { evidence: McpRiskEvidence }) {
+  const counts = mcpEvidenceCounts(evidence);
+  const parts = (["logged", "redacted", "blocked"] as const)
+    .filter((a) => (counts[a] ?? 0) > 0)
+    .map((a) => `${counts[a]} ${mcpActionLabel(a).toLowerCase()}`);
+  const total = (counts.logged ?? 0) + (counts.redacted ?? 0) + (counts.blocked ?? 0);
+  const secret = evidence.rule_id ? ruleName(evidence.rule_id) : "A secret";
+  return (
+    <>
+      <p className="risk-line">
+        {secret}
+        {evidence.severity && <> ({severityLabel(evidence.severity).toLowerCase()})</>} found in what the AI tool sent
+        to this server{total > 0 && <>, {pluralize(total, "time")}</>}
+        {parts.length > 0 && <>: {parts.join(", ")}</>}.
+        {evidence.tool_name && (
+          <>
+            {" "}
+            MCP tool: <code>{evidence.tool_name}</code>.
+          </>
+        )}
+      </p>
+      {(evidence.first_event_at || evidence.last_event_at) && (
+        <p className="muted small risk-line">
+          First seen in traffic <Time iso={evidence.first_event_at ?? null} /> · last{" "}
+          <Time iso={evidence.last_event_at ?? null} />
+        </p>
       )}
     </>
   );

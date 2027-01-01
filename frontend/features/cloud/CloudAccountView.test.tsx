@@ -19,6 +19,7 @@ import {
   runningScan,
   scanPath,
   scannedAccount,
+  scansPath,
   verifiedAccount,
 } from "./fixtures";
 import { apiError, calls, fetchMock, json, on, onSequence, resetRoutes } from "./testing";
@@ -27,6 +28,7 @@ beforeEach(() => {
   resetRoutes();
   vi.stubGlobal("fetch", fetchMock);
   setToken("jwt-test", 900);
+  on("GET", scansPath, () => json(200, [])); // the scan history, loaded on its own
 });
 
 afterEach(() => {

@@ -8,7 +8,12 @@ import {
   isNameOnly,
   lineLabel,
   isPersonalDocument,
+  isMcpEvidence,
   isWorstCase,
+  mcpActionLabel,
+  mcpDirectionLabel,
+  mcpEvidenceCounts,
+  mcpInstallCommand,
   ruleName,
   serverLabel,
   toolName,
@@ -132,5 +137,29 @@ describe("exposure labels", () => {
   it("says a finding in a photo is in the photo", () => {
     expect(lineLabel({ rule_id: "card-number", path: "/Users/a/Desktop/IMG_2041.HEIC", line: 1 })).toBe("photo");
     expect(lineLabel({ rule_id: "aadhaar-number", path: "/Users/a/scan.pdf", line: 1 })).toBe("page 1");
+  });
+});
+
+describe("MCP proxy labels (wave 2)", () => {
+  it("builds the install command and names actions and directions", () => {
+    expect(mcpInstallCommand("claude-desktop")).toBe("datashield-agent mcp install --tool claude-desktop --all");
+    expect(mcpActionLabel("redacted")).toBe("Redacted");
+    expect(mcpActionLabel("too_large")).toBe("Too large to check");
+    expect(mcpActionLabel("other")).toBe("other");
+    expect(mcpDirectionLabel("to_server")).toBe("sent to the server");
+    expect(mcpDirectionLabel("from_server")).toBe("returned by the server");
+  });
+
+  it("tells MCP evidence from file and folder evidence and reads its counts", () => {
+    expect(isMcpEvidence({ secrets: [], reachable_by: [] })).toBe(false);
+    expect(
+      isMcpEvidence({ tool_id: "c", server: "s", folder_path: "/x", write: false, egress: false, how: "", open_secrets: 0 }),
+    ).toBe(false);
+    expect(isMcpEvidence({ rule_id: "github-token", counts: { logged: 2 } })).toBe(true);
+    expect(isMcpEvidence(null)).toBe(false);
+    expect(mcpEvidenceCounts({ counts: { logged: 2, redacted: 1 } })).toEqual({ logged: 2, redacted: 1 });
+    expect(mcpEvidenceCounts({ count: 3, action: "blocked" })).toEqual({ blocked: 3 });
+    expect(mcpEvidenceCounts({ count: 3 })).toEqual({ logged: 3 });
+    expect(mcpEvidenceCounts({})).toEqual({});
   });
 });
