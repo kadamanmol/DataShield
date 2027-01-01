@@ -125,7 +125,7 @@ func cmdScan(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	if err != nil {
 		return err
 	}
-	s := &runner.Scanner{Env: e, Keys: fingerprintKeys(), Log: log, Settings: settings, AICachePath: aiCachePath()}
+	s := &runner.Scanner{Env: e, Keys: fingerprintKeys(), Log: log, Settings: settings, AICachePath: aiCachePath(), PhotoCachePath: cacheFile("photo-cache.json")}
 	if !*dryRun {
 		cfg, ks, err := load()
 		if err != nil {
@@ -199,6 +199,10 @@ func printSummary(w io.Writer, out runner.ScanOutcome, dryRun bool) {
 		fmt.Fprintln(w)
 	}
 	fmt.Fprintln(w, aiLine(out))
+	fmt.Fprintln(w, photoLine(out))
+	if n := out.PhotoLibraryCount(); n > 0 {
+		fmt.Fprintf(w, "Skipped the Photos library: %d photos there were not checked.\n", n)
+	}
 	if n := out.SkippedCount(secrets.SkipDownloaded); n > 0 {
 		fmt.Fprintf(w, "Skipped %s of downloaded code (packages, caches, editor extensions, SDKs).\n", folders(n))
 	}
@@ -227,12 +231,32 @@ func printSummary(w io.Writer, out runner.ScanOutcome, dryRun bool) {
 }
 
 // aiCachePath is ai-cache.json next to the settings file; "" when there is no such folder.
-func aiCachePath() string {
+func aiCachePath() string { return cacheFile("ai-cache.json") }
+
+// cacheFile is a file next to the settings file; "" when there is no such folder.
+func cacheFile(name string) string {
 	p, err := config.DefaultPath()
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(filepath.Dir(p), "ai-cache.json")
+	return filepath.Join(filepath.Dir(p), name)
+}
+
+// photoLine says whether photos and scanned PDFs were read, in counts only.
+func photoLine(out runner.ScanOutcome) string {
+	switch out.Photos {
+	case runner.PhotosOn:
+		if out.PhotosLeft > 0 {
+			return fmt.Sprintf("Photos: read; %d more are left for the next scan.", out.PhotosLeft)
+		}
+		return "Photos: read (text in photos and scanned PDFs checked)."
+	case runner.PhotosOffConfig:
+		return `Photos: not read ("skip_photos": true in the settings file).`
+	case runner.PhotosNoHelper:
+		return "Photos: not read (datashield-vision is not installed next to the agent)."
+	default:
+		return "Photos: not read (the photo reader failed to start)."
+	}
 }
 
 // aiLine says whether the on-device AI checks ran, in counts only.

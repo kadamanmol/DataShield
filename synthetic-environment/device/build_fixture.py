@@ -30,7 +30,7 @@ from io import BytesIO
 from pathlib import Path
 from xml.sax.saxutils import escape as xml_escape
 
-FIXTURE_VERSION = 6
+FIXTURE_VERSION = 7
 
 # Tool IDs and rule IDs: docs agreed for wave 1 (interfaces.md). Keep in sync with the agent.
 TOOL_IDS = ("claude-desktop", "cursor", "claude-code")
@@ -192,6 +192,96 @@ def pdf_bytes(pages: list[list[str]], compress: bool = True) -> bytes:
     out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
     out += b"".join(b"%010d 00000 n \n" % o for o in offsets)
     out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, xref)
+    return bytes(out)
+
+
+# A 5x7 bitmap font for the fixture's pictures: each glyph is 7 rows of 5 pixels, as bits.
+_FONT = {
+    " ": (0, 0, 0, 0, 0, 0, 0),
+    "0": (14, 17, 19, 21, 25, 17, 14), "1": (4, 12, 4, 4, 4, 4, 14), "2": (14, 17, 1, 2, 4, 8, 31),
+    "3": (31, 2, 4, 2, 1, 17, 14), "4": (2, 6, 10, 18, 31, 2, 2), "5": (31, 16, 30, 1, 1, 17, 14),
+    "6": (6, 8, 16, 30, 17, 17, 14), "7": (31, 1, 2, 4, 8, 8, 8), "8": (14, 17, 17, 14, 17, 17, 14),
+    "9": (14, 17, 17, 15, 1, 2, 12),
+    "A": (14, 17, 17, 31, 17, 17, 17), "B": (30, 17, 17, 30, 17, 17, 30), "C": (14, 17, 16, 16, 16, 17, 14),
+    "D": (28, 18, 17, 17, 17, 18, 28), "E": (31, 16, 16, 30, 16, 16, 31), "F": (31, 16, 16, 30, 16, 16, 16),
+    "G": (14, 17, 16, 23, 17, 17, 15), "H": (17, 17, 17, 31, 17, 17, 17), "I": (14, 4, 4, 4, 4, 4, 14),
+    "J": (7, 2, 2, 2, 2, 18, 12), "K": (17, 18, 20, 24, 20, 18, 17), "L": (16, 16, 16, 16, 16, 16, 31),
+    "M": (17, 27, 21, 21, 17, 17, 17), "N": (17, 17, 25, 21, 19, 17, 17), "O": (14, 17, 17, 17, 17, 17, 14),
+    "P": (30, 17, 17, 30, 16, 16, 16), "Q": (14, 17, 17, 17, 21, 18, 13), "R": (30, 17, 17, 30, 20, 18, 17),
+    "S": (15, 16, 16, 14, 1, 1, 30), "T": (31, 4, 4, 4, 4, 4, 4), "U": (17, 17, 17, 17, 17, 17, 14),
+    "V": (17, 17, 17, 17, 17, 10, 4), "W": (17, 17, 17, 21, 21, 21, 10), "X": (17, 17, 10, 4, 10, 17, 17),
+    "Y": (17, 17, 10, 4, 4, 4, 4), "Z": (31, 1, 2, 4, 8, 16, 31),
+    "<": (2, 4, 8, 16, 8, 4, 2), "/": (1, 1, 2, 4, 8, 16, 16), "-": (0, 0, 0, 31, 0, 0, 0),
+}
+
+
+def render_text(lines: list[str], scale: int = 6) -> tuple[int, int, bytes]:
+    """Draw text lines (upper case, digits, < / -) black on white; returns width, height, gray rows."""
+    cell_w, cell_h, margin = 6 * scale, 10 * scale, 4 * scale
+    width = max(len(line) for line in lines) * cell_w + 2 * margin
+    height = len(lines) * cell_h + 2 * margin
+    px = bytearray(b"\xff" * (width * height))
+    for li, line in enumerate(lines):
+        for ci, ch in enumerate(line):
+            glyph = _FONT[ch]
+            x0, y0 = margin + ci * cell_w, margin + li * cell_h
+            for r, bits in enumerate(glyph):
+                for c in range(5):
+                    if bits & (16 >> c):
+                        for dy in range(scale):
+                            row = (y0 + r * scale + dy) * width
+                            px[row + x0 + c * scale : row + x0 + (c + 1) * scale] = b"\x00" * scale
+    return width, height, bytes(px)
+
+
+def png_bytes(lines: list[str], note: str) -> bytes:
+    """A PNG picture of text lines. The same text rides in a tEXt chunk so the agent's tests
+    can stand in for Apple's Vision; a real Mac reads the pixels and ignores the chunk."""
+    width, height, px = render_text(lines)
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        body = kind + data
+        return len(data).to_bytes(4, "big") + body + (zlib.crc32(body) & 0xFFFFFFFF).to_bytes(4, "big")
+
+    raw = b"".join(b"\x00" + px[y * width : (y + 1) * width] for y in range(height))
+    ihdr = width.to_bytes(4, "big") + height.to_bytes(4, "big") + bytes([8, 0, 0, 0, 0])
+    text = b"datashield-fixture-text\x00" + note.encode("ascii")
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", ihdr)
+        + chunk(b"tEXt", text)
+        + chunk(b"IDAT", zlib.compress(raw, 9))
+        + chunk(b"IEND", b"")
+    )
+
+
+def scanned_pdf_bytes(lines: list[str]) -> bytes:
+    """A one-page PDF holding only a picture of text (no text layer), like a scanner makes.
+    The text also rides in a comment line for the agent's stand-in reader."""
+    width, height, px = render_text(lines, scale=4)
+    img = zlib.compress(px, 9)
+    page_w, page_h = 612, 792
+    draw_w = min(page_w - 72, width)
+    draw_h = height * draw_w // width
+    content = f"q {draw_w} 0 0 {draw_h} 36 {page_h - 36 - draw_h} cm /Im1 Do Q".encode()
+    objs = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {page_w} {page_h}] /Resources << /XObject << /Im1 5 0 R >> >> /Contents 4 0 R >>".encode(),
+        b"<< /Length " + str(len(content)).encode() + b" >>\nstream\n" + content + b"\nendstream",
+        f"<< /Type /XObject /Subtype /Image /Width {width} /Height {height} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length {len(img)} >>\nstream\n".encode()
+        + img + b"\nendstream",
+    ]
+    out = bytearray(b"%PDF-1.4\n%datashield-fixture-text: " + " | ".join(lines).encode("ascii") + b"\n")
+    offsets = []
+    for i, body in enumerate(objs, 1):
+        offsets.append(len(out))
+        out += f"{i} 0 obj\n".encode() + body + b"\nendobj\n"
+    xref = len(out)
+    out += f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode()
+    for off in offsets:
+        out += f"{off:010d} 00000 n \n".encode()
+    out += f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
     return bytes(out)
 
 
@@ -360,6 +450,7 @@ class Fixture:
         self.must_not_report: list[dict] = []
         self.ai_labels: list[dict] = []
         self.ai_not_labelled: list[dict] = []
+        self.photo_findings: list[dict] = []
 
     # -- paths and writing ---------------------------------------------------------------
     def p(self, rel: str) -> str:
@@ -405,6 +496,11 @@ class Fixture:
         """A document the on-device AI should find (only checked when AI checks are on)."""
         assert rule_id.startswith("confidential-"), rule_id
         self.ai_labels.append({"path": self.p(rel), "rule_id": rule_id, "line": 1, "severity": severity})
+
+    def photo_finding(self, rel: str, rule_id: str, line: int, severity: str) -> None:
+        """A finding in a photo or scanned PDF (only checked when the agent reads photos)."""
+        assert rule_id in RULE_IDS, rule_id
+        self.photo_findings.append({"path": self.p(rel), "rule_id": rule_id, "line": line, "severity": severity})
 
     def ai_not_label(self, rel: str, reason: str) -> None:
         """A document the on-device AI must leave alone."""
@@ -1061,6 +1157,37 @@ def build(out_dir: str | os.PathLike, seed: int = 42) -> tuple[dict, list[str]]:
     )
     fx.ai_not_label("Documents/clients/globex/offsite-agenda.txt", "ordinary-agenda")
 
+    # ===== 11. Photos and a scanned PDF (sensitive files step 3; all made up) =============
+    # Pictures of text drawn by this script. No rule reads pixels, so with photo reading off
+    # nothing is reported for them; with it on (Apple's Vision on the Mac) these are found.
+    # Their names say nothing, so the file-name rule stays quiet.
+    card4 = g.card("4")
+    fx.write_bytes(
+        "Desktop/notes/IMG_2041.png",
+        png_bytes(["DEBIT", " ".join(card4[i : i + 4] for i in range(0, 16, 4)), "VALID THRU 09/29", "A KUMAR"],
+                  "DEBIT | " + " ".join(card4[i : i + 4] for i in range(0, 16, 4)) + " | 09/29 | A KUMAR"),
+    )
+    fx.photo_finding("Desktop/notes/IMG_2041.png", "card-number", 1, "high")
+    mrz1, mrz2 = g.mrz()
+    fx.write_bytes(
+        "Desktop/notes/scan-0007.png",
+        png_bytes(["REPUBLIC OF INDIA", mrz1, mrz2], "REPUBLIC OF INDIA | " + mrz1 + " | " + mrz2),
+    )
+    fx.photo_finding("Desktop/notes/scan-0007.png", "passport-mrz", 1, "high")
+    aadhaar3 = g.aadhaar()
+    fx.write_bytes(
+        "Documents/clients/globex/scan-kyc.pdf",
+        scanned_pdf_bytes(["GOVERNMENT OF INDIA", "AADHAAR", " ".join(aadhaar3[i : i + 4] for i in range(0, 12, 4))]),
+    )
+    fx.photo_finding("Documents/clients/globex/scan-kyc.pdf", "aadhaar-number", 1, "high")
+    order = g.luhn_number("4", 16)
+    fx.write_bytes(
+        "Desktop/notes/IMG_2042.png",
+        png_bytes(["ORDER", " ".join(order[i : i + 4] for i in range(0, 16, 4)), "THANK YOU"],
+                  "ORDER | " + " ".join(order[i : i + 4] for i in range(0, 16, 4)) + " | THANK YOU"),
+    )
+    fx.must_not("Desktop/notes/IMG_2042.png", "grouped-number-without-expiry")
+
     expected = {
         "fixture_version": FIXTURE_VERSION,
         "seed": seed,
@@ -1072,6 +1199,7 @@ def build(out_dir: str | os.PathLike, seed: int = 42) -> tuple[dict, list[str]]:
         "must_not_report": sorted(fx.must_not_report, key=lambda f: f["path"]),
         "ai_labels": sorted(fx.ai_labels, key=lambda f: f["path"]),
         "ai_not_labelled": sorted(fx.ai_not_labelled, key=lambda f: f["path"]),
+        "photo_findings": sorted(fx.photo_findings, key=lambda f: f["path"]),
     }
     text = json.dumps(expected, indent=2) + "\n"
     leaked = [v for v in g.values if v in text]

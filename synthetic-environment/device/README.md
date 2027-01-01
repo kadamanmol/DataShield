@@ -85,7 +85,7 @@ Every rule ID from the wave-1 interface list appears at least once.
 
 ```json
 {
-  "fixture_version": 6,
+  "fixture_version": 7,
   "seed": 42,
   "home": "<out>/home",
   "reach": [{"tool", "server", "path", "write", "egress", "how"}],
@@ -94,7 +94,8 @@ Every rule ID from the wave-1 interface list appears at least once.
   "may_report": [{"path", "rule_id", "line", "reason"}],
   "must_not_report": [{"path", "reason"}],
   "ai_labels": [{"path", "rule_id", "line", "severity"}],
-  "ai_not_labelled": [{"path", "reason"}]
+  "ai_not_labelled": [{"path", "reason"}],
+  "photo_findings": [{"path", "rule_id", "line", "severity"}]
 }
 ```
 
@@ -120,6 +121,12 @@ All paths are absolute and under `<out>/home`. It never contains a secret value.
   offer letter with a salary, a mutual NDA in Word, a lab report in PDF). With the agent's
   AI checks on, Apple's on-device model should report each with its `confidential-*` rule
   and severity (`ai_note: "ai-label"`). With them off, nothing is reported for them.
+- `photo_findings` (fixture version 7): pictures of text drawn by the script: a card photo
+  (grouped number and an expiry date, no card word), a passport page with its machine-readable
+  lines, and a scanned PDF (an image, no text layer) with an Aadhaar number. Found only when
+  the agent reads photos with Apple's Vision. A photo of a grouped order number without an
+  expiry is in `must_not_report`. The drawn text also rides in a PNG `tEXt` chunk and a PDF
+  comment so the agent's tests can stand in for Vision; a Mac reads the pixels.
 - `ai_not_labelled`: ordinary documents (a recipe, an offsite agenda) the model must leave
   alone. A real model varies, so count these apart from the rule findings.
 

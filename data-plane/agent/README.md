@@ -22,6 +22,8 @@ No third-party Go dependencies: only the standard library.
 | `internal/secrets` | Scans those folders for secrets; reports rule, path, line and a keyed fingerprint, never the value |
 | `internal/ai` | Talks to the on-device model helper `datashield-ml` (AI checks, below) |
 | `ml` | The helper itself, in Swift: Apple's on-device model through the Foundation Models framework |
+| `internal/vision` | Talks to the photo text reader `datashield-vision` (photos, below) |
+| `vision` | The photo text reader, in Swift: Apple's Vision framework |
 | `internal/upload` | Builds the findings batch (contract `docs/contracts/device-findings-v1.md`) and sends it with retries |
 | `internal/upload/contracttest` | Test helper: a strict stand-in for the findings endpoint |
 | `internal/runner` | Enrollment, the heartbeat loop and the scan schedule |
@@ -92,14 +94,31 @@ optional `scan` section of the settings file changes this:
   "scan": {
     "skip_dirs": ["vendor", "Library/Containers/com.example.app"],
     "no_default_skips": false,
-    "skip_documents": false
+    "skip_documents": false,
+    "skip_photos": false
   }
 }
 ```
 
 `skip_dirs` adds folders to skip; `no_default_skips: true` scans the default folders too;
 `skip_documents: true` stops reading the text of PDF, Word and Excel files (their names are
-still checked).
+still checked); `skip_photos: true` stops reading the text in photos and scanned PDFs.
+
+## Photos and scanned PDFs
+
+When `datashield-vision` is installed next to the agent (see [`vision/README.md`](vision/README.md)),
+each scan reads the text in photos (JPG, PNG, HEIC, WebP, TIFF) and in the first 3 pages of
+PDFs that have no text layer, with Apple's Vision framework on the Mac, and runs the card,
+Aadhaar, PAN and passport rules on it. A card's face seldom says "card", so a number printed
+in groups of four counts when an expiry date is on the same picture. A finding in a photo
+shows as "photo" on the dashboard; in a scanned PDF, as its page.
+
+The text stays in memory. `photo-cache.json` next to the settings file keeps each photo's
+findings (never its text) by path, size and change time, so later scans read only new or
+changed photos. A scan reads at most 2,000 new photos (and stops reading after 30 minutes);
+the rest wait for the next scan, and the summary says how many. The Photos library
+(`*.photoslibrary`) is skipped by default, and the summary counts the photos left unchecked
+there. Photos over 25 MB or under 300 by 200 pixels are skipped.
 
 ## AI checks on the Mac
 

@@ -57,6 +57,7 @@ const (
 	SkipDownloaded   SkipReason = "downloaded-code" // packages, caches, editor extensions, SDKs
 	SkipHousekeeping SkipReason = "housekeeping"    // .git, __pycache__
 	SkipCustom       SkipReason = "custom"          // Options.SkipDirs or Options.ExtraSkipDirs
+	SkipPhotoLibrary SkipReason = "photos-library"  // the Photos app's library (*.photoslibrary)
 )
 
 type skipper struct {
@@ -67,6 +68,7 @@ type skipper struct {
 	editorExt bool     // skip <home>/.<editor>/extensions holding extensions.json
 	browsers  string   // <home>/Library/Application Support; "" when unknown
 	custom    []string // suffixes from the user; reported as SkipCustom
+	photosLib bool     // skip *.photoslibrary packages (on with the default skips)
 }
 
 func newSkipper(opt Options) *skipper {
@@ -75,6 +77,7 @@ func newSkipper(opt Options) *skipper {
 		s.home = filepath.Clean(opt.Home)
 	}
 	if opt.SkipDirs == nil {
+		s.photosLib = true
 		s.housekeep = normalizeSkipDirs(housekeepingSkipNames)
 		s.names = normalizeSkipDirs(downloadedSkipNames)
 		if s.home != "" {
@@ -109,6 +112,9 @@ func (s *skipper) skip(path string) (bool, SkipReason) {
 		if hasSuffixDir(path, d) {
 			return true, SkipHousekeeping
 		}
+	}
+	if s.photosLib && strings.HasSuffix(strings.ToLower(path), ".photoslibrary") {
+		return true, SkipPhotoLibrary
 	}
 	for _, d := range s.names {
 		if hasSuffixDir(path, d) {

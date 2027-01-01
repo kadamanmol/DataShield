@@ -35,6 +35,9 @@ type ScanSettings struct {
 	NoDefaultSkips bool `json:"no_default_skips,omitempty"`
 	// SkipDocuments stops reading the text of PDF, Word and Excel files.
 	SkipDocuments bool `json:"skip_documents,omitempty"`
+	// SkipPhotos stops reading the text in photos and scanned PDFs (their names are still
+	// checked).
+	SkipPhotos bool `json:"skip_photos,omitempty"`
 	// AIOff is copied from the top-level "ai": false.
 	AIOff bool `json:"-"`
 }

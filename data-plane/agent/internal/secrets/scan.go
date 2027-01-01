@@ -13,6 +13,7 @@ import (
 	"context"
 	"datashield/agent/internal/ai"
 	"datashield/agent/internal/doctext"
+	"datashield/agent/internal/vision"
 	"errors"
 	"io"
 	"io/fs"
@@ -55,6 +56,13 @@ type Options struct {
 	AI ai.Model
 	// AICachePath keeps AI answers between scans so unchanged files aren't asked again.
 	AICachePath string
+	// Vision, when set, reads the text in photos and in scanned PDFs (photos.go). nil skips
+	// photos apart from their names.
+	Vision vision.Reader
+	// PhotoCachePath keeps each photo's findings (never its text) between scans.
+	PhotoCachePath string
+	// OnPhotosDeferred, when set, gets the number of photos left for a later scan by the limits.
+	OnPhotosDeferred func(n int)
 	// OnSkip, when set, is called once for each folder the scan does not walk into.
 	OnSkip func(dir string, reason SkipReason)
 }
@@ -101,6 +109,13 @@ func Scan(ctx context.Context, roots []string, opt Options) ([]Finding, error) {
 	if s.ai != nil {
 		defer s.ai.cache.save()
 	}
+	s.photos = newPhotoState(opt)
+	if s.photos != nil {
+		defer s.photos.cache.save()
+		if opt.OnPhotosDeferred != nil {
+			defer func() { opt.OnPhotosDeferred(s.photos.Deferred) }()
+		}
+	}
 	var err error
 	for _, root := range roots {
 		if err = ctx.Err(); err != nil {
@@ -138,7 +153,8 @@ type scanner struct {
 	seenFiles map[fileID]bool
 	seen      map[dedupeKey]bool
 	findings  []Finding
-	ai        *aiState // nil without Options.AI
+	ai        *aiState    // nil without Options.AI
+	photos    *photoState // nil without Options.Vision
 }
 
 func normalizeSkipDirs(in []string) []string {
@@ -223,6 +239,9 @@ func (s *scanner) scanFile(path string) error {
 	}
 	s.seenFiles[id] = true
 	s.fileNameHints(path)
+	if s.photos != nil && isPhoto(path) {
+		return s.scanPhoto(path, info)
+	}
 	if !s.opt.SkipDocuments && doctext.Kind(path) != "" {
 		return s.scanDocument(path)
 	}
@@ -256,6 +275,10 @@ func (s *scanner) scanFile(path string) error {
 // damaged, too large) are skipped like binary files.
 func (s *scanner) scanDocument(path string) error {
 	doc, err := doctext.Extract(path)
+	if len(doc.Lines) == 0 && s.photos != nil && doctext.Kind(path) == "pdf" &&
+		!errors.Is(err, doctext.ErrEncrypted) && !errors.Is(err, doctext.ErrTooLarge) {
+		return s.scanScannedPDF(path) // no text layer: a scan
+	}
 	if err != nil && len(doc.Lines) == 0 {
 		return nil
 	}

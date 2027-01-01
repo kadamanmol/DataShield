@@ -3,6 +3,8 @@ package secrets
 import (
 	"context"
 	"datashield/agent/internal/ai"
+	"datashield/agent/internal/vision"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -56,6 +58,12 @@ type fixtureExpected struct {
 	AINotLabelled []struct {
 		Path string `json:"path"`
 	} `json:"ai_not_labelled"`
+	PhotoFindings []struct {
+		Path     string `json:"path"`
+		RuleID   string `json:"rule_id"`
+		Line     int    `json:"line"`
+		Severity string `json:"severity"`
+	} `json:"photo_findings"`
 }
 
 // fixtureResult counts one seed's outcome; the problems are descriptions without values.
@@ -280,4 +288,144 @@ func TestFixtureWithAI(t *testing.T) {
 			t.Errorf("%s was never shown to the model", n.Path)
 		}
 	}
+}
+
+// fixtureVision stands in for Apple's Vision on the fixture's pictures: the fixture writes the
+// drawn text into a PNG tEXt chunk and a PDF comment, which a real Mac ignores.
+type fixtureVision struct{}
+
+func (fixtureVision) Image(_ context.Context, path string) ([]string, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil || len(raw) < 8 {
+		return nil, vision.ErrSkipped
+	}
+	for i := 8; i+12 <= len(raw); {
+		n := int(binary.BigEndian.Uint32(raw[i:]))
+		if i+12+n > len(raw) {
+			break
+		}
+		if string(raw[i+4:i+8]) == "tEXt" {
+			if k, v, ok := strings.Cut(string(raw[i+8:i+8+n]), "\x00"); ok && k == "datashield-fixture-text" {
+				return strings.Split(v, " | "), nil
+			}
+		}
+		i += 12 + n
+	}
+	return nil, vision.ErrSkipped
+}
+
+func (fixtureVision) PDF(_ context.Context, path string, _ int) ([][]string, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	const mark = "%datashield-fixture-text: "
+	i := strings.Index(string(raw), mark)
+	if i < 0 {
+		return [][]string{{}}, nil
+	}
+	line, _, _ := strings.Cut(string(raw[i+len(mark):]), "\n")
+	return [][]string{strings.Split(line, " | ")}, nil
+}
+
+// TestFixtureWithPhotos: with photos read, the rule findings stay as they are and the photo
+// findings are exactly photo_findings (a grouped order number without an expiry stays quiet).
+func TestFixtureWithPhotos(t *testing.T) {
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 not on PATH")
+	}
+	script, err := filepath.Abs(fixtureScript)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(script); err != nil {
+		t.Skipf("fixture build script not found: %v", err)
+	}
+	exp, _ := buildFixture(t, python, script, 42)
+	if len(exp.PhotoFindings) == 0 {
+		t.Fatal("expected.json has no photo_findings")
+	}
+	var roots []string
+	for _, r := range exp.Reach {
+		roots = append(roots, r.Path)
+	}
+	got, err := Scan(context.Background(), roots, Options{FingerprintKey: testKey, Home: exp.Home, Vision: fixtureVision{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	photo := map[string]bool{}
+	for _, p := range exp.PhotoFindings {
+		photo[p.Path+" "+p.RuleID] = true
+	}
+	var rules []Finding
+	found := map[string]string{}
+	for _, f := range got {
+		if photo[f.Path+" "+f.RuleID] {
+			found[f.Path+" "+f.RuleID] = fmt.Sprintf("%d %s", f.Line, f.Severity)
+			continue
+		}
+		rules = append(rules, f)
+	}
+	for _, p := range checkFixture(exp, rules).problems {
+		t.Error(p)
+	}
+	for _, p := range exp.PhotoFindings {
+		if want := fmt.Sprintf("%d %s", p.Line, p.Severity); found[p.Path+" "+p.RuleID] != want {
+			t.Errorf("%s %s: got %q, want %s", p.Path, p.RuleID, found[p.Path+" "+p.RuleID], want)
+		}
+	}
+}
+
+// TestRealVisionFixture runs the fake home through the real datashield-vision helper (Apple's
+// Vision). It runs only where DATASHIELD_VISION_HELPER names a built helper: a Mac.
+func TestRealVisionFixture(t *testing.T) {
+	path := os.Getenv("DATASHIELD_VISION_HELPER")
+	if path == "" {
+		t.Skip("DATASHIELD_VISION_HELPER not set (needs a Mac and a built helper)")
+	}
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 not on PATH")
+	}
+	script, _ := filepath.Abs(fixtureScript)
+	exp, _ := buildFixture(t, python, script, 42)
+	h, err := vision.Start(context.Background(), path)
+	if err != nil {
+		t.Fatalf("start helper: %v", err)
+	}
+	defer h.Close()
+	for _, p := range exp.PhotoFindings {
+		if strings.HasSuffix(p.Path, ".pdf") {
+			pages, err := h.PDF(context.Background(), p.Path, 3)
+			t.Logf("%s: %d pages read, err %v, first page %d lines", filepath.Base(p.Path), len(pages), err, lenFirst(pages))
+		} else {
+			lines, err := h.Image(context.Background(), p.Path)
+			t.Logf("%s: %d lines read, err %v", filepath.Base(p.Path), len(lines), err)
+		}
+	}
+	var roots []string
+	for _, r := range exp.Reach {
+		roots = append(roots, r.Path)
+	}
+	got, err := Scan(context.Background(), roots, Options{FingerprintKey: testKey, Home: exp.Home, Vision: h})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := map[string]bool{}
+	for _, f := range got {
+		found[f.Path+" "+f.RuleID] = true
+	}
+	for _, p := range exp.PhotoFindings {
+		if !found[p.Path+" "+p.RuleID] {
+			t.Errorf("Vision: missed %s in %s", p.RuleID, filepath.Base(p.Path))
+		}
+	}
+}
+
+func lenFirst(pages [][]string) int {
+	if len(pages) == 0 {
+		return 0
+	}
+	return len(pages[0])
 }

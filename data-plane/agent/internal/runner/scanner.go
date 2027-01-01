@@ -17,6 +17,7 @@ import (
 	"datashield/agent/internal/keystore"
 	"datashield/agent/internal/secrets"
 	"datashield/agent/internal/upload"
+	"datashield/agent/internal/vision"
 )
 
 // ScanInterval is the time between the starts of two scans in `run`. It is a constant on purpose
@@ -46,6 +47,10 @@ type Scanner struct {
 
 	// AICachePath keeps the on-device AI's answers between scans ("" keeps none).
 	AICachePath string
+	// StartVision starts the photo text reader for one scan; nil runs datashield-vision.
+	StartVision func(ctx context.Context) (vision.Reader, PhotoStatus, func())
+	// PhotoCachePath keeps each photo's findings (never its text) between scans.
+	PhotoCachePath string
 
 	running atomic.Bool
 }
@@ -70,6 +75,29 @@ type ScanOutcome struct {
 	AIChecks     ai.Status    // whether the on-device AI checks ran, and if not, why
 	AILabelled   int          // documents the AI found confidential
 	AILowered    int          // unclear secrets the AI judged likely examples
+	Photos       PhotoStatus  // whether photos and scanned PDFs were read
+	PhotosLeft   int          // photos left for the next scan by the per-scan limits
+}
+
+// PhotoStatus says whether a scan read the text in photos, and if not, why.
+type PhotoStatus string
+
+const (
+	PhotosOn        PhotoStatus = "on"
+	PhotosOffConfig PhotoStatus = "off-settings"       // "skip_photos": true
+	PhotosNoHelper  PhotoStatus = "off-helper-missing" // datashield-vision isn't installed
+	PhotosError     PhotoStatus = "off-error"          // the helper didn't start
+)
+
+// PhotoLibraryCount counts the photos in the skipped Photos libraries, on the device only.
+func (o ScanOutcome) PhotoLibraryCount() int {
+	n := 0
+	for _, d := range o.Skipped {
+		if d.Reason == secrets.SkipPhotoLibrary {
+			n += secrets.CountPhotos(d.Path)
+		}
+	}
+	return n
 }
 
 // SkippedDir is a folder a scan did not walk into, and why. It stays on the device.
@@ -130,6 +158,14 @@ func (s *Scanner) Once(ctx context.Context, opt ScanOptions) (ScanOutcome, error
 	if s.Settings.NoDefaultSkips {
 		sopt.SkipDirs = []string{}
 	}
+	reader, photos, stopVision := s.startVision(ctx)
+	defer stopVision()
+	out.Photos = photos
+	if reader != nil {
+		sopt.Vision = reader
+		sopt.PhotoCachePath = s.PhotoCachePath
+		sopt.OnPhotosDeferred = func(n int) { out.PhotosLeft = n }
+	}
 	model, status, stop := s.startAI(ctx)
 	defer stop()
 	out.AIChecks = status
@@ -167,6 +203,24 @@ func (s *Scanner) Once(ctx context.Context, opt ScanOptions) (ScanOutcome, error
 	}
 	out.Result = &res
 	return out, nil
+}
+
+func (s *Scanner) startVision(ctx context.Context) (vision.Reader, PhotoStatus, func()) {
+	if s.Settings.SkipPhotos {
+		return nil, PhotosOffConfig, func() {}
+	}
+	if s.StartVision != nil {
+		return s.StartVision(ctx)
+	}
+	path, err := vision.FindHelper()
+	if err != nil {
+		return nil, PhotosNoHelper, func() {}
+	}
+	h, err := vision.Start(ctx, path)
+	if err != nil {
+		return nil, PhotosError, func() {}
+	}
+	return h, PhotosOn, h.Close
 }
 
 func (s *Scanner) startAI(ctx context.Context) (ai.Model, ai.Status, func()) {

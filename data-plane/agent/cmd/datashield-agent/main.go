@@ -179,10 +179,11 @@ func cmdRun(ctx context.Context, stderr io.Writer) error {
 	}
 	settings.AIOff = cfg.AI != nil && !*cfg.AI
 	s := &runner.Scanner{
-		Settings:    settings,
-		AICachePath: aiCachePath(),
-		Env:         discovery.Env{Home: home},
-		Keys:        fingerprintKeys(),
+		Settings:       settings,
+		AICachePath:    aiCachePath(),
+		PhotoCachePath: cacheFile("photo-cache.json"),
+		Env:            discovery.Env{Home: home},
+		Keys:           fingerprintKeys(),
 		Uploader: &upload.Uploader{
 			Client: c, Key: key, CredentialID: cfg.CredentialID, DeviceID: cfg.DeviceID,
 			Retry: upload.DefaultRetry, Log: log,

@@ -8,6 +8,7 @@ import (
 	"datashield/agent/internal/ai"
 	"datashield/agent/internal/secrets"
 	"datashield/agent/internal/upload/contracttest"
+	"datashield/agent/internal/vision"
 )
 
 type nopModel struct{}
@@ -86,5 +87,48 @@ func TestNoHelperScansWithRules(t *testing.T) {
 	}
 	if out.AIChecks != ai.StatusOffNoHelper {
 		t.Fatalf("got %s", out.AIChecks)
+	}
+}
+
+type nopVision struct{}
+
+func (nopVision) Image(context.Context, string) ([]string, error) { return nil, nil }
+func (nopVision) PDF(context.Context, string, int) ([][]string, error) {
+	return nil, nil
+}
+
+func TestScanReadsPhotosUnlessTurnedOff(t *testing.T) {
+	st := newScanSetup(t)
+	st.s.PhotoCachePath = "/tmp/photo-cache.json"
+	stopped := false
+	st.s.StartVision = func(context.Context) (vision.Reader, PhotoStatus, func()) {
+		return nopVision{}, PhotosOn, func() { stopped = true }
+	}
+	var got secrets.Options
+	st.s.ScanFiles = func(_ context.Context, _ []string, opt secrets.Options) ([]secrets.Finding, error) {
+		got = opt
+		opt.OnPhotosDeferred(5)
+		return nil, nil
+	}
+	out, err := st.s.Once(context.Background(), ScanOptions{DryRun: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Vision == nil || got.PhotoCachePath != "/tmp/photo-cache.json" || !stopped || out.Photos != PhotosOn || out.PhotosLeft != 5 {
+		t.Fatalf("options %+v, outcome %+v, stopped %v", got, out, stopped)
+	}
+
+	st.s.Settings.SkipPhotos = true
+	st.s.StartVision = func(context.Context) (vision.Reader, PhotoStatus, func()) {
+		t.Fatal("started although skip_photos is set")
+		return nil, "", nil
+	}
+	st.s.ScanFiles = func(_ context.Context, _ []string, opt secrets.Options) ([]secrets.Finding, error) {
+		got = opt
+		return nil, nil
+	}
+	out, _ = st.s.Once(context.Background(), ScanOptions{DryRun: true})
+	if got.Vision != nil || out.Photos != PhotosOffConfig {
+		t.Fatalf("skip_photos: %+v", out.Photos)
 	}
 }

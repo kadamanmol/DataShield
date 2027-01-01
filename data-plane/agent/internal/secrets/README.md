@@ -239,6 +239,20 @@ Limits per scan: 200 reviews, 300 labels, 10 minutes. Answers are cached in
 by path and fingerprint), so unchanged files aren't asked again. An error or a timeout keeps the
 rule result. Tests use a stand-in model (`aicheck_test.go`, `TestFixtureWithAI`).
 
+## Photos and scanned PDFs (`photos.go`, sensitive files step 3)
+
+With `Options.Vision` set (the runner sets it when `datashield-vision` starts), photos
+(`.jpg`, `.jpeg`, `.png`, `.heic`, `.heif`, `.webp`, `.tif`, `.tiff`) up to 25 MB and PDFs
+with no text layer (first 3 pages) are read by the helper, and every rule runs on the lines
+it returns. A photo's findings are on line 1; a scanned PDF's, on their page. When an expiry
+date (`09/29`) is on the picture, a line with a number in groups of four gets the card context,
+so a card's face counts without the word "card"; a grouped number without an expiry does not.
+`*.photoslibrary` is skipped (`SkipPhotoLibrary`); `CountPhotos` counts what it holds.
+Limits per scan: 2,000 new photos or PDFs, 30 minutes; `OnPhotosDeferred` gets the number left.
+`Options.PhotoCachePath` keeps each picture's findings (never its text). Tests use stand-in
+readers (`photos_test.go`, `TestFixtureWithPhotos`); `TestRealVisionFixture` uses the real
+helper on a Mac.
+
 ## Output
 
 Sorted by path, line, rule id (then fingerprint). The same (path, rule, fingerprint) is

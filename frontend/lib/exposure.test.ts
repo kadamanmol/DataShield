@@ -128,4 +128,9 @@ describe("exposure labels", () => {
     expect(aiChecksOffReason("off-something-new")).toContain("rules alone");
     expect(ruleName("confidential-hr")).toBe("HR document");
   });
+
+  it("says a finding in a photo is in the photo", () => {
+    expect(lineLabel({ rule_id: "card-number", path: "/Users/a/Desktop/IMG_2041.HEIC", line: 1 })).toBe("photo");
+    expect(lineLabel({ rule_id: "aadhaar-number", path: "/Users/a/scan.pdf", line: 1 })).toBe("page 1");
+  });
 });

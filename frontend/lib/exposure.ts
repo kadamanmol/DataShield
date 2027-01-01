@@ -100,6 +100,15 @@ export function lineLabel(f: { rule_id: string; path: string; line: number | nul
     case "xlsx":
     case "xlsm":
       return `row ${f.line}`;
+    case "jpg":
+    case "jpeg":
+    case "png":
+    case "heic":
+    case "heif":
+    case "webp":
+    case "tif":
+    case "tiff":
+      return "photo";
     default:
       return String(f.line);
   }
