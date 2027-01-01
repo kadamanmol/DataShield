@@ -17,17 +17,18 @@ from typing import Any
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 
-from app.cloud.aws.permissions import ACTION_FOR_OPERATION, PERMISSIONS
+from app.cloud.aws.permissions import ACTION_FOR_OPERATION, LATEST_POLICY_VERSION, permissions
 
-SCANNER_VERSION = "aws-scanner/1.0.0"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2  # the inventory scan() produces by default
+SCANNER_VERSIONS = {1: "aws-scanner/1.0.0", 2: "aws-scanner/2.0.0"}  # per schema_version
+SCANNER_VERSION = SCANNER_VERSIONS[SCHEMA_VERSION]
 
 # Standard retry mode: exponential backoff with jitter on throttling and transient errors.
 BOTO_CONFIG = Config(
     retries={"max_attempts": 8, "mode": "standard"},
     connect_timeout=10,
     read_timeout=30,
-    user_agent_extra="datashield-aws-scanner/1.0.0",
+    user_agent_extra="datashield-aws-scanner/2.0.0",
 )
 
 # Answers that mean "nothing is configured", not "the scan failed".
@@ -42,6 +43,12 @@ ABSENT_CODES = frozenset(
 )
 DENIED_CODES = frozenset(
     {"AccessDenied", "AccessDeniedException", "UnauthorizedOperation", "AllAccessDisabled"}
+)
+# AWS Organizations answers these to any account that is not the management account or a
+# delegated administrator, and when the account is in no organization: the usual case, so
+# they mean "not available here", never a failed scan (the call is counted as not tested).
+ORG_UNAVAILABLE_CODES = frozenset(
+    {"AWSOrganizationsNotInUseException", "AccessDeniedException", "AccessDenied"}
 )
 
 
@@ -84,8 +91,10 @@ def policy_document(raw: Any) -> dict | None:
 @dataclass
 class Recorder:
     """Keeps, per AWS operation ("service:Operation"), how many calls were answered and how many were refused,
-    plus the sanitised errors the scan could not work around."""
+    plus the sanitised errors the scan could not work around. `version` is the permission
+    set the coverage report lists (policy version; 2 by default)."""
 
+    version: int = LATEST_POLICY_VERSION
     ok: dict[str, int] = field(default_factory=dict)
     denied: dict[str, int] = field(default_factory=dict)
     failed: dict[str, int] = field(default_factory=dict)
@@ -111,8 +120,9 @@ class Recorder:
         return bool(self.errors)
 
     def coverage(self) -> list[dict[str, str]]:
-        """One row per permission in PERMISSIONS: ok, denied, partial (some calls refused),
-        error (failed for another reason) or not_tested (no call needed it)."""
+        """One row per permission of the policy version: ok, denied, partial (some calls
+        refused), error (failed for another reason) or not_tested (no call needed it, or AWS
+        said the data is not available to this account)."""
         by_action: dict[str, dict[str, int]] = {}
         for source, key in ((self.ok, "ok"), (self.denied, "denied"), (self.failed, "error")):
             for operation, n in source.items():
@@ -121,7 +131,7 @@ class Recorder:
                     by_action.setdefault(action, {}).setdefault(key, 0)
                     by_action[action][key] += n
         rows = []
-        for perm in PERMISSIONS:
+        for perm in permissions(self.version):
             counts = by_action.get(perm.action, {})
             rows.append(
                 {
@@ -150,12 +160,15 @@ def call(
     fn: Callable[..., Any],
     *,
     absent: frozenset[str] | set[str] = frozenset(),
+    unavailable: frozenset[str] | set[str] = frozenset(),
     resource: str | None = None,
     **kwargs: Any,
 ) -> tuple[Any, str | None, dict | None]:
     """Run one AWS call. Returns (response, absent_code, error):
     - (response, None, None) when AWS answered;
-    - (None, code, None) when AWS answered with an expected "nothing configured" code;
+    - (None, code, None) when AWS answered with an expected "nothing configured" code
+      (`absent`, counted as answered) or a "not available to this account" code
+      (`unavailable`, counted nowhere, so its permission stays not_tested);
     - (None, None, {"operation", "code"}) when the call was refused or failed.
     """
     try:
@@ -164,6 +177,8 @@ def call(
         code = error_code(exc)
         if code in absent:
             rec.answered(operation)
+            return None, code, None
+        if code in unavailable:
             return None, code, None
         return None, None, rec.refused(operation, code, resource)
     except BotoCoreError as exc:
@@ -181,10 +196,12 @@ def paginate(
     *,
     resource: str | None = None,
     page_size: int | None = None,
+    unavailable: frozenset[str] | set[str] = frozenset(),
     **kwargs: Any,
 ) -> tuple[list[Any], dict | None]:
     """All items of a paginated list call. On an error midway, returns the items read so
-    far and the error (the caller marks its result incomplete)."""
+    far and the error (the caller marks its result incomplete). A code in `unavailable`
+    is not recorded and comes back as {"operation", "code", "unavailable": True}."""
     items: list[Any] = []
     config = {"PageSize": page_size} if page_size else {}
     try:
@@ -198,5 +215,12 @@ def paginate(
             rec.answered(operation)
             items.extend(page.get(result_key, []))
     except (ClientError, BotoCoreError) as exc:
-        return items, rec.refused(operation, error_code(exc), resource)
+        code = error_code(exc)
+        if code in unavailable:
+            return items, {
+                "operation": operation.partition(":")[2],
+                "code": code,
+                "unavailable": True,
+            }
+        return items, rec.refused(operation, code, resource)
     return items, None
