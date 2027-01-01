@@ -333,9 +333,17 @@ func TestRunAllStopsBothJobsWhenRevoked(t *testing.T) {
 			return ctx.Err()
 		}}
 	s := &Scanner{Env: discovery.Env{Home: "/h"}, Keys: ks, Log: quietLog(),
-		Uploader:  &upload.Uploader{Client: c, Key: key, CredentialID: cfg.CredentialID, DeviceID: cfg.DeviceID, Log: quietLog(), Sleep: func(context.Context, time.Duration) error { return nil }},
-		Discover:  func(discovery.Env) (discovery.Report, error) { return stubReport, nil },
-		ScanFiles: func(context.Context, []string, secrets.Options) ([]secrets.Finding, error) { return nil, nil },
+		Uploader: &upload.Uploader{Client: c, Key: key, CredentialID: cfg.CredentialID, DeviceID: cfg.DeviceID, Log: quietLog(), Sleep: func(context.Context, time.Duration) error { return nil }},
+		Discover: func(discovery.Env) (discovery.Report, error) { return stubReport, nil },
+		// Upload only after the first heartbeat, so the refused upload can't stop everything
+		// before the heartbeat job has run once.
+		ScanFiles: func(ctx context.Context, _ []string, _ secrets.Options) ([]secrets.Finding, error) {
+			select {
+			case <-heartbeatWaiting:
+			case <-ctx.Done():
+			}
+			return nil, nil
+		},
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
