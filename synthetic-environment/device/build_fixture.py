@@ -463,7 +463,8 @@ class Fixture:
     def write_text(self, rel: str, lines: list[str]) -> str:
         path = self.home / rel
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        # Bytes, not text mode: Windows would turn every \n into \r\n.
+        path.write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
         return str(path)
 
     def write_bytes(self, rel: str, data: bytes) -> str:
@@ -951,7 +952,7 @@ def build(
 
     # Symlink from a reached folder to an unreached one: must not be followed.
     link = fx.home / ml / "datasets"
-    os.symlink(os.path.join("..", "..", "private", "finance"), link)
+    os.symlink(os.path.join("..", "..", "private", "finance"), link, target_is_directory=True)
     fx.must_not(f"{ml}/datasets/accounts.env", "symlink-not-followed")
 
     # ===== 6. False-alarm decoys from the M6 check on a real Mac ===========================
