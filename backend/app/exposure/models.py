@@ -155,6 +155,8 @@ class Finding(Base):
     __tablename__ = "findings"
     __table_args__ = (
         UniqueConstraint("organization_id", "dedup_key", name="uq_findings_org_dedup_key"),
+        # Tenant-scoped key for remediations (migration 0008).
+        UniqueConstraint("organization_id", "id", name="uq_findings_org_id"),
         ForeignKeyConstraint(
             ["organization_id", "asset_id"],
             ["assets.organization_id", "assets.id"],

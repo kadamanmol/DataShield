@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 include = ["app*"]
 
 [tool.setuptools.package-data]
-app = ["rules/*.json", "cloud/aws/*.json", "cloud/aws/*.yaml"]
+app = ["rules/*.json", "remediation/*.json", "cloud/aws/*.json", "cloud/aws/*.yaml"]
 
 [project]
 name = "datashield-backend"

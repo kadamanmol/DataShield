@@ -7,6 +7,7 @@
   wrapped_servers  -> accessors.attributes.wrapped = true for the listed MCP servers of the
                       device and false for the device's other MCP servers (latest batch wins)
   then             -> AI-005 / AI-006 risks for the device (app.rules.ai_mcp_engine)
+  last             -> remediations verified / reopened (app.remediation.sync)
 
 Only the fields of the strict upload schema are stored (rules as rule id, severity and count),
 never any argument or result text. Keys are built from the device id that the credential
@@ -28,6 +29,7 @@ from app.devices.mcp_events_models import McpEvent
 from app.devices.mcp_events_schemas import McpEventsUpload
 from app.devices.models import Device
 from app.exposure.models import Accessor
+from app.remediation import sync as remediation_sync
 from app.rules import ai_mcp_engine
 from app.rules.ai_device import RiskCounts
 
@@ -138,6 +140,8 @@ def ingest(
 
     # 4. Risk rules on the stored events.
     risks = ai_mcp_engine.evaluate(db, organization_id, dev, now=now)
+    # A risk that resolved verifies its remediation; one that came back reopens it.
+    remediation_sync.after_device_scan(db, organization_id, dev)
     return McpIngestResult(
         received=len(ordered),
         accepted=len(accepted),

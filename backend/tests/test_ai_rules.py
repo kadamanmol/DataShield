@@ -202,7 +202,11 @@ def test_default_upload_gives_exactly_the_hand_written_risks(client, org, agent,
         },
     ]
     stable = [
-        {k: v for k, v in r.items() if k not in ("id", "first_seen_at", "last_seen_at")}
+        {
+            k: v
+            for k, v in r.items()
+            if k not in ("id", "first_seen_at", "last_seen_at", "remediation_state")
+        }
         for r in got
     ]
     assert stable == expected
@@ -218,7 +222,9 @@ def test_default_upload_gives_exactly_the_hand_written_risks(client, org, agent,
             "last_seen_at",
             "subject",
             "evidence",
+            "remediation_state",
         }
+        assert r["remediation_state"] is None
         assert datetime.fromisoformat(r["first_seen_at"]).utcoffset() is not None
 
     with admin_engine.connect() as c:

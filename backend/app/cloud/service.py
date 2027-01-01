@@ -33,6 +33,7 @@ from app.cloud.schemas import (
 )
 from app.config import get_settings
 from app.exposure.models import AccessEdge, Accessor, Asset, Finding
+from app.remediation.service import states_for
 
 SEVERITY_RANK = {"high": 0, "medium": 1, "low": 2}
 RECENT_SCANS = 20
@@ -383,6 +384,7 @@ def inventory(
         )
         for i in identities
     ]
+    fixes = states_for(db, org_id, [f.id for f in findings])
     finding_rows = sorted(
         (
             CloudFindingOut(
@@ -396,6 +398,7 @@ def inventory(
                 fix=str((f.details or {}).get("fix") or ""),
                 first_seen_at=f.first_seen_at,
                 last_seen_at=f.last_seen_at,
+                remediation_state=fixes.get(f.id),
             )
             for f in findings
         ),

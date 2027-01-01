@@ -41,9 +41,9 @@ def test_upgrade_downgrade_upgrade_cycle_on_clean_database():
         return tables, funcs, policies
 
     run(command.upgrade, "head")
-    assert objects() == (16, 3, 48)
+    assert objects() == (18, 3, 53)
     run(command.downgrade, "base")
     assert objects() == (0, 0, 0)
     run(command.upgrade, "head")
-    assert objects() == (16, 3, 48)
+    assert objects() == (18, 3, 53)
     engine.dispose()
