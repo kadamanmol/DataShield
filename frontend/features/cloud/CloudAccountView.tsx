@@ -4,6 +4,7 @@ import Link from "next/link";
 import { type KeyboardEvent, useCallback, useEffect, useId, useState } from "react";
 
 import { SeverityBadge, SeverityBreakdown } from "@/features/exposure/badges";
+import { FixButton, type FixPanelControls, RemediationBadge, useFixPanel } from "@/features/fixes/useFixPanel";
 import { ApiError, getCloudAccount, getCloudInventory } from "@/lib/api";
 import {
   PUBLIC_LABELS,
@@ -28,6 +29,7 @@ import {
   versioningLabel,
 } from "@/lib/cloud";
 import { pluralize } from "@/lib/exposure";
+import { canOpenFix, findingAnchor } from "@/lib/fixes";
 import type {
   CloudAccountOut,
   CloudBucket,
@@ -257,6 +259,7 @@ function Inventory({
   const { buckets, findings } = inventory;
   const fixFirst = fixFirstFindings(findings);
   const openCount = findings.filter((f) => f.status === "open").length;
+  const fixes = useFixPanel(orgId);
   return (
     <>
       {partial && (
@@ -265,7 +268,9 @@ function Inventory({
           skipped. Nothing was marked as removed.
         </p>
       )}
-      <FixFirst findings={fixFirst} openCount={openCount} inventory={inventory} />
+      <FixFirst findings={fixFirst} openCount={openCount} inventory={inventory} fixes={fixes} />
+      <OtherFindings listed={fixFirst} inventory={inventory} fixes={fixes} />
+      {fixes.panel}
       <p className="muted small reach-note" role="note">
         {reachNote(buckets)}
       </p>
@@ -278,12 +283,13 @@ function FixFirst({
   findings,
   openCount,
   inventory,
+  fixes,
 }: {
   findings: CloudFinding[];
   openCount: number;
   inventory: CloudInventory;
+  fixes: FixPanelControls;
 }) {
-  const { buckets, identities } = inventory;
   const anyHigh = findings.some((f) => f.severity === "high");
   return (
     <section className={anyHigh ? "panel panel-danger" : "panel"} aria-labelledby="cloud-fix-first-heading">
@@ -294,33 +300,104 @@ function FixFirst({
             ? "No open findings in the last scan."
             : `No high or medium findings are open. ${pluralize(openCount, "low finding")} ${
                 openCount === 1 ? "is" : "are"
-              } listed in the tabs below.`}
+              } listed under Other findings below.`}
         </p>
       ) : (
         <ol className="fix-first cloud-findings">
-          {findings.map((f) => {
-            const subject = subjectLabel(f.subject_arn, buckets, identities, inventory, f.rule_id);
-            const evidence = evidenceSummary(f.details);
-            return (
-              <li key={f.id}>
-                <SeverityBadge severity={f.severity} /> <strong>{f.title}</strong>{" "}
-                <span className="rule-id small">{f.rule_id}</span>
-                <div>
-                  {subject.kind && <>{subject.kind} </>}
-                  <code className="path">{subject.name}</code>
-                </div>
-                {evidence && <div className="muted small">{evidence}</div>}
-                {f.fix && (
-                  <div>
-                    <strong>Fix:</strong> {f.fix}
-                  </div>
-                )}
-              </li>
-            );
-          })}
+          {findings.map((f) => (
+            <CloudFindingItem key={f.id} finding={f} inventory={inventory} fixes={fixes} />
+          ))}
         </ol>
       )}
     </section>
+  );
+}
+
+/**
+ * Open low findings, and dismissed findings of any severity: not in "Fix these first", but each
+ * still gets a Fix button (a dismissed one can be reopened there).
+ */
+function OtherFindings({
+  listed,
+  inventory,
+  fixes,
+}: {
+  listed: CloudFinding[];
+  inventory: CloudInventory;
+  fixes: FixPanelControls;
+}) {
+  const ids = new Set(listed.map((f) => f.id));
+  const others = inventory.findings.filter((f) => !ids.has(f.id) && canOpenFix(f.status));
+  if (others.length === 0) return null;
+  return (
+    <details className="panel other-findings">
+      <summary>Other findings you can fix ({others.length})</summary>
+      <ol className="fix-first cloud-findings" aria-label="Other findings you can fix">
+        {others.map((f) => (
+          <CloudFindingItem key={f.id} finding={f} inventory={inventory} fixes={fixes} />
+        ))}
+      </ol>
+    </details>
+  );
+}
+
+function CloudFindingItem({
+  finding: f,
+  inventory,
+  fixes,
+}: {
+  finding: CloudFinding;
+  inventory: CloudInventory;
+  fixes: FixPanelControls;
+}) {
+  const subject = subjectLabel(f.subject_arn, inventory.buckets, inventory.identities, inventory, f.rule_id);
+  const evidence = evidenceSummary(f.details);
+  const where = `${subject.kind ? `${subject.kind} ` : ""}${subject.name}`;
+  return (
+    <li id={findingAnchor(f.id)}>
+      <SeverityBadge severity={f.severity} /> <strong>{f.title}</strong>{" "}
+      <span className="rule-id small">{f.rule_id}</span>
+      <RemediationSuffix
+        state={fixes.stateOf(f.id, f.remediation_state) ?? (f.status === "suppressed" ? "dismissed" : null)}
+      />
+      <div>
+        {subject.kind && <>{subject.kind} </>}
+        <code className="path">{subject.name}</code>
+      </div>
+      {evidence && <div className="muted small">{evidence}</div>}
+      {f.fix && (
+        <div>
+          <strong>Fix:</strong> {f.fix}
+        </div>
+      )}
+      {canOpenFix(f.status) && (
+        <div className="fix-actions">
+          <FixButton
+            label={`Fix: ${f.title} (${subject.name})`}
+            onClick={() =>
+              fixes.openFix({
+                findingId: f.id,
+                title: f.title,
+                where,
+                fallbackFix: f.fix ? [f.fix] : [],
+                source: "cloud",
+              })
+            }
+          />
+        </div>
+      )}
+    </li>
+  );
+}
+
+/** " In progress" and the like after a finding's title; nothing when no fix has started. */
+function RemediationSuffix({ state }: { state: string | null }) {
+  if (!state || state === "open") return null;
+  return (
+    <>
+      {" "}
+      <RemediationBadge state={state} />
+    </>
   );
 }
 

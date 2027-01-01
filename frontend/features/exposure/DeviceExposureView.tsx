@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { type ReactNode, useCallback, useEffect, useId, useState } from "react";
 
+import { FixButton, type FixPanelControls, RemediationBadge, useFixPanel } from "@/features/fixes/useFixPanel";
 import { ApiError, getDeviceExplanations, getDeviceExposure } from "@/lib/api";
 import {
   aiChecksOffReason,
@@ -24,6 +25,7 @@ import {
   severityLabel,
   toolName,
 } from "@/lib/exposure";
+import { SECRET_FALLBACK_FIX, canOpenFix, findingAnchor } from "@/lib/fixes";
 import { formatDateTime, formatRelative, platformLabel } from "@/lib/format";
 import type {
   DeviceExplanations,
@@ -104,6 +106,7 @@ export function DeviceExposureView({ orgId, deviceId }: { orgId: string; deviceI
   }, [orgId, deviceId, status, requestKey]);
 
   const reload = useCallback(() => setReloadKey((k) => k + 1), []);
+  const fixes = useFixPanel(orgId);
 
   // Explanations load after the exposure and never block the page: on any error they are
   // simply not shown.
@@ -217,7 +220,17 @@ export function DeviceExposureView({ orgId, deviceId }: { orgId: string; deviceI
         </>
       )}
 
-      {risks && <RisksSection risks={risks} tools={tools} status={status} filter={filter} busy={busy} scanned={scanned} />}
+      {risks && (
+        <RisksSection
+          risks={risks}
+          tools={tools}
+          status={status}
+          filter={filter}
+          busy={busy}
+          scanned={scanned}
+          fixes={fixes}
+        />
+      )}
 
       {scanned && <ToolsSection tools={tools} />}
 
@@ -232,7 +245,9 @@ export function DeviceExposureView({ orgId, deviceId }: { orgId: string; deviceI
         scanned={scanned}
         isFlagged={isFlagged}
         explanations={explanations}
+        fixes={fixes}
       />
+      {fixes.panel}
     </div>
   );
 }
@@ -411,6 +426,7 @@ const EMPTY_RISKS: Record<FindingStatusFilter, string> = {
 };
 
 function statusLabel(status: string): string {
+  if (status === "suppressed") return "Dismissed";
   return status === "resolved" ? "Resolved" : status === "open" ? "Open" : status;
 }
 
@@ -422,6 +438,7 @@ function RisksSection({
   filter,
   busy,
   scanned,
+  fixes,
 }: {
   risks: ExposureRisk[];
   tools: ExposureTool[];
@@ -429,6 +446,7 @@ function RisksSection({
   filter: ReactNode;
   busy: boolean;
   scanned: boolean;
+  fixes: FixPanelControls;
 }) {
   return (
     <section aria-labelledby="risks-heading" className="section" aria-busy={busy}>
@@ -447,7 +465,7 @@ function RisksSection({
       ) : (
         <ul className="plain-list risk-list" aria-label={`${STATUS_OPTIONS.find((o) => o.value === status)?.label} risks`}>
           {risks.map((r) => (
-            <RiskItem key={r.id} risk={r} tools={tools} showStatus={status !== "open"} />
+            <RiskItem key={r.id} risk={r} tools={tools} showStatus={status !== "open"} fixes={fixes} />
           ))}
         </ul>
       )}
@@ -455,11 +473,22 @@ function RisksSection({
   );
 }
 
-function RiskItem({ risk, tools, showStatus }: { risk: ExposureRisk; tools: ExposureTool[]; showStatus: boolean }) {
+function RiskItem({
+  risk,
+  tools,
+  showStatus,
+  fixes,
+}: {
+  risk: ExposureRisk;
+  tools: ExposureTool[];
+  showStatus: boolean;
+  fixes: FixPanelControls;
+}) {
   const headingId = useId();
   const { subject, evidence } = risk;
+  const remediation = fixes.stateOf(risk.id, risk.remediation_state);
   return (
-    <li className="panel risk" aria-labelledby={headingId}>
+    <li className="panel risk" aria-labelledby={headingId} id={findingAnchor(risk.id)}>
       <h3 id={headingId} className="risk-title">
         <SeverityBadge severity={risk.severity} /> {risk.title}{" "}
         <span className="muted small rule-id">{risk.rule_id}</span>
@@ -467,6 +496,12 @@ function RiskItem({ risk, tools, showStatus }: { risk: ExposureRisk; tools: Expo
           <>
             {" "}
             <span className={risk.status === "resolved" ? "badge badge-ok" : "badge"}>{statusLabel(risk.status)}</span>
+          </>
+        )}
+        {remediation && remediation !== "open" && (
+          <>
+            {" "}
+            <RemediationBadge state={remediation} />
           </>
         )}
       </h3>
@@ -512,6 +547,22 @@ function RiskItem({ risk, tools, showStatus }: { risk: ExposureRisk; tools: Expo
       <p className="muted small">
         First seen <Time iso={risk.first_seen_at} /> · Last seen <Time iso={risk.last_seen_at} />
       </p>
+      {canOpenFix(risk.status) && (
+        <p className="fix-actions">
+          <FixButton
+            label={`Fix: ${risk.title}${subject.path ? ` (${subject.path})` : ""}`}
+            onClick={() =>
+              fixes.openFix({
+                findingId: risk.id,
+                title: risk.title,
+                where: subject.path || undefined,
+                fallbackFix: [risk.fix],
+                source: "device",
+              })
+            }
+          />
+        </p>
+      )}
     </li>
   );
 }
@@ -733,6 +784,7 @@ function FindingsSection({
   scanned,
   isFlagged,
   explanations = null,
+  fixes,
 }: {
   findings: ExposureFinding[];
   tools: ExposureTool[];
@@ -742,6 +794,7 @@ function FindingsSection({
   scanned: boolean;
   isFlagged: (f: ExposureFinding) => boolean;
   explanations?: DeviceExplanations | null;
+  fixes: FixPanelControls;
 }) {
   const explainById = new Map((explanations?.findings ?? []).map((e) => [e.finding_id, e]));
   return (
@@ -773,13 +826,15 @@ function FindingsSection({
                 {status !== "open" && <th scope="col">Status</th>}
                 <th scope="col">First seen</th>
                 <th scope="col">Last seen</th>
+                <th scope="col">Fix</th>
               </tr>
             </thead>
             <tbody>
               {findings.map((f) => {
                 const worst = isFlagged(f);
+                const remediation = fixes.stateOf(f.id, f.remediation_state);
                 return (
-                  <tr key={f.id} className={worst ? "row-danger" : undefined}>
+                  <tr key={f.id} id={findingAnchor(f.id)} className={worst ? "row-danger" : undefined}>
                     <td>
                       <span className="badge-row">
                         <SeverityBadge severity={f.severity} />
@@ -798,6 +853,12 @@ function FindingsSection({
                         <>
                           {" "}
                           <span className="badge badge-ai">{aiNoteLabel(f.ai_note)}</span>
+                        </>
+                      )}
+                      {remediation && remediation !== "open" && (
+                        <>
+                          {" "}
+                          <RemediationBadge state={remediation} />
                         </>
                       )}
                       {explainById.has(f.id) && <WhyItMatters explanation={explainById.get(f.id)!} />}
@@ -839,6 +900,24 @@ function FindingsSection({
                     </td>
                     <td>
                       <Time iso={f.last_seen_at} />
+                    </td>
+                    <td>
+                      {canOpenFix(f.status) && (
+                        <FixButton
+                          label={`Fix: ${ruleName(f.rule_id)} in ${f.path}`}
+                          onClick={() =>
+                            fixes.openFix({
+                              findingId: f.id,
+                              title: ruleName(f.rule_id),
+                              where: location(f),
+                              fallbackFix: explainById.get(f.id)?.fixes.length
+                                ? explainById.get(f.id)!.fixes
+                                : [SECRET_FALLBACK_FIX],
+                              source: "device",
+                            })
+                          }
+                        />
+                      )}
                     </td>
                   </tr>
                 );
