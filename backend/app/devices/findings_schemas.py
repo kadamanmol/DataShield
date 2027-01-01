@@ -80,6 +80,8 @@ class Server(_Strict):
     command: str = Field(default="", max_length=1000)
     reaches: list[Reach] = Field(default_factory=list, max_length=MAX_REACHES_PER_SERVER)
     egress: bool
+    # The server runs through the DataShield MCP proxy (wave 2); None when the agent doesn't say.
+    wrapped: bool | None = None
 
     check_name = field_validator("name", "command")(_clean_text)
 
