@@ -223,22 +223,26 @@ def inventory(
         )
     ).all()
 
-    findings = list(
+    # Open findings are always read: every count is of open findings, whatever the filter.
+    stored = list(
         db.execute(
             select(Finding)
             .where(
                 *account_findings_filter(org_id, account.id),
-                Finding.status.in_(statuses),
+                Finding.status.in_(set(statuses) | {"open"}),
             )
             .order_by(Finding.rule_id, Finding.id)
         ).scalars()
     )
+    findings = [f for f in stored if f.status in statuses]
 
     open_by_asset: dict[uuid.UUID, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     open_by_accessor: dict[uuid.UUID, dict[str, int]] = defaultdict(lambda: defaultdict(int))
-    for f in findings:
+    open_counts: dict[str, int] = defaultdict(int)
+    for f in stored:
         if f.status != "open":
             continue
+        open_counts[_severity(f.severity)] += 1
         if f.asset_id is not None:
             open_by_asset[f.asset_id][_severity(f.severity)] += 1
         if f.accessor_id is not None:
@@ -318,10 +322,6 @@ def inventory(
             str(f.id),
         ),
     )
-    open_counts: dict[str, int] = defaultdict(int)
-    for f in finding_rows:
-        if f.status == "open":
-            open_counts[f.severity] += 1
     return CloudInventory(
         buckets=bucket_rows,
         identities=identity_rows,

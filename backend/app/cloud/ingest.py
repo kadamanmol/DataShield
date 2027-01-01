@@ -59,7 +59,7 @@ def _upsert_assets(db: Session, rows: list[dict[str, Any]]) -> dict[str, uuid.UU
             constraint="uq_assets_org_external_key",
             set_={
                 "display_path": stmt.excluded.display_path,
-                "attributes": stmt.excluded.attributes,
+                "attributes": stmt.excluded["attributes"],
                 "state": "active",
                 "last_seen_at": func.now(),
             },
@@ -77,7 +77,7 @@ def _upsert_accessors(db: Session, rows: list[dict[str, Any]]) -> dict[str, uuid
             set_={
                 "accessor_type": stmt.excluded.accessor_type,
                 "name": stmt.excluded.name,
-                "attributes": stmt.excluded.attributes,
+                "attributes": stmt.excluded["attributes"],
                 "last_seen_at": func.now(),
             },
         ).returning(Accessor.external_key, Accessor.id)
