@@ -13,6 +13,8 @@ How the upload (app.devices.findings_service) stores a device, and how this modu
   risk          finding with rule_id "AI-*" (app.rules.ai_device), on a file asset (AI-001,
                 AI-004) or a folder asset with the server as accessor (AI-002, AI-003);
                 details hold the evidence shown by the API (no fingerprints, no values)
+  MCP risk      finding with rule_id AI-005 / AI-006 (app.rules.ai_mcp_engine), no asset,
+                the MCP server as accessor; details hold counts and times of proxy events
   upload        device_upload_batches row; received_at is the time of the upload
 
 Rules used here:
@@ -51,7 +53,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Integer, and_, case, func, select
+from sqlalchemy import Integer, and_, case, func, or_, select
 from sqlalchemy.orm import Session, aliased
 
 from app.devices.models import Device
@@ -65,6 +67,7 @@ from app.exposure.schemas import (
     FileEvidence,
     FindingOut,
     FolderEvidence,
+    McpEvidence,
     ReachableBy,
     ReachOut,
     RiskOut,
@@ -160,19 +163,23 @@ def list_device_exposure(db: Session, org_id: uuid.UUID) -> list[DeviceExposureR
         ).all()
     )
 
-    # One query for both: secret findings and risk findings, split by rule id.
+    # One query for both: secret findings and risk findings, split by rule id. A finding
+    # belongs to the device of its asset, or (MCP proxy risks, no asset) of its accessor.
     risk = Finding.rule_id.startswith(RISK_PREFIX, autoescape=True)
+    owner = func.coalesce(Asset.source_id, Accessor.source_id)
     by_sev: dict[uuid.UUID, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     risks_by_sev: dict[uuid.UUID, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     for source_id, is_risk_row, severity, n in db.execute(
-        select(Asset.source_id, risk, Finding.severity, func.count())
-        .join(Asset, Asset.id == Finding.asset_id)
+        select(owner, risk, Finding.severity, func.count())
+        .select_from(Finding)
+        .outerjoin(Asset, Asset.id == Finding.asset_id)
+        .outerjoin(Accessor, and_(Accessor.id == Finding.accessor_id, Finding.asset_id.is_(None)))
         .where(
             Finding.organization_id == org_id,
             Finding.status == "open",
-            Asset.source_kind == SOURCE_KIND,
+            or_(Asset.source_kind == SOURCE_KIND, Accessor.source_kind == SOURCE_KIND),
         )
-        .group_by(Asset.source_id, risk, Finding.severity)
+        .group_by(owner, risk, Finding.severity)
     ).all():
         (risks_by_sev if is_risk_row else by_sev)[source_id][severity_of(severity)] += n
 
@@ -285,10 +292,12 @@ def load_device_model(
         for acc, write, egress, how, folder_id, path, key in edge_rows
     ]
 
-    # 3. Findings of both kinds on this device's assets (files, and folders for AI-002/003).
+    # 3. Findings of both kinds on this device's assets (files, and folders for AI-002/003),
+    # and risks on this device's MCP servers without an asset (AI-005/006, MCP proxy events).
     # Only risk rows bring their details back: a secret's fingerprint never leaves the database.
     parent = aliased(Asset)
     risk = Finding.rule_id.startswith(RISK_PREFIX, autoescape=True)
+    device_accessors = select(Accessor.id).where(*scope, Accessor.source_id == device_id)
     findings = db.execute(
         select(
             Finding.id.label("id"),
@@ -308,7 +317,8 @@ def load_device_model(
             parent.display_path.label("parent_path"),
             parent.external_key.label("parent_key"),
         )
-        .join(Asset, Asset.id == Finding.asset_id)
+        .select_from(Finding)
+        .outerjoin(Asset, and_(Asset.id == Finding.asset_id, Asset.organization_id == org_id))
         .outerjoin(
             parent,
             and_(parent.id == Asset.parent_asset_id, parent.organization_id == org_id),
@@ -316,8 +326,14 @@ def load_device_model(
         .where(
             Finding.organization_id == org_id,
             Finding.status.in_(sorted(set(statuses))),
-            Asset.source_kind == SOURCE_KIND,
-            Asset.source_id == device_id,
+            or_(
+                and_(Asset.source_kind == SOURCE_KIND, Asset.source_id == device_id),
+                and_(
+                    Finding.asset_id.is_(None),
+                    risk,
+                    Finding.accessor_id.in_(device_accessors),
+                ),
+            ),
         )
     ).all()
     return DeviceModel(cutoff, accessors, edges, findings)
@@ -414,6 +430,25 @@ def device_exposure(
 def _risk_out(row: Any, graph: DeviceGraph) -> RiskOut:
     rule = RULES[row.rule_id]
     details = row.risk_details or {}
+    if rule.subject == "server":
+        evidence_mcp = McpEvidence.model_validate(details)
+        server = graph.servers.get(row.accessor_id)
+        tool_id = server.tool_id if server else evidence_mcp.tool_id
+        name = server.name if server else evidence_mcp.server
+        return RiskOut(
+            id=row.id,
+            rule_id=row.rule_id,
+            title=rule.title,
+            severity=severity_of(row.severity),
+            status=row.status,
+            fix=rule.fix,
+            first_seen_at=row.first_seen_at,
+            last_seen_at=row.last_seen_at,
+            subject=RiskSubject(
+                kind="server", path=f"{tool_id}/{name}", tool_id=tool_id, server=name
+            ),
+            evidence=evidence_mcp,
+        )
     path = shown(row.path, row.key)
     if rule.subject == "file":
         subject = RiskSubject(kind="file", path=path)

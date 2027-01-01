@@ -1,7 +1,8 @@
 """The rules files: ids, titles, fix texts and severity logic.
 
-- ai_device_v1.json: AI device risk rules (AI-001 to AI-004), engine app.rules.ai_device.
-  RULES and VERSION below are this ruleset.
+- ai_device_v1.json: AI device risk rules. AI-001 to AI-004 (engine app.rules.ai_device) run
+  on a device's scan; AI-005 and AI-006 (app.rules.ai_mcp, app.rules.ai_mcp_engine) run on the
+  local MCP proxy's events. RULES and VERSION below are this ruleset.
 - cloud_aws_v1.json: AWS account rules (AWS-S3-*, AWS-IAM-*, AWS-ROOT-*), engine
   app.rules.cloud_aws. CLOUD_AWS_RULES and CLOUD_AWS_VERSION below are this ruleset.
 - cloud_aws_v2.json: every v1 rule unchanged (rule version "1") plus AWS-RDS-*, AWS-KMS-*,
@@ -26,7 +27,7 @@ RISK_PREFIX = "AI-"
 class Rule:
     id: str
     title: str
-    subject: str  # "file" | "folder"
+    subject: str  # "file" | "folder" | "server"
     severity: str  # name of the severity logic in the engine
     fix: str
 
