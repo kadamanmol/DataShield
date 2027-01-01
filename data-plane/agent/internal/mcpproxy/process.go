@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"os/signal"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -55,15 +54,25 @@ func (c Command) Resolve() Command {
 	return out
 }
 
+// notifySignals asks for the signals Run passes on to the server; tests replace it.
+var notifySignals = func(c chan<- os.Signal) { signal.Notify(c, forwardedSignals...) }
+
 // Run starts the server as a child, pumps messages through p between the streams and the child,
-// passes the child's stderr through, forwards SIGINT, SIGTERM, SIGHUP and SIGQUIT to it, and
-// returns the child's exit code (128 + the signal's number when a signal ended it). A server that
-// can't be started gives 127 and the error.
+// passes the child's stderr through, passes signals on to it and returns the child's exit code
+// (on Unix 128 + the signal's number when a signal ended it). A server that can't be started
+// gives 127 and the error.
+//
+// Signals: on Unix SIGINT, SIGTERM, SIGHUP and SIGQUIT are forwarded to the child. Windows has no
+// such signals: the server runs in its own process group and job object; Ctrl-C, Ctrl-Break or a
+// console close sends it Ctrl-Break, and if it is still running a few seconds later its whole
+// process tree is ended. When the proxy exits (or is killed) on Windows, whatever the server
+// started and left running is ended too.
 func Run(p *Proxy, c Command, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
 	c = c.Resolve()
 	cmd := exec.Command(c.Path, c.Args...) // #nosec G204 -- the MCP server the user configured in their AI tool
 	cmd.Env = c.Env
 	cmd.Stderr = stderr
+	prepareCommand(cmd)
 	serverIn, err := cmd.StdinPipe()
 	if err != nil {
 		return 127, err
@@ -79,9 +88,11 @@ func Run(p *Proxy, c Command, stdin io.Reader, stdout, stderr io.Writer) (int, e
 		return 127, fmt.Errorf("cannot start the MCP server: %w", err)
 	}
 	_ = outW.Close() // the child holds its own copy; EOF comes when it (and its children) close it
+	tree := newChildTree(cmd)
+	defer tree.close()
 
 	sigs := make(chan os.Signal, 4)
-	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT)
+	notifySignals(sigs)
 	defer signal.Stop(sigs)
 	stopSignals := make(chan struct{})
 	defer close(stopSignals)
@@ -89,7 +100,7 @@ func Run(p *Proxy, c Command, stdin io.Reader, stdout, stderr io.Writer) (int, e
 		for {
 			select {
 			case s := <-sigs:
-				_ = cmd.Process.Signal(s)
+				tree.signal(s)
 			case <-stopSignals:
 				return
 			}

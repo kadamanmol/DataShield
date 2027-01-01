@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -17,7 +18,14 @@ func testEvent(i int) Event {
 	}
 }
 
+// unixPerms: Windows has no Unix file modes (the queue sits in the user's own profile folder,
+// which only they can read), so mode checks run elsewhere only.
+const unixPerms = runtime.GOOS != "windows"
+
 func TestQueueFilesArePrivate(t *testing.T) {
+	if !unixPerms {
+		t.Skip("Unix file modes; Windows keeps the queue in the user's profile folder")
+	}
 	q := &Queue{Dir: filepath.Join(t.TempDir(), "DataShield")}
 	if err := q.Append(testEvent(1)); err != nil {
 		t.Fatal(err)
@@ -60,7 +68,7 @@ func TestQueueRotates(t *testing.T) {
 		}
 	}
 	rot, err := os.Stat(filepath.Join(q.Dir, rotatedFile))
-	if err != nil || rot.Mode().Perm() != 0o600 {
+	if err != nil || (unixPerms && rot.Mode().Perm() != 0o600) {
 		t.Fatalf("rotated file: %v", err)
 	}
 	perFile := 1000 / line
@@ -82,7 +90,7 @@ func TestQueueRotates(t *testing.T) {
 			t.Fatalf("%s still there", name)
 		}
 	}
-	if fi, _ := os.Stat(filepath.Join(q.Dir, sendingFile)); fi.Mode().Perm() != 0o600 {
+	if fi, _ := os.Stat(filepath.Join(q.Dir, sendingFile)); unixPerms && fi.Mode().Perm() != 0o600 {
 		t.Fatal("sending file mode")
 	}
 }
