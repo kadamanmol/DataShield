@@ -28,6 +28,7 @@ No third-party Go dependencies: only the standard library.
 | `internal/upload/contracttest` | Test helper: a strict stand-in for the findings and MCP events endpoints |
 | `internal/mcpproxy` | The local MCP proxy (`mcp run`): checks tool calls for secrets, the event queue and its upload |
 | `internal/mcpinstall` | `mcp install`/`uninstall`/`status`: rewrites AI tools' MCP configs in place |
+| `internal/fix` | `fix`: plans narrowing a server's folders and lists the fixes for this computer |
 | `internal/mcpwrap` | Builds and reads the `mcp run` command line (discovery sees through it) |
 | `internal/jsonraw` | Walks JSON with byte offsets, for edits that keep every other byte |
 | `internal/runner` | Enrollment, the heartbeat loop and the scan schedule |
@@ -131,6 +132,47 @@ datashield-agent mcp upload                              # send queued events no
 - **The child process:** stderr passes straight through, SIGINT/SIGTERM/SIGHUP/SIGQUIT are
   forwarded, and the proxy exits with the server's code (128 + the signal's number when a
   signal ended it; 127 when it could not start).
+
+## Fix commands (AI tool configs)
+
+`datashield-agent fix` makes the changes that the dashboard's fix panel suggests for AI tool
+findings (wave 3 contract, F2, `docs/product/features/wave-3-contract.md`). You run them
+yourself; each changes one server entry in one tool's user-level config (the same three files
+as `mcp install`) and nothing else:
+
+```sh
+datashield-agent fix list [--json]      # fixes for this computer, from the tools' configs (nothing sent)
+datashield-agent fix narrow-folders --tool cursor --server fs-home --keep ~/code/app [--keep DIR ...]
+datashield-agent fix remove-server --tool claude-desktop --server fetch
+datashield-agent fix wrap-server --tool claude-code --server github   # = mcp install --server
+datashield-agent fix undo --backup <backup path printed by the fix>
+```
+
+- **Every action** takes `--dry-run` (prints the entry before and after, with `env` and
+  `headers` values hidden, and changes nothing). A real change writes a backup next to the
+  config first (`<config>.datashield-backup-<UTC time>`, owner-only), checks that the new file
+  is valid JSON, leaves every byte outside the entry as it was, and prints what changed, the
+  undo command and "Restart <tool> to use the change." Claude Code also gets the quit-first
+  warning. `undo` accepts only a DataShield backup next to one of the three configs, and
+  backs up the config it replaces, so an undo can be undone.
+- **narrow-folders** works on the servers whose folders discovery recognises (the official
+  filesystem server's folders, docker/podman `-v` and `--mount` bind mounts, folder arguments
+  and `--flag=DIR` of other servers, the git server's `--repository`). Each folder argument is
+  found by swapping it for a probe folder and asking discovery again, and the result is
+  checked with discovery, so the fix and the scan agree. Folders with nothing kept inside are
+  dropped; a kept folder inside a bind mount keeps its place in the container
+  (`~:/projects` kept to `~/code/app` becomes `~/code/app:/projects/code/app`). A wrapped
+  server is narrowed inside the wrapper. It refuses: remote servers, entries it can't read,
+  servers of deleted Claude Code projects, `--keep` of the home folder or `/`, a folder that
+  does not exist or is not inside one the server reaches now, folders written inside the
+  `command`, and a git server left with other than one repository.
+- **remove-server** removes the entry (with its comma); removing a wrapped server also drops it
+  from `mcp-installed.json`, and `undo` puts both back, so `mcp status` does not warn about it.
+- **Claude Code** can have a user-level server and project servers with the same name: then
+  `--project DIR` picks a project's, `--project user` the user-level one.
+- **fix list** works from the configs alone: servers reaching the whole home folder or disk
+  (AI-002, narrow them) and servers that can send data out (AI-004/AI-005: wrap or remove
+  them). Secrets found by a scan show on the dashboard, whose fix panel prints these commands.
 
 ## What is sent, and what is not
 
