@@ -25,7 +25,7 @@ built milestone by milestone.
 | Org-scoped authorization + roles + **PostgreSQL RLS** | done, tested |
 | Synthetic seed data (`is_synthetic` flag in the data layer) | done |
 | CI (ruff, bandit, pytest on real Postgres) | done; passing on GitHub |
-| Docker Compose / Dockerfile | written; **not yet run** (authored where Docker was unavailable) |
+| Docker Compose / Dockerfiles, `make up` (full stack with dashboard, cloud worker, demo seed) | written; compose config checked in CI (`scripts/dev-check.sh`); **not yet run end to end** (authored where Docker was unavailable) |
 | Device enrollment, device login, shared exposure tables (M1 backend) | done, tested |
 | macOS device agent: enroll, Keychain key, heartbeats, LaunchAgent (M2, `data-plane/agent`) | done, tested; builds unsigned |
 | Dashboard: login, organization switcher, Devices page (`frontend/`) | done, tested |
@@ -39,14 +39,39 @@ built milestone by milestone.
 | End-to-end run on the fake home folder | 30 of 30 secrets and documents, 9 of 9 folders, no false alarms |
 | Validation on a real test Mac (M6) | **next** |
 
-## Quick start
+## Run it locally
+
+Needs Docker Desktop (macOS, Windows) or Docker Engine with the Compose plugin (Linux).
 
 ```bash
-cp .env.example .env          # dev-only placeholder values
-make up                       # postgres + redis + backend (runs migrations)
-make seed                     # labeled SYNTHETIC org + 3 demo users
-open http://localhost:8000/v1/docs
+cp .env.example .env          # dev-only placeholder values; make up refuses to start without it
+make up                       # builds and starts everything, waits until it answers
 ```
+
+Then open **http://localhost:3000** and sign in with the demo login that `make up` prints
+(`owner@synthetic.example` / `synthetic-demo-password`, a labeled SYNTHETIC organization).
+
+`make up` starts PostgreSQL, Redis, the API (migrations first), the AWS scan worker and the
+dashboard, waits for the API's health check and the dashboard to answer, then loads the demo
+organization. Every port binds to 127.0.0.1 only: dashboard 3000, API 8000 (docs at
+http://localhost:8000/v1/docs), PostgreSQL 5432, Redis 6379. Code changes reload by themselves.
+
+| Command | What it does |
+|---|---|
+| `make doctor` | Checks Docker, Compose, `.env` (and settings it lacks) and ports 3000/8000/5432/6379; prints exactly what to fix. |
+| `make logs` | Follows every service's logs (`make logs s=backend` for one). |
+| `make down` | Stops the stack and keeps the data. |
+| `make reset` | Stops the stack and deletes the local database, after a y/N question. |
+| `make seed` | Loads the demo organization again (idempotent). |
+
+**AWS scans.** The cloud worker uses your own AWS profile, read-only and never copied: when
+`~/.aws` exists, `make up` adds `docker-compose.aws.yml`, which mounts it read-only into the
+worker, and passes `AWS_PROFILE` and `AWS_REGION` from your shell
+(`AWS_PROFILE=scanner make up`). Never put AWS keys in `.env`. With SSO, run `aws sso login` on
+your computer when the login expires. Compose can't mount a folder only if it exists, which is
+why this is a separate file; by hand:
+`docker compose -f docker-compose.yml -f docker-compose.aws.yml up -d`. Your own
+`docker-compose.override.yml`, if you make one, is added too.
 
 Without Docker (needs local PostgreSQL 16 with a superuser matching `.env`, and optionally Redis):
 
