@@ -13,7 +13,7 @@ from app.cloud.aws.s3 import (
     policy_looks_public,
     region_from_location,
 )
-from tests.unit.cloud.synthetic import load_build_account
+from tests.unit.cloud.synthetic import load_build_account, record_calls
 
 ACCOUNT = "123456789012"
 ALL_TRUE = {
@@ -273,3 +273,82 @@ def test_buckets_are_read_in_their_own_region(session):
     assert ("ListBuckets", "us-east-1") in regions
     assert ("GetBucketVersioning", "eu-west-1") in regions
     assert ("GetBucketTagging", "eu-west-1") in regions
+
+
+# --- schema version 2: bucket policy documents and KMS keys ---------------------------
+
+POLICY = {
+    "Version": "2012-10-17",
+    "Statement": [
+        {
+            "Effect": "Allow",
+            "Principal": {"AWS": "arn:aws:iam::210987654321:root"},
+            "Action": "s3:GetObject",
+            "Resource": "arn:aws:s3:::ds-test-shared/*",
+        }
+    ],
+}
+KEY = f"arn:aws:kms:us-east-1:{ACCOUNT}:key/00000000-0000-4000-8000-000000000002"
+
+
+def v2_buckets(session):
+    s3 = session.client("s3")
+    s3.create_bucket(Bucket="ds-test-shared")
+    s3.put_bucket_policy(Bucket="ds-test-shared", Policy=json.dumps(POLICY))
+    s3.create_bucket(Bucket="ds-test-plain")
+    s3.put_bucket_encryption(
+        Bucket="ds-test-plain",
+        ServerSideEncryptionConfiguration={
+            "Rules": [
+                {
+                    "ApplyServerSideEncryptionByDefault": {
+                        "SSEAlgorithm": "aws:kms",
+                        "KMSMasterKeyID": KEY,
+                    }
+                }
+            ]
+        },
+    )
+
+
+def test_version_2_keeps_the_policy_document_and_the_kms_key(session):
+    v2_buckets(session)
+    rec = Recorder()
+    buckets = by_name(collect_buckets(session, rec, version=2))
+    shared, plain = buckets["ds-test-shared"], buckets["ds-test-plain"]
+    assert shared["policy"] == POLICY and shared["policy_is_public"] is False
+    assert shared["kms_key_arn"] is None  # not SSE-KMS
+    assert plain["policy"] is None  # NoSuchBucketPolicy: no policy
+    assert plain["kms_key_arn"] == KEY
+    assert rec.partial is False
+    assert rec.ok["s3:GetBucketPolicy"] == 2  # always read in version 2
+
+
+def test_version_1_shape_is_unchanged(session):
+    v2_buckets(session)
+    calls = record_calls(session)
+    buckets = collect_buckets(session, Recorder())
+    assert all("policy" not in b and "kms_key_arn" not in b for b in buckets)
+    assert "s3:GetBucketPolicy" not in calls  # only a fallback in version 1
+
+
+def test_unreadable_policy_is_left_out(session):
+    v2_buckets(session)
+    load_build_account().deny_operation(session, "s3", "GetBucketPolicy", "ds-test-shared")
+    rec = Recorder()
+    buckets = by_name(collect_buckets(session, rec, version=2))
+    assert "policy" not in buckets["ds-test-shared"]  # unknown, never null
+    assert buckets["ds-test-shared"]["policy_is_public"] is False  # from the status
+    assert buckets["ds-test-shared"]["errors"] == [
+        {"operation": "GetBucketPolicy", "code": "AccessDenied"}
+    ]
+    assert buckets["ds-test-plain"]["policy"] is None
+    assert rec.partial is True
+
+
+def test_version_2_policy_status_refused_uses_the_document(session):
+    v2_buckets(session)
+    load_build_account().deny_operation(session, "s3", "GetBucketPolicyStatus")
+    buckets = by_name(collect_buckets(session, Recorder(), version=2))
+    assert buckets["ds-test-shared"]["policy_is_public"] is False  # named account: not public
+    assert buckets["ds-test-plain"]["policy_is_public"] is False  # no policy

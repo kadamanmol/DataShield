@@ -236,3 +236,76 @@ def test_pagination_reads_every_page(session, monkeypatch):
     page0 = next(r for r in out["roles"] if r["name"] == "ds-test-page-0")
     assert len(page0["inline_policy_keys"]) == 5
     assert calls.count("iam:GetRolePolicy") == 5
+
+
+# --- schema version 2: permissions boundaries ----------------------------------------
+
+BOUNDARY_DOC = {
+    "Version": "2012-10-17",
+    "Statement": [{"Effect": "Allow", "NotAction": "s3:*", "Resource": "*"}],
+}
+
+
+def boundary_account(session):
+    iam = session.client("iam")
+    arn = iam.create_policy(PolicyName="ds-test-pb", PolicyDocument=json.dumps(BOUNDARY_DOC))[
+        "Policy"
+    ]["Arn"]
+    iam.create_role(
+        RoleName="ds-test-bounded", AssumeRolePolicyDocument="{}", PermissionsBoundary=arn
+    )
+    iam.create_role(RoleName="ds-test-free", AssumeRolePolicyDocument="{}")
+    iam.create_user(UserName="ds-test-bounded-user")
+    iam.create_user(UserName="ds-test-free-user")
+    return arn
+
+
+def test_version_2_reads_role_and_user_boundaries(session):
+    arn = boundary_account(session)
+
+    def user_boundary(parsed, params):  # moto's GetUser never returns the boundary
+        if params.get("UserName") == "ds-test-bounded-user":
+            parsed["User"]["PermissionsBoundary"] = {
+                "PermissionsBoundaryType": "PermissionsBoundaryPolicy",
+                "PermissionsBoundaryArn": arn,
+            }
+
+    load_build_account().patch_response(session, "iam", "GetUser", user_boundary)
+    rec = Recorder()
+    out = collect_iam(session, rec, version=2)
+    roles = {r["name"]: r for r in out["roles"]}
+    users = {u["name"]: u for u in out["users"]}
+    assert roles["ds-test-bounded"]["permissions_boundary_arn"] == arn
+    assert roles["ds-test-free"]["permissions_boundary_arn"] is None
+    assert users["ds-test-bounded-user"]["permissions_boundary_arn"] == arn
+    assert users["ds-test-free-user"]["permissions_boundary_arn"] is None
+    assert out["policies"][arn] == {
+        "name": "ds-test-pb",
+        "aws_managed": False,
+        "document": BOUNDARY_DOC,
+    }
+    assert rec.partial is False
+    assert rec.ok["iam:GetUser"] == 2
+
+
+def test_version_1_has_no_boundary_fields_and_no_get_user(session):
+    boundary_account(session)
+    calls = record_calls(session)
+    out = collect_iam(session, Recorder())
+    assert all("permissions_boundary_arn" not in x for x in out["users"] + out["roles"])
+    assert "iam:GetUser" not in calls
+
+
+def test_unreadable_boundary_is_left_out_not_none(session):
+    boundary_account(session)
+    build = load_build_account()
+    build.deny_operation(session, "iam", "GetUser")
+    build.deny_operation(session, "iam", "GetRole")
+    rec = Recorder()
+    out = collect_iam(session, rec, version=2)
+    assert all("permissions_boundary_arn" not in x for x in out["users"] + out["roles"])
+    assert rec.partial is True
+    assert {(e["operation"], e["resource"]) for e in rec.errors} >= {
+        ("GetUser", "user/ds-test-bounded-user"),
+        ("GetRole", "role/ds-test-bounded"),
+    }
