@@ -176,10 +176,12 @@ func CheckBinary(env Env, binary string) error {
 	if !fi.Mode().IsRegular() {
 		return fmt.Errorf("%s is not a file", binary)
 	}
-	if env.GOOS != "windows" && fi.Mode().Perm()&0o111 == 0 {
+	// The file system here decides: Windows has no executable bit, and macOS and Windows
+	// compare names without case by default.
+	if runtime.GOOS != "windows" && fi.Mode().Perm()&0o111 == 0 {
 		return fmt.Errorf("%s is not executable", binary)
 	}
-	fold := env.GOOS == "darwin" || env.GOOS == "windows" // case-insensitive file systems by default
+	fold := runtime.GOOS == "darwin" || runtime.GOOS == "windows"
 	for _, p := range pathForms(binary) {
 		for _, d := range env.TempDirs {
 			for _, dd := range pathForms(d) {

@@ -6,6 +6,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -141,11 +142,11 @@ func TestCheckBinary(t *testing.T) {
 	if err := os.WriteFile(notExec, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// A temporary folder reached through a link still counts.
+	// A temporary folder reached through a link still counts (where links can be made).
 	tmp := t.TempDir()
 	link := filepath.Join(t.TempDir(), "tmp-link")
 	if err := os.Symlink(tmp, link); err != nil {
-		t.Fatal(err)
+		link = tmp
 	}
 	inTemp := filepath.Join(tmp, "go-build123", "datashield-agent")
 	if err := os.MkdirAll(filepath.Dir(inTemp), 0o755); err != nil {
@@ -161,14 +162,18 @@ func TestCheckBinary(t *testing.T) {
 		path string
 		want string
 	}{
-		"relative":     {env, "datashield-agent", "not absolute"},
-		"missing":      {env, filepath.Join(filepath.Dir(bin), "gone"), "not at"},
-		"folder":       {env, filepath.Dir(bin), "not a file"},
-		"not exec":     {env, notExec, "not executable"},
-		"temp":         {tempEnv, inTemp, "temporary folder"},
-		"line break":   {env, bin + "\nx", "control character"},
-		"empty":        {env, "", "not absolute"},
-		"windows exec": {Env{GOOS: "windows"}, notExec, ""}, // Windows has no executable bit
+		"relative":   {env, "datashield-agent", "not absolute"},
+		"missing":    {env, filepath.Join(filepath.Dir(bin), "gone"), "not at"},
+		"folder":     {env, filepath.Dir(bin), "not a file"},
+		"not exec":   {env, notExec, "not executable"},
+		"temp":       {tempEnv, inTemp, "temporary folder"},
+		"line break": {env, bin + "\nx", "control character"},
+		"empty":      {env, "", "not absolute"},
+	}
+	if runtime.GOOS == "windows" {
+		c := cases["not exec"] // Windows has no executable bit: any file will do
+		c.want = ""
+		cases["not exec"] = c
 	}
 	for name, c := range cases {
 		err := CheckBinary(c.env, c.path)
