@@ -26,6 +26,9 @@ func Default() Store { return CredentialManager{} }
 // DefaultFingerprintKeys returns the platform store for the fingerprint key.
 func DefaultFingerprintKeys() FingerprintKeys { return CredentialManager{} }
 
+// DefaultPlace names where Default keeps the keys, for messages.
+func DefaultPlace() string { return "Windows Credential Manager" }
+
 func (c CredentialManager) target(acct string) string {
 	t := c.Target
 	if t == "" {

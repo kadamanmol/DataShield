@@ -111,6 +111,15 @@ func (s *SecretStore) DeleteFingerprintKey() error {
 	return nil
 }
 
+// Place names where the keys go, for messages: the Secret Service when secret-tool is
+// installed (a failing one falls back to the file, with its own warning), else the file.
+func (s *SecretStore) Place() string {
+	if s.SecretTool != "" {
+		return "the Secret Service"
+	}
+	return s.KeyFile
+}
+
 func (s *SecretStore) service() string {
 	if s.Service != "" {
 		return s.Service

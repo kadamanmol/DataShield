@@ -23,6 +23,9 @@ func Default() Store { return Keychain{} }
 // DefaultFingerprintKeys returns the platform store for the fingerprint key.
 func DefaultFingerprintKeys() FingerprintKeys { return Keychain{} }
 
+// DefaultPlace names where Default keeps the keys, for messages.
+func DefaultPlace() string { return "the Keychain" }
+
 func (Keychain) Save(key ed25519.PrivateKey) error {
 	if err := keychainSave(account, key.Seed()); err != nil {
 		return errors.New("keychain: could not save device key: " + err.Error())

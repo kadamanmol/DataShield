@@ -91,6 +91,10 @@ type Reach struct {
 // how severe they are.
 func IsBroadReach(path, home string) bool { return hostOS().isBroadReach(path, home) }
 
+// IsDiskRoot reports whether path is the root of a disk on this computer: / or, on Windows, C:\
+// (any drive) or a network share.
+func IsDiskRoot(path string) bool { return hostOS().isRoot(path) }
+
 func (o osLayer) isBroadReach(path, home string) bool {
 	return o.isRoot(path) || (home != "" && o.samePath(o.clean(path), o.clean(home)))
 }

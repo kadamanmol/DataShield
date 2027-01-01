@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"datashield/agent/internal/ai"
 	"datashield/agent/internal/client"
 	"datashield/agent/internal/config"
 	"datashield/agent/internal/discovery"
@@ -290,7 +291,7 @@ func TestRunAllStopsBothJobsWhenRevoked(t *testing.T) {
 func TestRealDiscoveryAndScanMatchContract(t *testing.T) {
 	home := t.TempDir()
 	proj := filepath.Join(home, "projects")
-	cfgDir := filepath.Join(home, "Library", "Application Support", "Claude")
+	cfgDir := filepath.Dir(discovery.MCPConfigPath(home, discovery.ToolClaudeDesktop))
 	for _, d := range []string{proj, cfgDir} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			t.Fatal(err)
@@ -385,5 +386,38 @@ func TestAfterUploadRunsAfterTheUploadAndCannotFailTheScan(t *testing.T) {
 	st.srv.SetRevoked(true)
 	if _, err := st.s.Once(context.Background(), ScanOptions{}); err == nil || calls != 1 {
 		t.Fatalf("a failed upload must not be followed by AfterUpload: %v, %d", err, calls)
+	}
+}
+
+// Photos and the AI checks use Apple's frameworks: on Windows and Linux they are off without
+// looking for their helpers, and the outcome says why.
+func TestPhotosAndAIAreMacOSOnly(t *testing.T) {
+	for _, goos := range []string{"linux", "windows"} {
+		st := newScanSetup(t)
+		st.s.goos = goos
+		out, err := st.s.Once(context.Background(), ScanOptions{DryRun: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !out.NotMacOS || out.Photos != PhotosOffOS || out.AIChecks != ai.StatusOffDevice {
+			t.Errorf("%s: NotMacOS=%v photos=%s ai=%s", goos, out.NotMacOS, out.Photos, out.AIChecks)
+		}
+	}
+	st := newScanSetup(t)
+	st.s.goos = "darwin"
+	out, err := st.s.Once(context.Background(), ScanOptions{DryRun: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.NotMacOS || out.Photos == PhotosOffOS {
+		t.Errorf("darwin: NotMacOS=%v photos=%s", out.NotMacOS, out.Photos)
+	}
+	// Settings still win, and injected helpers still run (tests of the AI layer use them).
+	st = newScanSetup(t)
+	st.s.goos = "linux"
+	st.s.Settings.SkipPhotos = true
+	st.s.Settings.AIOff = true
+	if out, _ := st.s.Once(context.Background(), ScanOptions{DryRun: true}); out.Photos != PhotosOffConfig || out.AIChecks != ai.StatusOffSettings {
+		t.Errorf("settings: photos=%s ai=%s", out.Photos, out.AIChecks)
 	}
 }

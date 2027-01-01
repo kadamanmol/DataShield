@@ -11,3 +11,6 @@ func Default() Store { return linuxStore() }
 
 // DefaultFingerprintKeys returns the platform store for the fingerprint key.
 func DefaultFingerprintKeys() FingerprintKeys { return linuxStore() }
+
+// DefaultPlace names where Default keeps the keys, for messages.
+func DefaultPlace() string { return linuxStore().Place() }

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -70,6 +71,26 @@ type fixtureExpected struct {
 type fixtureResult struct {
 	expected, found, wrongLine, wrongSeverity, missed, falseAlarms int
 	problems                                                       []string
+}
+
+// fixturePython returns a Python 3 for the fixture builder, skipping the test without one.
+// Windows installs it as python, not python3.
+func fixturePython(t *testing.T) string {
+	t.Helper()
+	names := []string{"python3", "python"}
+	if runtime.GOOS == "windows" {
+		names = []string{"python", "python3"}
+	}
+	for _, n := range names {
+		if p, err := exec.LookPath(n); err == nil {
+			out, err := exec.Command(p, "-c", "import sys; print(sys.version_info[0])").Output() // #nosec G204 -- test helper
+			if err == nil && strings.TrimSpace(string(out)) == "3" {
+				return p
+			}
+		}
+	}
+	t.Skip("Python 3 not on PATH")
+	return ""
 }
 
 func buildFixture(t *testing.T, python, script string, seed int) (fixtureExpected, string) {
@@ -156,10 +177,7 @@ func containsInt(xs []int, x int) bool {
 }
 
 func TestFixtureSeeds(t *testing.T) {
-	python, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 not on PATH")
-	}
+	python := fixturePython(t)
 	script, err := filepath.Abs(fixtureScript)
 	if err != nil {
 		t.Fatal(err)
@@ -224,10 +242,7 @@ func TestFixtureSeeds(t *testing.T) {
 // TestFixtureWithAI runs the fixture with a stand-in model that labels by keyword: the rule
 // findings stay exactly as without AI, and the AI findings are exactly the ai_labels.
 func TestFixtureWithAI(t *testing.T) {
-	python, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 not on PATH")
-	}
+	python := fixturePython(t)
 	script, err := filepath.Abs(fixtureScript)
 	if err != nil {
 		t.Fatal(err)
@@ -331,10 +346,7 @@ func (fixtureVision) PDF(_ context.Context, path string, _ int) ([][]string, err
 // TestFixtureWithPhotos: with photos read, the rule findings stay as they are and the photo
 // findings are exactly photo_findings (a grouped order number without an expiry stays quiet).
 func TestFixtureWithPhotos(t *testing.T) {
-	python, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 not on PATH")
-	}
+	python := fixturePython(t)
 	script, err := filepath.Abs(fixtureScript)
 	if err != nil {
 		t.Fatal(err)
@@ -384,10 +396,7 @@ func TestRealVisionFixture(t *testing.T) {
 	if path == "" {
 		t.Skip("DATASHIELD_VISION_HELPER not set (needs a Mac and a built helper)")
 	}
-	python, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 not on PATH")
-	}
+	python := fixturePython(t)
 	script, _ := filepath.Abs(fixtureScript)
 	exp, _ := buildFixture(t, python, script, 42)
 	h, err := vision.Start(context.Background(), path)

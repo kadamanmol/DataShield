@@ -221,7 +221,7 @@ func printSummary(w io.Writer, out runner.ScanOutcome, dryRun bool) {
 		fmt.Fprintf(w, "Left out %d entries over the upload limits; sent as a partial batch, so nothing earlier is marked resolved.\n", s.Truncated)
 	}
 	if out.KeyCreated {
-		fmt.Fprintln(w, "Made this device's fingerprint key (stored in the Keychain).")
+		fmt.Fprintf(w, "Made this device's fingerprint key (stored in %s).\n", keystore.DefaultPlace())
 	}
 	switch {
 	case dryRun && out.TemporaryKey:
@@ -262,6 +262,8 @@ func photoLine(out runner.ScanOutcome) string {
 		return `Photos: not read ("skip_photos": true in the settings file).`
 	case runner.PhotosNoHelper:
 		return "Photos: not read (datashield-vision is not installed next to the agent)."
+	case runner.PhotosOffOS:
+		return "Photos: not read (macOS only)."
 	default:
 		return "Photos: not read (the photo reader failed to start)."
 	}
@@ -278,6 +280,9 @@ func aiLine(out runner.ScanOutcome) string {
 	case ai.StatusOffNoHelper:
 		return "AI checks: off (datashield-ml is not installed next to the agent)."
 	case ai.StatusOffDevice:
+		if out.NotMacOS {
+			return "AI checks: off (macOS only)."
+		}
 		return "AI checks: off (this Mac can't run Apple's on-device model: it needs Apple silicon and macOS 26)."
 	case ai.StatusOffAppleIntel:
 		return "AI checks: off (turn on Apple Intelligence in System Settings to use them)."

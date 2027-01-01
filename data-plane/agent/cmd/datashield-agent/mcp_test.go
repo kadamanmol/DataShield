@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"datashield/agent/internal/config"
+	"datashield/agent/internal/discovery"
 	"datashield/agent/internal/keystore"
 	"datashield/agent/internal/upload/contracttest"
 )
@@ -53,7 +54,7 @@ func TestMCPInstallStatusUninstall(t *testing.T) {
 	isolate(t)
 	useAgentPath(t)
 	home, _ := fakeHome(t)
-	cfg := filepath.Join(home, "Library", "Application Support", "Claude", "claude_desktop_config.json")
+	cfg := discovery.MCPConfigPath(home, discovery.ToolClaudeDesktop)
 	orig, _ := os.ReadFile(cfg)
 	var out, errOut bytes.Buffer
 	if code := realMain([]string{"mcp", "install", "--tool", "claude-desktop", "--all", "--home", home}, &out, &errOut); code != 0 {
