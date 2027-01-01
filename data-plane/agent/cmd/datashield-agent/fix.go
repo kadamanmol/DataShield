@@ -181,7 +181,7 @@ func (f *serverFlags) options(fs *flag.FlagSet) (mcpinstall.Options, error) {
 			if p == "" {
 				return opt, errors.New(`--project needs a project folder, or "user"`)
 			}
-			if strings.HasPrefix(p, "~/") {
+			if strings.HasPrefix(p, "~/") || strings.HasPrefix(p, "~"+string(filepath.Separator)) { // ~\ on Windows
 				p = filepath.Join(h, p[2:])
 			}
 			if opt.Project, err = filepath.Abs(p); err != nil {

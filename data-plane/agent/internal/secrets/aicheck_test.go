@@ -125,7 +125,7 @@ func TestAIReview(t *testing.T) {
 	opt := Options{Home: home, AI: m, AICachePath: cache}
 	got := map[string]string{}
 	for _, f := range scanDir(t, opt, home) {
-		rel, _ := filepath.Rel(home, f.Path)
+		rel := relSlash(home, f.Path)
 		got[rel+" "+f.RuleID] = f.Severity + " " + f.AINote
 	}
 	want := map[string]string{
@@ -203,7 +203,7 @@ func TestAILabels(t *testing.T) {
 	opt := Options{Home: home, AI: m, AICachePath: cache}
 	var got []string
 	for _, f := range scanDir(t, opt, home) {
-		rel, _ := filepath.Rel(home, f.Path)
+		rel := relSlash(home, f.Path)
 		got = append(got, fmt.Sprintf("%s %s %s %s %d", rel, f.RuleID, f.Severity, f.AINote, f.Line))
 	}
 	sort.Strings(got)

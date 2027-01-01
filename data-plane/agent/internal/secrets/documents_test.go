@@ -25,7 +25,7 @@ func TestDocumentSeverity(t *testing.T) {
 	writeFile(t, filepath.Join(home, "code/shop/pyproject.toml"), "[project]\n")
 	var got []string
 	for _, f := range scanDir(t, Options{Home: home}, home) {
-		rel, _ := filepath.Rel(home, f.Path)
+		rel := relSlash(home, f.Path)
 		got = append(got, rel+" "+f.RuleID+" "+f.Severity)
 	}
 	sort.Strings(got)

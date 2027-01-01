@@ -269,14 +269,21 @@ func TestDiscoverNeedsHome(t *testing.T) {
 	}
 }
 
+// jsonPath is a slash path with the host's separators (reach paths are cleaned for the host
+// OS), as a JSON string.
+func jsonPath(p string) string {
+	b, _ := json.Marshal(filepath.FromSlash(p))
+	return string(b)
+}
+
 func TestJSONShapeAndOrder(t *testing.T) {
 	r := Report{Tools: []Tool{
 		{ID: "cursor", Name: "Cursor", ConfigPath: "/h/.cursor/mcp.json", Servers: []Server{
 			{Name: "z", Command: "npx", Egress: true},
 			{Name: "a", Command: "npx", Reaches: []Reach{
-				{Path: "/h/b/", Write: false, How: HowFilesystemArgs},
-				{Path: "/h/a", Write: true, How: HowFilesystemArgs},
-				{Path: "/h/b", Write: true, How: HowFilesystemArgs},
+				{Path: filepath.FromSlash("/h/b/"), Write: false, How: HowFilesystemArgs},
+				{Path: filepath.FromSlash("/h/a"), Write: true, How: HowFilesystemArgs},
+				{Path: filepath.FromSlash("/h/b"), Write: true, How: HowFilesystemArgs},
 			}},
 			{Name: "z", Command: "npx", Egress: true}, // exact duplicate, dropped
 		}},
@@ -290,7 +297,7 @@ func TestJSONShapeAndOrder(t *testing.T) {
 	want := `{"tools":[` +
 		`{"id":"claude-code","name":"Claude Code","config_path":"/h/.claude.json","servers":[]},` +
 		`{"id":"cursor","name":"Cursor","config_path":"/h/.cursor/mcp.json","servers":[` +
-		`{"name":"a","command":"npx","reaches":[{"path":"/h/a","write":true,"how":"mcp-filesystem-args"},{"path":"/h/b","write":true,"how":"mcp-filesystem-args"}],"egress":false},` +
+		`{"name":"a","command":"npx","reaches":[{"path":` + jsonPath("/h/a") + `,"write":true,"how":"mcp-filesystem-args"},{"path":` + jsonPath("/h/b") + `,"write":true,"how":"mcp-filesystem-args"}],"egress":false},` +
 		`{"name":"z","command":"npx","reaches":[],"egress":true}]}],` +
 		`"warnings":["a","b"]}`
 	if string(js) != want {

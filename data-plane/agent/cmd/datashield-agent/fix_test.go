@@ -25,10 +25,27 @@ func fixHome(t *testing.T, tool, config string) (home, cfg string) {
 	if err := os.MkdirAll(filepath.Dir(cfg), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(cfg, []byte(strings.ReplaceAll(config, "@HOME@", home)), 0o600); err != nil {
+	if err := os.WriteFile(cfg, []byte(withHome(config, home)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return home, cfg
+}
+
+// homeRE finds @HOME@ placeholders, with the rest of their path, inside a JSON config.
+var homeRE = regexp.MustCompile(`@HOME@(/[^"]*)?`)
+
+// withHome fills in @HOME@ placeholders as a tool would write them: the real folder, with the
+// host's separators, escaped for a JSON string (a Windows path has backslashes).
+func withHome(config, home string) string {
+	return homeRE.ReplaceAllStringFunc(config, func(m string) string {
+		return jsonString(filepath.Join(home, filepath.FromSlash(strings.TrimPrefix(m, "@HOME@"))))
+	})
+}
+
+// jsonString is s as written inside a JSON string, without the quotes.
+func jsonString(s string) string {
+	q, _ := json.Marshal(s)
+	return string(q[1 : len(q)-1])
 }
 
 const desktopConfig = `{
@@ -69,7 +86,7 @@ func TestFixNarrowDryRunThenUndo(t *testing.T) {
 
 	code, out, errOut := run(t, append(args, "--dry-run")...)
 	if code != 0 || !strings.Contains(out, "Dry run: nothing changed.") || !strings.Contains(out, "Before:\n  {\n    \"command\": \"npx\"") ||
-		!strings.Contains(out, `"`+app+`"`) || !strings.Contains(out, `"(hidden)"`) || strings.Contains(out, "placeholder-value") ||
+		!strings.Contains(out, `"`+jsonString(app)+`"`) || !strings.Contains(out, `"(hidden)"`) || strings.Contains(out, "placeholder-value") ||
 		strings.Contains(out, "Restart") {
 		t.Fatalf("dry run: %d\n%s%s", code, out, errOut)
 	}
@@ -94,8 +111,8 @@ func TestFixNarrowDryRunThenUndo(t *testing.T) {
 		t.Fatalf("output:\n%s", out)
 	}
 	now, _ := os.ReadFile(cfg)
-	want := strings.Replace(string(orig), "        \"~\",\n        \""+filepath.Join(home, "notes")+"\"",
-		"        \""+app+"\",\n        \""+filepath.Join(home, "code", "api")+"\"", 1)
+	want := strings.Replace(string(orig), "        \"~\",\n        \""+jsonString(filepath.Join(home, "notes"))+"\"",
+		"        \""+jsonString(app)+"\",\n        \""+jsonString(filepath.Join(home, "code", "api"))+"\"", 1)
 	if string(now) != want {
 		t.Fatalf("config:\n%s\nwant\n%s", now, want)
 	}
@@ -273,7 +290,7 @@ func TestFixClaudeCodeWrapNarrowAndProjects(t *testing.T) {
 		t.Fatalf("narrow: %d %s %s", code, out, errOut)
 	}
 	now, _ := os.ReadFile(cfg)
-	want := strings.Replace(string(wrapped), `"`+home+`:/w"`, `"`+filepath.Join(home, "notes")+`:/w/notes"`, 1)
+	want := strings.Replace(string(wrapped), `"`+jsonString(home)+`:/w"`, `"`+jsonString(filepath.Join(home, "notes"))+`:/w/notes"`, 1)
 	if string(now) != want {
 		t.Fatalf("config:\n%s\nwant\n%s", now, want)
 	}

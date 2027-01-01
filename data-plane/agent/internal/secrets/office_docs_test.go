@@ -137,7 +137,7 @@ func TestOfficeDocuments(t *testing.T) {
 
 	var got []string
 	for _, f := range scanDir(t, Options{Home: home}, home) {
-		rel, _ := filepath.Rel(home, f.Path)
+		rel := relSlash(home, f.Path)
 		got = append(got, fmt.Sprintf("%s %d %s %s", rel, f.Line, f.RuleID, f.Severity))
 	}
 	sort.Strings(got)

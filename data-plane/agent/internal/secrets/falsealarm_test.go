@@ -86,7 +86,7 @@ func TestBroadRuleStillFindsSecrets(t *testing.T) {
 	got := map[string]bool{}
 	for _, fd := range scanDir(t, Options{}, dir) {
 		if fd.RuleID == "generic-secret-assignment" {
-			rel, _ := filepath.Rel(dir, fd.Path)
+			rel := relSlash(dir, fd.Path)
 			got[rel] = true
 		}
 	}
@@ -200,7 +200,7 @@ func TestDefaultSkipsDownloadedCode(t *testing.T) {
 
 	var reasons []string
 	opt := Options{goos: "darwin", Home: home, OnSkip: func(dir string, why SkipReason) {
-		rel, _ := filepath.Rel(home, dir)
+		rel := relSlash(home, dir)
 		reasons = append(reasons, rel+"="+string(why))
 	}}
 	got := relPaths(home, scanDir(t, opt, home))
@@ -310,7 +310,7 @@ func TestSeverityByPlace(t *testing.T) {
 	sev := func(fs []Finding) []string {
 		var out []string
 		for _, f := range fs {
-			rel, _ := filepath.Rel(home, f.Path)
+			rel := relSlash(home, f.Path)
 			out = append(out, rel+" "+f.RuleID+" "+f.Severity)
 		}
 		sort.Strings(out)

@@ -76,7 +76,7 @@ func TestRemoveServerEachFormatByteExactElsewhere(t *testing.T) {
 			home := t.TempDir()
 			path := writeConfig(t, home, c.tool)
 			orig, _ := os.ReadFile(path)
-			project := strings.ReplaceAll(c.project, "@HOME@", home)
+			project := expandHome(c.project, home)
 			opt := Options{Home: home, ToolID: c.tool, Server: c.server, OnlyProject: true, Project: project, Now: fixedNow}
 
 			dry := opt
@@ -165,7 +165,7 @@ func TestSetArgsEachFormat(t *testing.T) {
 			home := t.TempDir()
 			path := writeConfig(t, home, c.tool)
 			orig, _ := os.ReadFile(path)
-			project := strings.ReplaceAll(c.project, "@HOME@", home)
+			project := expandHome(c.project, home)
 			opt := Options{Home: home, ToolID: c.tool, Server: c.server, OnlyProject: true, Project: project, Now: fixedNow}
 			ed, err := SetArgs(opt, c.args)
 			if err != nil || !ed.Changed {
@@ -295,7 +295,7 @@ func TestInstallDryRun(t *testing.T) {
 		t.Fatalf("%+v %v", res, err)
 	}
 	c := res.Changes[0]
-	if c.Before != `{"command":"npx","args":["-y","pkg"]}` || !strings.Contains(c.After, agent) {
+	if c.Before != `{"command":"npx","args":["-y","pkg"]}` || !strings.Contains(c.After, jsonString(agent)) {
 		t.Fatalf("%+v", c)
 	}
 	if now, _ := os.ReadFile(path); string(now) != string(orig) {

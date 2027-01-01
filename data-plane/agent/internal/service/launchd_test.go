@@ -5,6 +5,7 @@ import (
 	"encoding/xml"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -74,11 +75,19 @@ func TestLaunchdInstall(t *testing.T) {
 	if !bytes.Equal(raw, Plist(bin, l.LogDir())) {
 		t.Fatal("plist content")
 	}
-	if fi, _ := os.Stat(l.PlistPath()); fi.Mode().Perm() != 0o644 {
-		t.Fatalf("plist mode %v", fi.Mode())
-	}
-	if fi, err := os.Stat(l.LogDir()); err != nil || fi.Mode().Perm() != 0o700 {
+	// Windows has no Unix permission bits (Go reports 0666/0777 there), so the modes are
+	// checked only where they exist; the log folder must exist everywhere.
+	fi, err := os.Stat(l.LogDir())
+	if err != nil || !fi.IsDir() {
 		t.Fatalf("log folder: %v", err)
+	}
+	if runtime.GOOS != "windows" {
+		if pfi, _ := os.Stat(l.PlistPath()); pfi.Mode().Perm() != 0o644 {
+			t.Fatalf("plist mode %v", pfi.Mode())
+		}
+		if fi.Mode().Perm() != 0o700 {
+			t.Fatalf("log folder mode %v", fi.Mode())
+		}
 	}
 	if filepath.Dir(l.PlistPath()) != filepath.Join(env.Home, "Library", "LaunchAgents") {
 		t.Fatal(l.PlistPath())

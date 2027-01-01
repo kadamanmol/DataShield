@@ -66,8 +66,8 @@ func TestMCPSkipsServersOfDeletedProjects(t *testing.T) {
 	}
 	gone := filepath.Join(home, "code", "gone")
 	cj := `{"projects": {
-  "` + live + `": {"mcpServers": {"yt": {"command": "node", "args": ["server.js"]}}},
-  "` + gone + `": {"mcpServers": {"yt": {"command": "node", "args": ["server.js"]}}}
+  "` + jsonString(live) + `": {"mcpServers": {"yt": {"command": "node", "args": ["server.js"]}}},
+  "` + jsonString(gone) + `": {"mcpServers": {"yt": {"command": "node", "args": ["server.js"]}}}
 }}`
 	if err := os.WriteFile(filepath.Join(home, ".claude.json"), []byte(cj), 0o600); err != nil {
 		t.Fatal(err)
@@ -91,10 +91,14 @@ func TestMCPSkipsServersOfDeletedProjects(t *testing.T) {
 	if strings.Count(string(b), "mcp") < 1 || strings.Count(string(b), `"server.js"`) != 2 {
 		t.Fatalf("unexpected config:\n%s", b)
 	}
-	if !strings.Contains(string(b[:strings.Index(string(b), gone)]), testAgent) {
+	goneAt := strings.Index(string(b), jsonString(gone))
+	if goneAt < 0 {
+		t.Fatalf("deleted project missing:\n%s", b)
+	}
+	if !strings.Contains(string(b[:goneAt]), testAgent) {
 		t.Fatalf("live project not wrapped:\n%s", b)
 	}
-	if strings.Contains(string(b[strings.Index(string(b), gone):]), testAgent) {
+	if strings.Contains(string(b[goneAt:]), testAgent) {
 		t.Fatalf("deleted project was wrapped:\n%s", b)
 	}
 }

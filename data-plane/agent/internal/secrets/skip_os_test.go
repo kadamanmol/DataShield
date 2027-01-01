@@ -77,9 +77,6 @@ func TestDefaultSkipsPerOS(t *testing.T) {
 			}
 			got := relPaths(home, scanDir(t, Options{goos: tc.goos, Home: home}, home))
 			want := append([]string{}, tc.kept...)
-			for i := range want {
-				want[i] = filepath.FromSlash(want[i])
-			}
 			sort.Strings(want)
 			if strings.Join(got, "\n") != strings.Join(want, "\n") {
 				t.Errorf("found:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

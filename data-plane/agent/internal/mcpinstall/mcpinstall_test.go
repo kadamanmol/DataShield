@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -14,7 +15,33 @@ import (
 	"datashield/agent/internal/mcpwrap"
 )
 
-const agent = "/Applications/DataShield.app/Contents/MacOS/datashield-agent"
+// agent is an absolute agent path on the host OS: Install refuses a relative one, and
+// "/Applications/..." is not absolute on Windows.
+var agent = func() string {
+	if runtime.GOOS == "windows" {
+		return `C:\Program Files\DataShield\datashield-agent.exe`
+	}
+	return "/Applications/DataShield.app/Contents/MacOS/datashield-agent"
+}()
+
+// homeRE finds @HOME@ placeholders, with the rest of their path, inside the configs' JSON.
+var homeRE = regexp.MustCompile(`@HOME@(/[^"]*)?`)
+
+// expandHome turns "@HOME@/code/api" into the real folder, with the host's separators.
+func expandHome(s, home string) string {
+	if !strings.HasPrefix(s, "@HOME@") {
+		return s
+	}
+	return filepath.Join(home, filepath.FromSlash(strings.TrimPrefix(s, "@HOME@")))
+}
+
+// withHome fills in a config's @HOME@ placeholders as a tool would write them: the real path,
+// escaped for a JSON string (a Windows path has backslashes).
+func withHome(config, home string) string {
+	return homeRE.ReplaceAllStringFunc(config, func(m string) string {
+		return jsonString(expandHome(m, home))
+	})
+}
 
 var fixedNow = func() time.Time { return time.Date(2027, 1, 1, 9, 30, 0, 0, time.UTC) }
 
@@ -81,7 +108,7 @@ func writeConfig(t *testing.T, home, toolID string) string {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(path, []byte(strings.ReplaceAll(configs[toolID], "@HOME@", home)), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(withHome(configs[toolID], home)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return path
@@ -364,7 +391,13 @@ func TestSymlinkedConfigStaysALink(t *testing.T) {
 	if fi, _ := os.Lstat(link); fi.Mode()&os.ModeSymlink == 0 {
 		t.Fatal("the link was replaced by a file")
 	}
-	if b, _ := os.ReadFile(dots); !strings.Contains(string(b), agent) {
+	if b, _ := os.ReadFile(dots); !strings.Contains(string(b), jsonString(agent)) {
 		t.Fatal("the linked file was not changed")
 	}
+}
+
+// jsonString is s as written inside a JSON string, without the quotes.
+func jsonString(s string) string {
+	q, _ := json.Marshal(s)
+	return string(q[1 : len(q)-1])
 }

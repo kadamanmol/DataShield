@@ -15,6 +15,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"datashield/agent/internal/discovery"
@@ -83,7 +84,7 @@ func CheckKeep(home, keep string) (string, error) {
 		return "", refuse("--keep needs a folder")
 	case k == "~":
 		k = home
-	case strings.HasPrefix(k, "~/"):
+	case strings.HasPrefix(k, "~/") || strings.HasPrefix(k, "~"+string(filepath.Separator)): // ~\ on Windows
 		k = filepath.Join(home, k[2:])
 	}
 	abs, err := filepath.Abs(k)
@@ -367,7 +368,7 @@ func flagValue(arg string) string {
 // swapHost replaces the host folder of a -v or --mount value.
 func swapHost(val string, f form, dir string) string {
 	if f == formDockerVol {
-		parts := strings.Split(val, ":")
+		parts := splitVolume(val, runtime.GOOS == "windows")
 		if len(parts) < 2 {
 			return val
 		}
@@ -394,7 +395,7 @@ func dockerValue(a folderArg, val, keep string) (string, error) {
 		return "", err
 	}
 	if a.form == formDockerVol {
-		parts := strings.Split(val, ":")
+		parts := splitVolume(val, runtime.GOOS == "windows")
 		if len(parts) < 2 {
 			return "", fmt.Errorf("mount %s could not be read", a.path)
 		}
@@ -419,6 +420,20 @@ func dockerValue(a folderArg, val, keep string) (string, error) {
 	}
 	return strings.Join(kvs, ","), nil
 }
+
+// splitVolume splits a -v value host:container[:options]. On Windows the host folder may start
+// with a drive letter (C:\data:/data), whose colon is not a separator; discovery reads it the
+// same way.
+func splitVolume(val string, windows bool) []string {
+	parts := strings.Split(val, ":")
+	if windows && len(parts) >= 3 && len(parts[0]) == 1 && isLetter(parts[0][0]) &&
+		parts[1] != "" && (parts[1][0] == '\\' || parts[1][0] == '/') {
+		parts = append([]string{parts[0] + ":" + parts[1]}, parts[2:]...)
+	}
+	return parts
+}
+
+func isLetter(c byte) bool { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
 
 func isDocker(command string) bool {
 	f := strings.Fields(command)

@@ -32,6 +32,9 @@ func TestCheckKeep(t *testing.T) {
 	if got, err := CheckKeep(h, "~/code/app"); err != nil || got != filepath.Join(h, "code", "app") {
 		t.Fatalf("~: %q %v", got, err)
 	}
+	if got, err := CheckKeep(h, "~"+string(filepath.Separator)+filepath.Join("code", "app")); err != nil || got != filepath.Join(h, "code", "app") {
+		t.Fatalf("~ with the host separator: %q %v", got, err)
+	}
 	if got, err := CheckKeep(h, filepath.Join(h, "code", "app")+"/"); err != nil || got != filepath.Join(h, "code", "app") {
 		t.Fatalf("slash: %q %v", got, err)
 	}
@@ -230,5 +233,24 @@ func TestList(t *testing.T) {
 	}
 	if l := List(h, nil); l != nil {
 		t.Fatalf("empty: %v", l)
+	}
+}
+
+// A Windows -v host folder starts with a drive letter whose colon is not a separator.
+func TestSplitVolume(t *testing.T) {
+	for _, c := range []struct {
+		val     string
+		windows bool
+		want    []string
+	}{
+		{`C:\Users\ana:/projects:ro`, true, []string{`C:\Users\ana`, "/projects", "ro"}},
+		{`c:/Users/ana:/projects`, true, []string{`c:/Users/ana`, "/projects"}},
+		{`/home/ana:/projects:ro`, true, []string{"/home/ana", "/projects", "ro"}},
+		{`named:/data`, true, []string{"named", "/data"}},
+		{`c:/data:ro`, false, []string{"c", "/data", "ro"}}, // elsewhere "c" is a named volume
+	} {
+		if got := splitVolume(c.val, c.windows); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("splitVolume(%q, %v) = %q, want %q", c.val, c.windows, got, c.want)
+		}
 	}
 }

@@ -114,6 +114,13 @@ func writeFile(t testing.TB, path, content string) string {
 	return path
 }
 
+// relSlash is path relative to base with forward slashes, so expectations read the same on
+// every OS.
+func relSlash(base, path string) string {
+	rel, _ := filepath.Rel(base, path)
+	return filepath.ToSlash(rel)
+}
+
 var testKey = []byte("test-device-fingerprint-key-0001")
 
 func scanDir(t testing.TB, opt Options, roots ...string) []Finding {
