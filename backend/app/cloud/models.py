@@ -31,6 +31,8 @@ from app.database.base import Base
 ACCOUNT_STATUSES = ("pending", "verified", "failed", "disabled")
 JOB_STATUSES = ("queued", "running", "succeeded", "partial", "failed")
 ACTIVE_JOB_STATUSES = ("queued", "running")
+SCAN_SCHEDULES = ("off", "daily", "weekly")
+JOB_TRIGGERS = ("manual", "schedule")
 
 
 class CloudAccount(Base):
@@ -55,6 +57,7 @@ class CloudAccount(Base):
             "status IN ('pending','verified','failed','disabled')", name="status_valid"
         ),
         CheckConstraint("account_id ~ '^[0-9]{12}$'", name="account_id_valid"),
+        CheckConstraint("scan_schedule IN ('off','daily','weekly')", name="scan_schedule_valid"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -75,6 +78,12 @@ class CloudAccount(Base):
     last_verified_at: Mapped[datetime | None]
     last_verify_error: Mapped[str | None] = mapped_column(String(500))
     coverage: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
+    # Scheduled scans (migration 0006): the worker's scheduler queues a 'schedule' job once
+    # next_scan_at has passed (schedule_scan_jobs()). NULL = nothing planned.
+    scan_schedule: Mapped[str] = mapped_column(
+        String(10), default="daily", server_default=text("'daily'")
+    )
+    next_scan_at: Mapped[datetime | None]
     created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now())
@@ -97,6 +106,7 @@ class ScanJob(Base):
         CheckConstraint(
             "status IN ('queued','running','succeeded','partial','failed')", name="status_valid"
         ),
+        CheckConstraint("\"trigger\" IN ('manual','schedule')", name="trigger_valid"),
         Index("ix_scan_jobs_status_created", "status", "created_at"),
         Index(
             "ix_scan_jobs_org_account_created", "organization_id", "cloud_account_id", "created_at"
@@ -125,3 +135,10 @@ class ScanJob(Base):
     locked_by: Mapped[str | None] = mapped_column(String(200))
     locked_at: Mapped[datetime | None]
     attempts: Mapped[int] = mapped_column(default=0, server_default=text("0"))
+    # Who started it (migration 0006): a person ('manual') or the scheduler ('schedule').
+    trigger: Mapped[str] = mapped_column(
+        String(20), default="manual", server_default=text("'manual'")
+    )
+    # What changed since the previous scan: {new_findings, resolved_findings, new_assets,
+    # missing_assets} (counts), written by the worker with the summary.
+    diff: Mapped[dict[str, Any] | None]
