@@ -52,6 +52,7 @@ export function canManageDevices(role: Role | null | undefined): boolean {
 // are never returned.
 
 export type Severity = "high" | "medium" | "low";
+/** Wave 3 adds "suppressed" (a dismissed fix) to the status fields; the filter keeps these. */
 export type FindingStatus = "open" | "resolved";
 /** Query parameter of the device exposure endpoint (default "open"). */
 export type FindingStatusFilter = FindingStatus | "all";
@@ -119,6 +120,8 @@ export interface ExposureFinding {
   reachable_by: ExposureAccess[];
   /** Set when the on-device AI found the finding ("ai-label") or lowered it ("likely-example"). */
   ai_note?: "ai-label" | "likely-example" | string | null;
+  /** Wave 3: the fix's state, or null when nobody has started one. Absent from an older backend. */
+  remediation_state?: RemediationState | string | null;
 }
 
 export interface DeviceExposure {
@@ -219,6 +222,8 @@ export interface ExposureRisk {
   last_seen_at: string;
   subject: RiskSubject;
   evidence: FileRiskEvidence | FolderRiskEvidence | McpRiskEvidence;
+  /** Wave 3: the fix's state, or null when nobody has started one. Absent from an older backend. */
+  remediation_state?: RemediationState | string | null;
 }
 
 /** Plain-language explanations of a device's open findings (GET .../explanations). */
@@ -462,6 +467,8 @@ export interface CloudFinding {
   fix: string;
   first_seen_at: string;
   last_seen_at: string;
+  /** Wave 3: the fix's state, or null when nobody has started one. Absent from an older backend. */
+  remediation_state?: RemediationState | string | null;
 }
 
 export interface CloudInventoryCounts {
@@ -573,4 +580,120 @@ export interface McpActivity {
   wrapped_servers: { tool_id: string; server_name: string }[];
   servers: McpServerActivity[];
   recent: McpEvent[]; // the last 50 events
+}
+
+// ------------------------------------------------ members
+
+/** GET /v1/organizations/{org_id}/members */
+export interface Member {
+  user_id: string;
+  email: string;
+  full_name: string | null;
+  role: Role;
+  joined_at: string;
+}
+
+/** GET /v1/auth/me */
+export interface CurrentUser {
+  id: string;
+  email: string;
+  full_name: string | null;
+}
+
+// ------------------------------------------------ fix-it workflows (wave 3)
+// docs/product/features/wave-3-contract.md, "F1 backend". DataShield never changes a cloud
+// account: cloud commands are text for the user to run themselves.
+
+export type RemediationState = "open" | "in_progress" | "fixed_pending_verify" | "verified" | "dismissed";
+export type DismissedReason = "accepted_risk" | "false_positive" | "other";
+
+export interface RemediationUser {
+  id: string;
+  email: string;
+}
+
+export interface RemediationOut {
+  id: string;
+  finding_id: string;
+  state: RemediationState | string;
+  assignee: RemediationUser | null;
+  note: string | null;
+  dismissed_reason: DismissedReason | string | null;
+  created_at: string;
+  updated_at: string;
+  verified_at: string | null;
+}
+
+/** The finding a fix is for. `subject` is a path or ARN, or a risk's subject object. */
+export interface FixFinding {
+  id: string;
+  rule_id: string;
+  title: string;
+  severity: Severity | string;
+  status: FindingStatus | string;
+  subject: string | RiskSubject | Record<string, unknown> | null;
+}
+
+export interface FixGuide {
+  steps: string[];
+  /** The `datashield-agent fix ...` command for this finding (device findings), or null. */
+  agent_command: string | null;
+  /** AWS CLI commands, filled in for this finding, for the user to run themselves. */
+  cloud_commands: string[];
+  verify: "next_scan" | string;
+}
+
+/** GET /v1/organizations/{org_id}/findings/{finding_id}/fix */
+export interface FindingFix {
+  finding: FixFinding;
+  fix: FixGuide | null;
+  remediation: RemediationOut | null;
+}
+
+/** PUT /v1/organizations/{org_id}/findings/{finding_id}/remediation */
+export interface RemediationUpdate {
+  state?: RemediationState;
+  assignee_user_id?: string | null;
+  note?: string;
+  dismissed_reason?: DismissedReason | null;
+}
+
+export type RemediationSource = "device" | "cloud";
+
+/**
+ * One row of GET /remediations. The contract says "list with the finding summary"; the fields
+ * that place the finding (source, device or cloud account) are optional because the contract
+ * doesn't name them.
+ */
+export interface RemediationListItem extends RemediationOut {
+  finding: FixFinding & {
+    source?: RemediationSource | string;
+    device_id?: string | null;
+    device_name?: string | null;
+    cloud_account_id?: string | null;
+    cloud_account_name?: string | null;
+  };
+}
+
+export type RemediationCounts = Partial<Record<RemediationState, number>>;
+
+export interface RemediationList {
+  items: RemediationListItem[];
+  counts: RemediationCounts;
+}
+
+/** GET /remediations/{id}/events: one change in the timeline (append-only). */
+export interface RemediationEvent {
+  id: string;
+  at: string;
+  actor: RemediationUser | null;
+  from_state: RemediationState | string | null;
+  to_state: RemediationState | string;
+  note: string | null;
+}
+
+export interface RemediationListFilters {
+  state?: RemediationState | "";
+  assignee?: "me" | string | "";
+  source?: RemediationSource | "";
 }
