@@ -1,7 +1,7 @@
 "use client";
 
 import { SeverityBreakdown } from "@/features/exposure/badges";
-import { isScanActive } from "@/lib/cloud";
+import { diffSummary, isScanActive, triggerLabel } from "@/lib/cloud";
 import type { ScanJobOut } from "@/lib/types";
 
 import { ScanStatusBadge, Time } from "./badges";
@@ -55,6 +55,7 @@ function ScanJobLine({ job }: { job: ScanJobOut }) {
   return (
     <p className="small">
       Last scan <ScanStatusBadge status={job.status} /> <Time iso={job.finished_at ?? job.created_at} relative />
+      {job.trigger === "schedule" && <> ({triggerLabel(job.trigger)?.toLowerCase()})</>}
       {job.status === "failed" && job.error && <>: {job.error}</>}
       {counts && job.status !== "failed" && (
         <>
@@ -63,6 +64,7 @@ function ScanJobLine({ job }: { job: ScanJobOut }) {
           {counts.findings ? <SeverityBreakdown counts={counts.findings} /> : "—"}
         </>
       )}
+      {job.status !== "failed" && diffSummary(job.diff) && <> · Since the scan before: {diffSummary(job.diff)}</>}
       {job.status === "partial" && <> Some settings couldn&apos;t be read, so a few checks were skipped.</>}
     </p>
   );

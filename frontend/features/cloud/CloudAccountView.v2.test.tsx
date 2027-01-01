@@ -60,6 +60,9 @@ describe("CloudAccountView schedule (wave 2)", () => {
     expect(select).toHaveValue("daily");
     expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual(["Off", "Daily", "Weekly"]);
     expect(screen.getByTestId("next-scan")).toHaveTextContent("Next scan in 5 hours");
+    expect(screen.getByRole("status")).toHaveTextContent(
+      /Last scan Finished 30 minutes ago \(scheduled\) · 2 buckets.*Since the scan before: \+3 new, 2 resolved · 1 new asset/,
+    );
 
     fireEvent.change(select, { target: { value: "weekly" } });
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Automatic scans" })).toHaveValue("weekly"));
