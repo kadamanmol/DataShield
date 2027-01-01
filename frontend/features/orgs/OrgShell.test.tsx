@@ -64,6 +64,21 @@ describe("OrgShell navigation", () => {
     expect(nav.push).toHaveBeenCalledWith("/orgs/org-2/exposure");
   });
 
+  it("links to Cloud and marks it current on the cloud pages", async () => {
+    const navEl = await renderAt(`/orgs/${ORG}/cloud/acc-1`);
+    const cloud = within(navEl).getByRole("link", { name: "Cloud" });
+    expect(cloud).toHaveAttribute("href", `/orgs/${ORG}/cloud`);
+    expect(cloud).toHaveAttribute("aria-current", "page");
+    expect(within(navEl).getByRole("link", { name: "Devices" })).not.toHaveAttribute("aria-current");
+    expect(within(navEl).getByRole("link", { name: "What your AI can reach" })).not.toHaveAttribute("aria-current");
+  });
+
+  it("keeps the cloud section when switching organization", async () => {
+    await renderAt(`/orgs/${ORG}/cloud/acc-1`);
+    fireEvent.change(screen.getByRole("combobox", { name: "Organization" }), { target: { value: "org-2" } });
+    expect(nav.push).toHaveBeenCalledWith("/orgs/org-2/cloud");
+  });
+
   it("goes to devices when switching organization from the devices page", async () => {
     await renderAt(`/orgs/${ORG}/devices`);
     fireEvent.change(screen.getByRole("combobox", { name: "Organization" }), { target: { value: "org-2" } });

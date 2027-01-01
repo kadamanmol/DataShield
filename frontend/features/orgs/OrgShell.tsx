@@ -81,18 +81,25 @@ function isExposurePath(pathname: string): boolean {
   return /\/exposure\/?$/.test(pathname);
 }
 
+/** Cloud pages: /orgs/[orgId]/cloud and an account's /orgs/[orgId]/cloud/[accountId]. */
+function isCloudPath(pathname: string): boolean {
+  return /^\/orgs\/[^/]+\/cloud(\/|$)/.test(pathname);
+}
+
 /** The top-level section of the current page, kept when switching organization. */
-function section(pathname: string): "devices" | "exposure" {
+function section(pathname: string): "devices" | "exposure" | "cloud" {
+  if (isCloudPath(pathname)) return "cloud";
   return isExposurePath(pathname) ? "exposure" : "devices";
 }
 
 function OrgNav({ orgId, pathname }: { orgId: string; pathname: string }) {
   const base = `/orgs/${encodeURIComponent(orgId)}`;
   // A device's exposure view lives under /devices/... but belongs to the exposure section.
-  const inExposure = isExposurePath(pathname);
+  const current = section(pathname);
   const links = [
-    { href: `${base}/devices`, label: "Devices", current: !inExposure },
-    { href: `${base}/exposure`, label: "What your AI can reach", current: inExposure },
+    { href: `${base}/devices`, label: "Devices", current: current === "devices" },
+    { href: `${base}/exposure`, label: "What your AI can reach", current: current === "exposure" },
+    { href: `${base}/cloud`, label: "Cloud", current: current === "cloud" },
   ];
   return (
     <nav aria-label="Organization sections" className="org-nav">
