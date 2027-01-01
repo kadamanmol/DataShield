@@ -1,0 +1,1223 @@
+{
+  "schema_version": 2,
+  "about": "Expected results for the version 2 synthetic AWS account (build_account(version=2)), scanned with app.cloud.aws.scan(session, ACCOUNT_ID, regions=SCAN_REGIONS) (schema_version 2) and then passed through fill_unsimulated(). findings: every rule, v1 and v2, evaluated with the effective reach rows below (evaluate(inventory, now=..., reach=rows)). KMS key IDs are random in moto, so key findings name the key by subject_alias (subject_arn null); build_account.resolved_answer_sheet(inventory) fills in the ARNs. Access-key findings are matched by owner as in the v1 sheet.",
+  "account_id": "123456789012",
+  "findings_total": 25,
+  "findings_by_severity": {
+    "high": 8,
+    "low": 10,
+    "medium": 7
+  },
+  "findings": [
+    {
+      "rule_id": "AWS-S3-001",
+      "severity": "high",
+      "subject_arn": "arn:aws:s3:::ds-synth-public-acl",
+      "why": "ACL grants AllUsers READ (acl_public true); no public access block on the bucket or the account",
+      "evidence": {
+        "acl_public": true
+      }
+    },
+    {
+      "rule_id": "AWS-S3-002",
+      "severity": "medium",
+      "subject_arn": "arn:aws:s3:::ds-synth-open-config",
+      "why": "bucket public access block set with all four settings false and none at account level; nothing public, so not AWS-S3-001"
+    },
+    {
+      "rule_id": "AWS-S3-003",
+      "severity": "low",
+      "subject_arn": "arn:aws:s3:::ds-synth-public-site",
+      "why": "versioning never enabled (versioning \"Disabled\")"
+    },
+    {
+      "rule_id": "AWS-S3-003",
+      "severity": "low",
+      "subject_arn": "arn:aws:s3:::ds-synth-public-acl",
+      "why": "versioning never enabled (versioning \"Disabled\")"
+    },
+    {
+      "rule_id": "AWS-S3-003",
+      "severity": "low",
+      "subject_arn": "arn:aws:s3:::ds-synth-open-config",
+      "why": "versioning never enabled (versioning \"Disabled\")"
+    },
+    {
+      "rule_id": "AWS-S3-004",
+      "severity": "low",
+      "subject_arn": "arn:aws:s3:::ds-synth-public-site",
+      "why": "server access logging off (logging_enabled false)"
+    },
+    {
+      "rule_id": "AWS-S3-004",
+      "severity": "low",
+      "subject_arn": "arn:aws:s3:::ds-synth-public-acl",
+      "why": "server access logging off (logging_enabled false)"
+    },
+    {
+      "rule_id": "AWS-S3-004",
+      "severity": "low",
+      "subject_arn": "arn:aws:s3:::ds-synth-open-config",
+      "why": "server access logging off (logging_enabled false)"
+    },
+    {
+      "rule_id": "AWS-S3-004",
+      "severity": "low",
+      "subject_arn": "arn:aws:s3:::ds-synth-access-logs",
+      "why": "server access logging off (logging_enabled false)"
+    },
+    {
+      "rule_id": "AWS-IAM-001",
+      "severity": "high",
+      "subject_arn": "arn:aws:iam::123456789012:user/ds-synth-admin",
+      "why": "AdministratorAccess (Allow * on *) attached",
+      "evidence": {
+        "policy_key": "arn:aws:iam::aws:policy/AdministratorAccess"
+      }
+    },
+    {
+      "rule_id": "AWS-IAM-002",
+      "severity": "high",
+      "subject_arn": "arn:aws:iam::123456789012:role/ds-synth-open-trust",
+      "why": "trust policy allows \"AWS\": \"*\"",
+      "evidence": {
+        "principal": "*"
+      }
+    },
+    {
+      "rule_id": "AWS-IAM-002",
+      "severity": "medium",
+      "subject_arn": "arn:aws:iam::123456789012:role/ds-synth-partner",
+      "why": "trust policy allows another account without an sts:ExternalId condition",
+      "evidence": {
+        "principal": "arn:aws:iam::210987654321:root"
+      }
+    },
+    {
+      "rule_id": "AWS-IAM-003",
+      "severity": "medium",
+      "subject_arn": "arn:aws:iam::123456789012:user/ds-synth-admin",
+      "why": "active key never used, created 400 days before the scan (set by fill_unsimulated)",
+      "evidence": {
+        "key_owner": "arn:aws:iam::123456789012:user/ds-synth-admin",
+        "created_days_before_scan": 400,
+        "last_used_days_before_scan": null
+      }
+    },
+    {
+      "rule_id": "AWS-IAM-004",
+      "severity": "low",
+      "subject_arn": "arn:aws:iam::123456789012:user/ds-synth-analyst",
+      "why": "active key 200 days old, used 3 days before the scan (set by fill_unsimulated)",
+      "evidence": {
+        "key_owner": "arn:aws:iam::123456789012:user/ds-synth-analyst",
+        "created_days_before_scan": 200,
+        "last_used_days_before_scan": 3
+      }
+    },
+    {
+      "rule_id": "AWS-IAM-005",
+      "severity": "medium",
+      "subject_arn": "arn:aws:iam::123456789012:user/ds-synth-admin",
+      "why": "console password enabled and no MFA device"
+    },
+    {
+      "rule_id": "AWS-ROOT-001",
+      "severity": "high",
+      "subject_arn": "arn:aws:iam::123456789012:root",
+      "why": "root has an active access key and no MFA (both set by fill_unsimulated); one finding for the root subject",
+      "evidence": {
+        "mfa_active": false,
+        "access_keys_active": true
+      }
+    },
+    {
+      "rule_id": "AWS-ACCESS-001",
+      "severity": "high",
+      "subject_arn": "arn:aws:s3:::ds-synth-public-site",
+      "why": "the bucket policy allows Principal * s3:GetObject with no condition: effective reach row principal * can_read, decision allowed",
+      "evidence": {
+        "principal_arn": "*",
+        "decision": "allowed"
+      }
+    },
+    {
+      "rule_id": "AWS-ACCESS-002",
+      "severity": "medium",
+      "subject_arn": "arn:aws:s3:::ds-synth-partner-share",
+      "why": "the bucket policy allows account 210987654321 (its root) s3:GetObject: reach row of kind external_account with can_read",
+      "evidence": {
+        "principal_arn": "arn:aws:iam::210987654321:root"
+      }
+    },
+    {
+      "rule_id": "AWS-RDS-001",
+      "severity": "high",
+      "subject_arn": "arn:aws:rds:ap-south-1:123456789012:db:ds-synth-public-db",
+      "why": "publicly_accessible true"
+    },
+    {
+      "rule_id": "AWS-RDS-002",
+      "severity": "medium",
+      "subject_arn": "arn:aws:rds:ap-south-1:123456789012:db:ds-synth-public-db",
+      "why": "storage_encrypted false"
+    },
+    {
+      "rule_id": "AWS-RDS-003",
+      "severity": "medium",
+      "subject_arn": "arn:aws:rds:ap-south-1:123456789012:db:ds-synth-public-db",
+      "why": "backup_retention_days 0"
+    },
+    {
+      "rule_id": "AWS-KMS-001",
+      "severity": "low",
+      "subject_arn": null,
+      "subject_alias": "alias/ds-synth-open",
+      "why": "customer key, state Enabled, rotation_enabled false"
+    },
+    {
+      "rule_id": "AWS-KMS-002",
+      "severity": "high",
+      "subject_arn": null,
+      "subject_alias": "alias/ds-synth-open",
+      "why": "key policy statement AnyoneMayUse: Allow, Principal \"*\", no Condition"
+    },
+    {
+      "rule_id": "AWS-CT-001",
+      "severity": "high",
+      "subject_arn": "arn:aws:iam::123456789012:root",
+      "subject_kind": "account",
+      "why": "the only trail (ds-synth-regional-trail) is single-region; no trail is multi-region, logging and recording management events"
+    },
+    {
+      "rule_id": "AWS-CT-002",
+      "severity": "low",
+      "subject_arn": "arn:aws:cloudtrail:ap-south-1:123456789012:trail/ds-synth-regional-trail",
+      "why": "a logging trail with log_file_validation false"
+    }
+  ],
+  "must_not_fire": [
+    {
+      "rule_id": "AWS-S3-002",
+      "subject_arn": "arn:aws:s3:::ds-synth-public-site",
+      "why": "already AWS-S3-001"
+    },
+    {
+      "rule_id": "AWS-S3-002",
+      "subject_arn": "arn:aws:s3:::ds-synth-public-acl",
+      "why": "already AWS-S3-001"
+    },
+    {
+      "rule_id": "AWS-S3-001",
+      "subject_arn": "arn:aws:s3:::ds-synth-private-records",
+      "why": "fully blocked, versioned, logged to ds-synth-access-logs, KMS-encrypted"
+    },
+    {
+      "rule_id": "AWS-S3-002",
+      "subject_arn": "arn:aws:s3:::ds-synth-private-records",
+      "why": "fully blocked, versioned, logged to ds-synth-access-logs, KMS-encrypted"
+    },
+    {
+      "rule_id": "AWS-S3-003",
+      "subject_arn": "arn:aws:s3:::ds-synth-private-records",
+      "why": "fully blocked, versioned, logged to ds-synth-access-logs, KMS-encrypted"
+    },
+    {
+      "rule_id": "AWS-S3-004",
+      "subject_arn": "arn:aws:s3:::ds-synth-private-records",
+      "why": "fully blocked, versioned, logged to ds-synth-access-logs, KMS-encrypted"
+    },
+    {
+      "rule_id": "AWS-S3-001",
+      "subject_arn": "arn:aws:s3:::ds-synth-access-logs",
+      "why": "fully blocked and versioned; its ACL grants only the log-delivery group, which is not public"
+    },
+    {
+      "rule_id": "AWS-S3-002",
+      "subject_arn": "arn:aws:s3:::ds-synth-access-logs",
+      "why": "fully blocked and versioned; its ACL grants only the log-delivery group, which is not public"
+    },
+    {
+      "rule_id": "AWS-S3-003",
+      "subject_arn": "arn:aws:s3:::ds-synth-access-logs",
+      "why": "fully blocked and versioned; its ACL grants only the log-delivery group, which is not public"
+    },
+    {
+      "rule_id": "AWS-IAM-001",
+      "subject_arn": "arn:aws:iam::123456789012:role/aws-service-role/elasticbeanstalk.amazonaws.com/AWSServiceRoleForElasticBeanstalk",
+      "why": "Allow * on * but the role is service-linked"
+    },
+    {
+      "rule_id": "AWS-IAM-001",
+      "subject_arn": "arn:aws:iam::123456789012:role/ds-synth-data-pipeline",
+      "why": "s3:* on all buckets is not * on *"
+    },
+    {
+      "rule_id": "AWS-IAM-001",
+      "subject_arn": "arn:aws:iam::123456789012:role/ds-synth-auditor",
+      "why": "read-only S3 actions"
+    },
+    {
+      "rule_id": "AWS-IAM-002",
+      "subject_arn": "arn:aws:iam::123456789012:role/ds-synth-partner-safe",
+      "why": "other account, but the trust requires sts:ExternalId"
+    },
+    {
+      "rule_id": "AWS-IAM-002",
+      "subject_arn": "arn:aws:iam::123456789012:role/ds-synth-data-pipeline",
+      "why": "trusted by a service principal (ec2.amazonaws.com)"
+    },
+    {
+      "rule_id": "AWS-IAM-002",
+      "subject_arn": "arn:aws:iam::123456789012:role/ds-synth-auditor",
+      "why": "trusted by a service principal (ec2.amazonaws.com)"
+    },
+    {
+      "rule_id": "AWS-IAM-002",
+      "subject_arn": "arn:aws:iam::123456789012:role/ds-synth-vpn-reader",
+      "why": "trusted by a service principal (ec2.amazonaws.com)"
+    },
+    {
+      "rule_id": "AWS-IAM-002",
+      "subject_arn": "arn:aws:iam::123456789012:role/aws-service-role/elasticbeanstalk.amazonaws.com/AWSServiceRoleForElasticBeanstalk",
+      "why": "trusted by a service principal"
+    },
+    {
+      "rule_id": "AWS-IAM-005",
+      "subject_arn": "arn:aws:iam::123456789012:user/ds-synth-analyst",
+      "why": "no console password"
+    },
+    {
+      "rule_id": "AWS-IAM-003",
+      "subject_arn": "arn:aws:iam::123456789012:user/ds-synth-analyst",
+      "why": "key used 3 days before the scan (AWS-IAM-004 instead)"
+    },
+    {
+      "rule_id": "AWS-IAM-004",
+      "subject_arn": "arn:aws:iam::123456789012:user/ds-synth-admin",
+      "why": "already AWS-IAM-003"
+    },
+    {
+      "rule_id": "AWS-S3-001",
+      "subject_arn": "arn:aws:s3:::ds-synth-public-site",
+      "why": "replaced by AWS-ACCESS-001 for the same bucket (one finding, the stronger proof)"
+    },
+    {
+      "rule_id": "AWS-S3-002",
+      "subject_arn": "arn:aws:s3:::ds-synth-public-site",
+      "why": "public bucket: the stronger finding is AWS-ACCESS-001 (which replaces AWS-S3-001); AWS-S3-002 never fires on a public bucket"
+    },
+    {
+      "rule_id": "AWS-ACCESS-001",
+      "subject_arn": "arn:aws:s3:::ds-synth-public-acl",
+      "why": "public through its ACL only; the engine evaluates policies, not ACLs, so AWS-S3-001 stays the finding here"
+    },
+    {
+      "rule_id": "AWS-ACCESS-001",
+      "subject_arn": "arn:aws:s3:::ds-synth-partner-share",
+      "why": "another account is not anyone"
+    },
+    {
+      "rule_id": "AWS-ACCESS-002",
+      "subject_arn": "arn:aws:s3:::ds-synth-public-site",
+      "why": "principal * is kind anyone, not external_account"
+    },
+    {
+      "rule_id": "AWS-ACCESS-002",
+      "subject_arn": "arn:aws:s3:::ds-synth-finance",
+      "why": "its bucket policy only denies"
+    },
+    {
+      "rule_id": "AWS-S3-001",
+      "subject_arn": "arn:aws:s3:::ds-synth-partner-share",
+      "why": "fully blocked, versioned, logged to ds-synth-access-logs, encrypted; its policy (if any) is not public"
+    },
+    {
+      "rule_id": "AWS-S3-002",
+      "subject_arn": "arn:aws:s3:::ds-synth-partner-share",
+      "why": "fully blocked, versioned, logged to ds-synth-access-logs, encrypted; its policy (if any) is not public"
+    },
+    {
+      "rule_id": "AWS-S3-003",
+      "subject_arn": "arn:aws:s3:::ds-synth-partner-share",
+      "why": "fully blocked, versioned, logged to ds-synth-access-logs, encrypted; its policy (if any) is not public"
+    },
+    {
+      "rule_id": "AWS-S3-004",
+      "subject_arn": "arn:aws:s3:::ds-synth-partner-share",
+      "why": "fully blocked, versioned, logged to ds-synth-access-logs, encrypted; its policy (if any) is not public"
+    },
+    {
+      "rule_id": "AWS-S3-001",
+      "subject_arn": "arn:aws:s3:::ds-synth-finance",
+      "why": "fully blocked, versioned, logged to ds-synth-access-logs, encrypted; its policy (if any) is not public"
+    },
+    {
+      "rule_id": "AWS-S3-002",
+      "subject_arn": "arn:aws:s3:::ds-synth-finance",
+      "why": "fully blocked, versioned, logged to ds-synth-access-logs, encrypted; its policy (if any) is not public"
+    },
+    {
+      "rule_id": "AWS-S3-003",
+      "subject_arn": "arn:aws:s3:::ds-synth-finance",
+      "why": "fully blocked, versioned, logged to ds-synth-access-logs, encrypted; its policy (if any) is not public"
+    },
+    {
+      "rule_id": "AWS-S3-004",
+      "subject_arn": "arn:aws:s3:::ds-synth-finance",
+      "why": "fully blocked, versioned, logged to ds-synth-access-logs, encrypted; its policy (if any) is not public"
+    },
+    {
+      "rule_id": "AWS-S3-001",
+      "subject_arn": "arn:aws:s3:::ds-synth-kms-vault",
+      "why": "fully blocked, versioned, logged to ds-synth-access-logs, encrypted; its policy (if any) is not public"
+    },
+    {
+      "rule_id": "AWS-S3-002",
+      "subject_arn": "arn:aws:s3:::ds-synth-kms-vault",
+      "why": "fully blocked, versioned, logged to ds-synth-access-logs, encrypted; its policy (if any) is not public"
+    },
+    {
+      "rule_id": "AWS-S3-003",
+      "subject_arn": "arn:aws:s3:::ds-synth-kms-vault",
+      "why": "fully blocked, versioned, logged to ds-synth-access-logs, encrypted; its policy (if any) is not public"
+    },
+    {
+      "rule_id": "AWS-S3-004",
+      "subject_arn": "arn:aws:s3:::ds-synth-kms-vault",
+      "why": "fully blocked, versioned, logged to ds-synth-access-logs, encrypted; its policy (if any) is not public"
+    },
+    {
+      "rule_id": "AWS-RDS-001",
+      "subject_arn": "arn:aws:rds:ap-south-1:123456789012:db:ds-synth-private-db",
+      "why": "private, encrypted with the records key, 7 days of backups"
+    },
+    {
+      "rule_id": "AWS-RDS-002",
+      "subject_arn": "arn:aws:rds:ap-south-1:123456789012:db:ds-synth-private-db",
+      "why": "private, encrypted with the records key, 7 days of backups"
+    },
+    {
+      "rule_id": "AWS-RDS-003",
+      "subject_arn": "arn:aws:rds:ap-south-1:123456789012:db:ds-synth-private-db",
+      "why": "private, encrypted with the records key, 7 days of backups"
+    },
+    {
+      "rule_id": "AWS-KMS-001",
+      "subject_arn": null,
+      "subject_alias": "alias/ds-synth-records",
+      "why": "rotation on; moto's default key policy (account root only)"
+    },
+    {
+      "rule_id": "AWS-KMS-002",
+      "subject_arn": null,
+      "subject_alias": "alias/ds-synth-records",
+      "why": "rotation on; moto's default key policy (account root only)"
+    },
+    {
+      "rule_id": "AWS-KMS-001",
+      "subject_arn": null,
+      "subject_alias": "alias/ds-synth-vault",
+      "why": "rotation on; the key policy names one user, not *"
+    },
+    {
+      "rule_id": "AWS-KMS-002",
+      "subject_arn": null,
+      "subject_alias": "alias/ds-synth-vault",
+      "why": "rotation on; the key policy names one user, not *"
+    },
+    {
+      "rule_id": "AWS-IAM-001",
+      "subject_arn": "arn:aws:iam::123456789012:role/ds-synth-bounded",
+      "why": "s3 GetObject/PutObject only; the boundary is not an admin grant"
+    },
+    {
+      "rule_id": "AWS-IAM-002",
+      "subject_arn": "arn:aws:iam::123456789012:role/ds-synth-bounded",
+      "why": "trusted by ec2.amazonaws.com only"
+    },
+    {
+      "rule_id": "AWS-IAM-002",
+      "subject_arn": "arn:aws:iam::123456789012:role/ds-synth-report-reader",
+      "why": "trusted by a user of the same account (ds-synth-dev)"
+    },
+    {
+      "rule_id": "AWS-IAM-001",
+      "subject_arn": "arn:aws:iam::123456789012:user/ds-synth-dev",
+      "why": "no password, no access keys, only sts:AssumeRole on one role"
+    },
+    {
+      "rule_id": "AWS-IAM-003",
+      "subject_arn": "arn:aws:iam::123456789012:user/ds-synth-dev",
+      "why": "no password, no access keys, only sts:AssumeRole on one role"
+    },
+    {
+      "rule_id": "AWS-IAM-004",
+      "subject_arn": "arn:aws:iam::123456789012:user/ds-synth-dev",
+      "why": "no password, no access keys, only sts:AssumeRole on one role"
+    },
+    {
+      "rule_id": "AWS-IAM-005",
+      "subject_arn": "arn:aws:iam::123456789012:user/ds-synth-dev",
+      "why": "no password, no access keys, only sts:AssumeRole on one role"
+    }
+  ],
+  "reach_complete": true,
+  "reach_note": "effective_reach(inventory) must equal this list (sorted by principal_arn then bucket_arn), comparing every field except `why`. Reach is S3 read (s3:GetObject) and write (s3:PutObject) only. Identities with no rows: ds-synth-open-trust, ds-synth-partner, ds-synth-partner-safe (no policies); ds-synth-bounded (its boundary Allows NotAction s3:*, so no s3 action is allowed); ds-synth-vault-reader (the vault key does not allow it kms:Decrypt, and it has no write). No row for ds-synth-admin on ds-synth-finance (bucket policy Deny), for ds-synth-auditor on ds-synth-private-records (identity Deny) or ds-synth-kms-vault (no kms:Decrypt, no write). See README 'Answer sheet v2: how the rows were derived'.",
+  "reach_conventions": {
+    "principal_star": "A bucket policy statement with Principal * gives one row with principal_arn \"*\" (kind anyone); it is not expanded into a row per identity of the account, and it is not added to the via of same-account identities that reach the bucket through their own policies.",
+    "via_order": "grant sources first (identity_policy before bucket_policy), then one assumed_role:<role ARN> entry per hop, in hop order.",
+    "policy_keys": "the keys of the policies whose statements grant the S3 action for the reaching identity (inventory policy keys), plus, for a role chain, the keys that allow each sts:AssumeRole hop; sorted. A bucket policy grant is keyed bucket/<bucket name>/policy. Boundary, SCP and KMS key policies are limits, not grants, and are not listed.",
+    "limits_for_external_and_anyone": "boundary \"none\" (a boundary belongs to an identity of this account); scp \"not_available\" (organization is null)",
+    "kms_write": "only read needs kms:Decrypt (contract step 3); write keeps its row without a KMS check"
+  },
+  "reach": [
+    {
+      "principal_arn": "*",
+      "principal_kind": "anyone",
+      "bucket_arn": "arn:aws:s3:::ds-synth-public-site",
+      "can_read": true,
+      "can_write": false,
+      "decision": "allowed",
+      "via": [
+        "bucket_policy"
+      ],
+      "policy_keys": [
+        "bucket/ds-synth-public-site/policy"
+      ],
+      "limits": {
+        "boundary": "none",
+        "scp": "not_available",
+        "kms": "not_needed",
+        "bucket_policy_deny": "checked"
+      },
+      "confidence": "effective",
+      "why": "statement PublicRead: Principal * s3:GetObject on the bucket's objects, no condition"
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:role/aws-service-role/elasticbeanstalk.amazonaws.com/AWSServiceRoleForElasticBeanstalk",
+      "principal_kind": "role",
+      "bucket_arn": "arn:aws:s3:::ds-synth-access-logs",
+      "can_read": true,
+      "can_write": true,
+      "decision": "allowed",
+      "via": [
+        "identity_policy"
+      ],
+      "policy_keys": [
+        "role/AWSServiceRoleForElasticBeanstalk/service-full-access"
+      ],
+      "limits": {
+        "boundary": "none",
+        "scp": "not_available",
+        "kms": "not_needed",
+        "bucket_policy_deny": "checked"
+      },
+      "confidence": "effective"
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:role/aws-service-role/elasticbeanstalk.amazonaws.com/AWSServiceRoleForElasticBeanstalk",
+      "principal_kind": "role",
+      "bucket_arn": "arn:aws:s3:::ds-synth-finance",
+      "can_read": true,
+      "can_write": true,
+      "decision": "allowed",
+      "via": [
+        "identity_policy"
+      ],
+      "policy_keys": [
+        "role/AWSServiceRoleForElasticBeanstalk/service-full-access"
+      ],
+      "limits": {
+        "boundary": "none",
+        "scp": "not_available",
+        "kms": "not_needed",
+        "bucket_policy_deny": "checked"
+      },
+      "confidence": "effective"
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:role/aws-service-role/elasticbeanstalk.amazonaws.com/AWSServiceRoleForElasticBeanstalk",
+      "principal_kind": "role",
+      "bucket_arn": "arn:aws:s3:::ds-synth-kms-vault",
+      "can_read": false,
+      "can_write": true,
+      "decision": "allowed",
+      "via": [
+        "identity_policy"
+      ],
+      "policy_keys": [
+        "role/AWSServiceRoleForElasticBeanstalk/service-full-access"
+      ],
+      "limits": {
+        "boundary": "none",
+        "scp": "not_available",
+        "kms": "checked",
+        "bucket_policy_deny": "checked"
+      },
+      "confidence": "effective",
+      "why": "the vault key policy names only ds-synth-admin and does not delegate to the account root, so read is dropped; write stays"
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:role/aws-service-role/elasticbeanstalk.amazonaws.com/AWSServiceRoleForElasticBeanstalk",
+      "principal_kind": "role",
+      "bucket_arn": "arn:aws:s3:::ds-synth-open-config",
+      "can_read": true,
+      "can_write": true,
+      "decision": "allowed",
+      "via": [
+        "identity_policy"
+      ],
+      "policy_keys": [
+        "role/AWSServiceRoleForElasticBeanstalk/service-full-access"
+      ],
+      "limits": {
+        "boundary": "none",
+        "scp": "not_available",
+        "kms": "not_needed",
+        "bucket_policy_deny": "checked"
+      },
+      "confidence": "effective"
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:role/aws-service-role/elasticbeanstalk.amazonaws.com/AWSServiceRoleForElasticBeanstalk",
+      "principal_kind": "role",
+      "bucket_arn": "arn:aws:s3:::ds-synth-partner-share",
+      "can_read": true,
+      "can_write": true,
+      "decision": "allowed",
+      "via": [
+        "identity_policy"
+      ],
+      "policy_keys": [
+        "role/AWSServiceRoleForElasticBeanstalk/service-full-access"
+      ],
+      "limits": {
+        "boundary": "none",
+        "scp": "not_available",
+        "kms": "not_needed",
+        "bucket_policy_deny": "checked"
+      },
+      "confidence": "effective"
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:role/aws-service-role/elasticbeanstalk.amazonaws.com/AWSServiceRoleForElasticBeanstalk",
+      "principal_kind": "role",
+      "bucket_arn": "arn:aws:s3:::ds-synth-private-records",
+      "can_read": true,
+      "can_write": true,
+      "decision": "allowed",
+      "via": [
+        "identity_policy"
+      ],
+      "policy_keys": [
+        "role/AWSServiceRoleForElasticBeanstalk/service-full-access"
+      ],
+      "limits": {
+        "boundary": "none",
+        "scp": "not_available",
+        "kms": "checked",
+        "bucket_policy_deny": "checked"
+      },
+      "confidence": "effective"
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:role/aws-service-role/elasticbeanstalk.amazonaws.com/AWSServiceRoleForElasticBeanstalk",
+      "principal_kind": "role",
+      "bucket_arn": "arn:aws:s3:::ds-synth-public-acl",
+      "can_read": true,
+      "can_write": true,
+      "decision": "allowed",
+      "via": [
+        "identity_policy"
+      ],
+      "policy_keys": [
+        "role/AWSServiceRoleForElasticBeanstalk/service-full-access"
+      ],
+      "limits": {
+        "boundary": "none",
+        "scp": "not_available",
+        "kms": "not_needed",
+        "bucket_policy_deny": "checked"
+      },
+      "confidence": "effective"
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:role/aws-service-role/elasticbeanstalk.amazonaws.com/AWSServiceRoleForElasticBeanstalk",
+      "principal_kind": "role",
+      "bucket_arn": "arn:aws:s3:::ds-synth-public-site",
+      "can_read": true,
+      "can_write": true,
+      "decision": "allowed",
+      "via": [
+        "identity_policy"
+      ],
+      "policy_keys": [
+        "role/AWSServiceRoleForElasticBeanstalk/service-full-access"
+      ],
+      "limits": {
+        "boundary": "none",
+        "scp": "not_available",
+        "kms": "not_needed",
+        "bucket_policy_deny": "checked"
+      },
+      "confidence": "effective"
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:role/ds-synth-auditor",
+      "principal_kind": "role",
+      "bucket_arn": "arn:aws:s3:::ds-synth-access-logs",
+      "can_read": true,
+      "can_write": false,
+      "decision": "allowed",
+      "via": [
+        "identity_policy"
+      ],
+      "policy_keys": [
+        "role/ds-synth-auditor/read-most"
+      ],
+      "limits": {
+        "boundary": "checked",
+        "scp": "not_available",
+        "kms": "not_needed",
+        "bucket_policy_deny": "checked"
+      },
+      "confidence": "effective"
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:role/ds-synth-auditor",
+      "principal_kind": "role",
+      "bucket_arn": "arn:aws:s3:::ds-synth-finance",
+      "can_read": true,
+      "can_write": false,
+      "decision": "allowed",
+      "via": [
+        "identity_policy"
+      ],
+      "policy_keys": [
+        "role/ds-synth-auditor/read-most"
+      ],
+      "limits": {
+        "boundary": "checked",
+        "scp": "not_available",
+        "kms": "not_needed",
+        "bucket_policy_deny": "checked"
+      },
+      "confidence": "effective"
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:role/ds-synth-auditor",
+      "principal_kind": "role",
+      "bucket_arn": "arn:aws:s3:::ds-synth-open-config",
+      "can_read": true,
+      "can_write": false,
+      "decision": "allowed",
+      "via": [
+        "identity_policy"
+      ],
+      "policy_keys": [
+        "role/ds-synth-auditor/read-most"
+      ],
+      "limits": {
+        "boundary": "checked",
+        "scp": "not_available",
+        "kms": "not_needed",
+        "bucket_policy_deny": "checked"
+      },
+      "confidence": "effective"
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:role/ds-synth-auditor",
+      "principal_kind": "role",
+      "bucket_arn": "arn:aws:s3:::ds-synth-partner-share",
+      "can_read": true,
+      "can_write": false,
+      "decision": "allowed",
+      "via": [
+        "identity_policy"
+      ],
+      "policy_keys": [
+        "role/ds-synth-auditor/read-most"
+      ],
+      "limits": {
+        "boundary": "checked",
+        "scp": "not_available",
+        "kms": "not_needed",
+        "bucket_policy_deny": "checked"
+      },
+      "confidence": "effective"
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:role/ds-synth-auditor",
+      "principal_kind": "role",
+      "bucket_arn": "arn:aws:s3:::ds-synth-public-acl",
+      "can_read": true,
+      "can_write": false,
+      "decision": "allowed",
+      "via": [
+        "identity_policy"
+      ],
+      "policy_keys": [
+        "role/ds-synth-auditor/read-most"
+      ],
+      "limits": {
+        "boundary": "checked",
+        "scp": "not_available",
+        "kms": "not_needed",
+        "bucket_policy_deny": "checked"
+      },
+      "confidence": "effective"
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:role/ds-synth-auditor",
+      "principal_kind": "role",
+      "bucket_arn": "arn:aws:s3:::ds-synth-public-site",
+      "can_read": true,
+      "can_write": false,
+      "decision": "allowed",
+      "via": [
+        "identity_policy"
+      ],
+      "policy_keys": [
+        "role/ds-synth-auditor/read-most"
+      ],
+      "limits": {
+        "boundary": "checked",
+        "scp": "not_available",
+        "kms": "not_needed",
+        "bucket_policy_deny": "checked"
+      },
+      "confidence": "effective",
+      "why": "boundary ds-synth-read-only-boundary allows s3:Get*, so it is checked and limits nothing"
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:role/ds-synth-data-pipeline",
+      "principal_kind": "role",
+      "bucket_arn": "arn:aws:s3:::ds-synth-access-logs",
+      "can_read": true,
+      "can_write": true,
+      "decision": "allowed",
+      "via": [
+        "identity_policy"
+      ],
+      "policy_keys": [
+        "role/ds-synth-data-pipeline/s3-all"
+      ],
+      "limits": {
+        "boundary": "none",
+        "scp": "not_available",
+        "kms": "not_needed",
+        "bucket_policy_deny": "checked"
+      },
+      "confidence": "effective"
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:role/ds-synth-data-pipeline",
+      "principal_kind": "role",
+      "bucket_arn": "arn:aws:s3:::ds-synth-finance",
+      "can_read": true,
+      "can_write": true,
+      "decision": "allowed",
+      "via": [
+        "identity_policy"
+      ],
+      "policy_keys": [
+        "role/ds-synth-data-pipeline/s3-all"
+      ],
+      "limits": {
+        "boundary": "none",
+        "scp": "not_available",
+        "kms": "not_needed",
+        "bucket_policy_deny": "checked"
+      },
+      "confidence": "effective"
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:role/ds-synth-data-pipeline",
+      "principal_kind": "role",
+      "bucket_arn": "arn:aws:s3:::ds-synth-kms-vault",
+      "can_read": false,
+      "can_write": true,
+      "decision": "allowed",
+      "via": [
+        "identity_policy"
+      ],
+      "policy_keys": [
+        "role/ds-synth-data-pipeline/s3-all"
+      ],
+      "limits": {
+        "boundary": "none",
+        "scp": "not_available",
+        "kms": "checked",
+        "bucket_policy_deny": "checked"
+      },
+      "confidence": "effective",
+      "why": "s3:* allows GetObject, but the role has no kms:Decrypt (records key: not in its identity policy; vault key: not in the key policy), so read is dropped; write stays"
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:role/ds-synth-data-pipeline",
+      "principal_kind": "role",
+      "bucket_arn": "arn:aws:s3:::ds-synth-open-config",
+      "can_read": true,
+      "can_write": true,
+      "decision": "allowed",
+      "via": [
+        "identity_policy"
+      ],
+      "policy_keys": [
+        "role/ds-synth-data-pipeline/s3-all"
+      ],
+      "limits": {
+        "boundary": "none",
+        "scp": "not_available",
+        "kms": "not_needed",
+        "bucket_policy_deny": "checked"
+      },
+      "confidence": "effective"
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:role/ds-synth-data-pipeline",
+      "principal_kind": "role",
+      "bucket_arn": "arn:aws:s3:::ds-synth-partner-share",
+      "can_read": true,
+      "can_write": true,
+      "decision": "allowed",
+      "via": [
+        "identity_policy"
+      ],
+      "policy_keys": [
+        "role/ds-synth-data-pipeline/s3-all"
+      ],
+      "limits": {
+        "boundary": "none",
+        "scp": "not_available",
+        "kms": "not_needed",
+        "bucket_policy_deny": "checked"
+      },
+      "confidence": "effective"
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:role/ds-synth-data-pipeline",
+      "principal_kind": "role",
+      "bucket_arn": "arn:aws:s3:::ds-synth-private-records",
+      "can_read": false,
+      "can_write": true,
+      "decision": "allowed",
+      "via": [
+        "identity_policy"
+      ],
+      "policy_keys": [
+        "role/ds-synth-data-pipeline/s3-all"
+      ],
+      "limits": {
+        "boundary": "none",
+        "scp": "not_available",
+        "kms": "checked",
+        "bucket_policy_deny": "checked"
+      },
+      "confidence": "effective",
+      "why": "s3:* allows GetObject, but the role has no kms:Decrypt (records key: not in its identity policy; vault key: not in the key policy), so read is dropped; write stays"
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:role/ds-synth-data-pipeline",
+      "principal_kind": "role",
+      "bucket_arn": "arn:aws:s3:::ds-synth-public-acl",
+      "can_read": true,
+      "can_write": true,
+      "decision": "allowed",
+      "via": [
+        "identity_policy"
+      ],
+      "policy_keys": [
+        "role/ds-synth-data-pipeline/s3-all"
+      ],
+      "limits": {
+        "boundary": "none",
+        "scp": "not_available",
+        "kms": "not_needed",
+        "bucket_policy_deny": "checked"
+      },
+      "confidence": "effective"
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:role/ds-synth-data-pipeline",
+      "principal_kind": "role",
+      "bucket_arn": "arn:aws:s3:::ds-synth-public-site",
+      "can_read": true,
+      "can_write": true,
+      "decision": "allowed",
+      "via": [
+        "identity_policy"
+      ],
+      "policy_keys": [
+        "role/ds-synth-data-pipeline/s3-all"
+      ],
+      "limits": {
+        "boundary": "none",
+        "scp": "not_available",
+        "kms": "not_needed",
+        "bucket_policy_deny": "checked"
+      },
+      "confidence": "effective"
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:role/ds-synth-report-reader",
+      "principal_kind": "role",
+      "bucket_arn": "arn:aws:s3:::ds-synth-partner-share",
+      "can_read": true,
+      "can_write": false,
+      "decision": "allowed",
+      "via": [
+        "identity_policy"
+      ],
+      "policy_keys": [
+        "role/ds-synth-report-reader/read-partner-share"
+      ],
+      "limits": {
+        "boundary": "none",
+        "scp": "not_available",
+        "kms": "not_needed",
+        "bucket_policy_deny": "checked"
+      },
+      "confidence": "effective"
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:role/ds-synth-vpn-reader",
+      "principal_kind": "role",
+      "bucket_arn": "arn:aws:s3:::ds-synth-private-records",
+      "can_read": true,
+      "can_write": false,
+      "decision": "conditional",
+      "via": [
+        "identity_policy"
+      ],
+      "policy_keys": [
+        "role/ds-synth-vpn-reader/records-from-office"
+      ],
+      "limits": {
+        "boundary": "none",
+        "scp": "not_available",
+        "kms": "checked",
+        "bucket_policy_deny": "checked"
+      },
+      "confidence": "inferred",
+      "why": "the GetObject statement has an aws:SourceIp Condition (conditional); kms:Decrypt on the records key comes from its records-key-decrypt policy, which the key policy's root delegation lets count"
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:user/ds-synth-admin",
+      "principal_kind": "user",
+      "bucket_arn": "arn:aws:s3:::ds-synth-access-logs",
+      "can_read": true,
+      "can_write": true,
+      "decision": "allowed",
+      "via": [
+        "identity_policy"
+      ],
+      "policy_keys": [
+        "arn:aws:iam::aws:policy/AdministratorAccess"
+      ],
+      "limits": {
+        "boundary": "none",
+        "scp": "not_available",
+        "kms": "not_needed",
+        "bucket_policy_deny": "checked"
+      },
+      "confidence": "effective"
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:user/ds-synth-admin",
+      "principal_kind": "user",
+      "bucket_arn": "arn:aws:s3:::ds-synth-kms-vault",
+      "can_read": true,
+      "can_write": true,
+      "decision": "allowed",
+      "via": [
+        "identity_policy"
+      ],
+      "policy_keys": [
+        "arn:aws:iam::aws:policy/AdministratorAccess"
+      ],
+      "limits": {
+        "boundary": "none",
+        "scp": "not_available",
+        "kms": "checked",
+        "bucket_policy_deny": "checked"
+      },
+      "confidence": "effective",
+      "why": "SSE-KMS with the vault key, whose policy allows this user kms:*"
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:user/ds-synth-admin",
+      "principal_kind": "user",
+      "bucket_arn": "arn:aws:s3:::ds-synth-open-config",
+      "can_read": true,
+      "can_write": true,
+      "decision": "allowed",
+      "via": [
+        "identity_policy"
+      ],
+      "policy_keys": [
+        "arn:aws:iam::aws:policy/AdministratorAccess"
+      ],
+      "limits": {
+        "boundary": "none",
+        "scp": "not_available",
+        "kms": "not_needed",
+        "bucket_policy_deny": "checked"
+      },
+      "confidence": "effective"
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:user/ds-synth-admin",
+      "principal_kind": "user",
+      "bucket_arn": "arn:aws:s3:::ds-synth-partner-share",
+      "can_read": true,
+      "can_write": true,
+      "decision": "allowed",
+      "via": [
+        "identity_policy"
+      ],
+      "policy_keys": [
+        "arn:aws:iam::aws:policy/AdministratorAccess"
+      ],
+      "limits": {
+        "boundary": "none",
+        "scp": "not_available",
+        "kms": "not_needed",
+        "bucket_policy_deny": "checked"
+      },
+      "confidence": "effective"
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:user/ds-synth-admin",
+      "principal_kind": "user",
+      "bucket_arn": "arn:aws:s3:::ds-synth-private-records",
+      "can_read": true,
+      "can_write": true,
+      "decision": "allowed",
+      "via": [
+        "identity_policy"
+      ],
+      "policy_keys": [
+        "arn:aws:iam::aws:policy/AdministratorAccess"
+      ],
+      "limits": {
+        "boundary": "none",
+        "scp": "not_available",
+        "kms": "checked",
+        "bucket_policy_deny": "checked"
+      },
+      "confidence": "effective",
+      "why": "SSE-KMS with the records key, whose policy delegates to the account root: AdministratorAccess allows kms:Decrypt"
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:user/ds-synth-admin",
+      "principal_kind": "user",
+      "bucket_arn": "arn:aws:s3:::ds-synth-public-acl",
+      "can_read": true,
+      "can_write": true,
+      "decision": "allowed",
+      "via": [
+        "identity_policy"
+      ],
+      "policy_keys": [
+        "arn:aws:iam::aws:policy/AdministratorAccess"
+      ],
+      "limits": {
+        "boundary": "none",
+        "scp": "not_available",
+        "kms": "not_needed",
+        "bucket_policy_deny": "checked"
+      },
+      "confidence": "effective"
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:user/ds-synth-admin",
+      "principal_kind": "user",
+      "bucket_arn": "arn:aws:s3:::ds-synth-public-site",
+      "can_read": true,
+      "can_write": true,
+      "decision": "allowed",
+      "via": [
+        "identity_policy"
+      ],
+      "policy_keys": [
+        "arn:aws:iam::aws:policy/AdministratorAccess"
+      ],
+      "limits": {
+        "boundary": "none",
+        "scp": "not_available",
+        "kms": "not_needed",
+        "bucket_policy_deny": "checked"
+      },
+      "confidence": "effective"
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:user/ds-synth-analyst",
+      "principal_kind": "user",
+      "bucket_arn": "arn:aws:s3:::ds-synth-open-config",
+      "can_read": true,
+      "can_write": false,
+      "decision": "allowed",
+      "via": [
+        "identity_policy"
+      ],
+      "policy_keys": [
+        "group/ds-synth-readers/read-open-config"
+      ],
+      "limits": {
+        "boundary": "none",
+        "scp": "not_available",
+        "kms": "not_needed",
+        "bucket_policy_deny": "checked"
+      },
+      "confidence": "effective"
+    },
+    {
+      "principal_arn": "arn:aws:iam::123456789012:user/ds-synth-dev",
+      "principal_kind": "user",
+      "bucket_arn": "arn:aws:s3:::ds-synth-partner-share",
+      "can_read": true,
+      "can_write": false,
+      "decision": "allowed",
+      "via": [
+        "identity_policy",
+        "assumed_role:arn:aws:iam::123456789012:role/ds-synth-report-reader"
+      ],
+      "policy_keys": [
+        "role/ds-synth-report-reader/read-partner-share",
+        "user/ds-synth-dev/assume-report-reader"
+      ],
+      "limits": {
+        "boundary": "none",
+        "scp": "not_available",
+        "kms": "not_needed",
+        "bucket_policy_deny": "checked"
+      },
+      "confidence": "effective",
+      "why": "role chain: the user's policy allows sts:AssumeRole on ds-synth-report-reader, whose trust names the user; that role reads partner-share"
+    },
+    {
+      "principal_arn": "arn:aws:iam::210987654321:root",
+      "principal_kind": "external_account",
+      "bucket_arn": "arn:aws:s3:::ds-synth-partner-share",
+      "can_read": true,
+      "can_write": false,
+      "decision": "allowed",
+      "via": [
+        "bucket_policy"
+      ],
+      "policy_keys": [
+        "bucket/ds-synth-partner-share/policy"
+      ],
+      "limits": {
+        "boundary": "none",
+        "scp": "not_available",
+        "kms": "not_needed",
+        "bucket_policy_deny": "checked"
+      },
+      "confidence": "effective",
+      "why": "statement PartnerRead: another account's root may s3:GetObject; cross-account reach comes from the bucket policy alone"
+    }
+  ]
+}
