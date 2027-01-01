@@ -1,0 +1,488 @@
+{
+  "catalog": "datashield-fixes",
+  "version": "1",
+  "entries": [
+    {
+      "rule_id": "secret:*",
+      "title": "Secret in a file",
+      "steps": [
+        "Move the secret out of the file, for example into the Keychain, a password manager or your secret manager, and read it from there.",
+        "Rotate the secret with the service that issued it if the file was ever shared, synced or reachable by an AI tool.",
+        "DataShield never edits a file that holds a secret: change the file yourself.",
+        "The next scan checks the file again and marks the fix verified when the secret is gone."
+      ],
+      "verify": "next_scan"
+    },
+    {
+      "rule_id": "confidential:*",
+      "title": "Confidential document",
+      "steps": [
+        "Move the document to a folder that no AI tool can reach, or remove it if you no longer need it.",
+        "If the document was shared by mistake, tell the person responsible for it.",
+        "The next scan checks again and marks the fix verified when the document is out of reach."
+      ],
+      "verify": "next_scan"
+    },
+    {
+      "rule_id": "card-number",
+      "title": "Payment card number in a file",
+      "steps": [
+        "Delete the card number from the file, or move the file to a folder that no AI tool can reach.",
+        "If the file was shared or synced, ask your bank whether the card should be replaced.",
+        "The next scan checks the file again and marks the fix verified when the number is gone."
+      ],
+      "verify": "next_scan"
+    },
+    {
+      "rule_id": "aadhaar-number",
+      "title": "Aadhaar number in a file",
+      "steps": [
+        "Remove the Aadhaar number from the file, or move the file to a folder that no AI tool can reach.",
+        "Keep ID documents in one protected place instead of project or download folders.",
+        "The next scan checks the file again and marks the fix verified when the number is gone."
+      ],
+      "verify": "next_scan"
+    },
+    {
+      "rule_id": "pan-number",
+      "title": "PAN number in a file",
+      "steps": [
+        "Remove the PAN number from the file, or move the file to a folder that no AI tool can reach.",
+        "Keep ID documents in one protected place instead of project or download folders.",
+        "The next scan checks the file again and marks the fix verified when the number is gone."
+      ],
+      "verify": "next_scan"
+    },
+    {
+      "rule_id": "passport-mrz",
+      "title": "Passport page in a file",
+      "steps": [
+        "Move the passport scan or photo to a folder that no AI tool can reach, or delete the copy if you don't need it.",
+        "Keep ID documents in one protected place instead of project or download folders.",
+        "The next scan checks again and marks the fix verified when the page is out of reach."
+      ],
+      "verify": "next_scan"
+    },
+    {
+      "rule_id": "passport-number",
+      "title": "Passport number in a file",
+      "steps": [
+        "Remove the passport number from the file, or move the file to a folder that no AI tool can reach.",
+        "Keep ID documents in one protected place instead of project or download folders.",
+        "The next scan checks the file again and marks the fix verified when the number is gone."
+      ],
+      "verify": "next_scan"
+    },
+    {
+      "rule_id": "sensitive-file-name",
+      "title": "File named like an ID document or card",
+      "steps": [
+        "Check the file: if it is an ID document, a card or a statement, move it to a folder that no AI tool can reach.",
+        "If it is not sensitive, dismiss this finding as a false positive.",
+        "The next scan checks again and marks the fix verified when the file is out of reach."
+      ],
+      "verify": "next_scan"
+    },
+    {
+      "rule_id": "AI-001",
+      "title": "Secret reachable by an AI tool",
+      "steps": [
+        "Move the secret out of the folder, for example into the Keychain or a secret manager.",
+        "Or give the tool only the folders it needs, so the file is out of its reach.",
+        "The next scan checks again and marks the fix verified when no tool can read the secret."
+      ],
+      "verify": "next_scan"
+    },
+    {
+      "rule_id": "AI-002",
+      "title": "AI tool can read your whole home folder",
+      "steps": [
+        "Give the server only the project folders it needs instead of your whole home folder.",
+        "Run the DataShield command below on this computer, after replacing YOUR-PROJECT-FOLDER with the folder to keep (it must already exist).",
+        "The command backs up the tool's config first; undo it with datashield-agent fix undo --backup and the backup path it prints.",
+        "Restart the AI tool to use the change. The next scan marks the fix verified."
+      ],
+      "agent_fix": {
+        "command": "narrow-folders",
+        "args_from": [
+          "tool",
+          "server",
+          "keep"
+        ]
+      },
+      "verify": "next_scan"
+    },
+    {
+      "rule_id": "AI-003",
+      "title": "AI tool can change a folder that holds secrets",
+      "steps": [
+        "Move the secrets out of the folder, or give the server only the subfolders it needs to change.",
+        "To narrow the server, run the DataShield command below on this computer after replacing YOUR-PROJECT-FOLDER with a subfolder that holds no secrets.",
+        "The command backs up the tool's config first; undo it with datashield-agent fix undo --backup and the backup path it prints.",
+        "Restart the AI tool to use the change. The next scan marks the fix verified."
+      ],
+      "agent_fix": {
+        "command": "narrow-folders",
+        "args_from": [
+          "tool",
+          "server",
+          "keep"
+        ]
+      },
+      "verify": "next_scan"
+    },
+    {
+      "rule_id": "AI-004",
+      "title": "Secret reachable by an AI tool that can send data out",
+      "steps": [
+        "Move the secret out of reach, for example into the Keychain or a secret manager.",
+        "If the tool may already have read it, rotate the secret with the service that issued it.",
+        "Run the DataShield command below on this computer to route the server through the DataShield MCP proxy, which logs, redacts or blocks secrets.",
+        "Restart the AI tool to use the change. The next scan marks the fix verified when no tool that can send data out reaches the secret."
+      ],
+      "agent_fix": {
+        "command": "wrap-server",
+        "args_from": [
+          "tool",
+          "server"
+        ]
+      },
+      "verify": "next_scan"
+    },
+    {
+      "rule_id": "AI-005",
+      "title": "Secret sent to an AI tool that can send data out",
+      "steps": [
+        "Rotate the secret now: the server could have sent it off this computer.",
+        "Keep secrets out of prompts and files you give the tool.",
+        "Switch the DataShield MCP proxy to block mode for this server, or remove the server if you don't need it.",
+        "The risk is verified when the proxy sees no such request for 30 days."
+      ],
+      "verify": "next_scan"
+    },
+    {
+      "rule_id": "AI-006",
+      "title": "Secret blocked before reaching an AI tool",
+      "steps": [
+        "Nothing leaked: the DataShield MCP proxy stopped the request.",
+        "Keep secrets out of prompts and files you give the tool, so its work is not interrupted.",
+        "The risk is verified when the proxy sees no such request for 30 days."
+      ],
+      "verify": "next_scan"
+    },
+    {
+      "rule_id": "AWS-S3-001",
+      "title": "Bucket is public",
+      "steps": [
+        "Check whether the bucket really has to be public; most don't.",
+        "Turn on all four S3 Block Public Access settings for the bucket with the command below, or remove the public statement from its policy or ACL.",
+        "DataShield never changes your AWS account: run the command yourself with an identity that may change the bucket.",
+        "The next scan marks the fix verified when the bucket is no longer public."
+      ],
+      "cloud_fix": {
+        "run_it_yourself": true,
+        "commands": [
+          "aws s3api put-public-access-block --bucket {bucket} --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true"
+        ]
+      },
+      "verify": "next_scan"
+    },
+    {
+      "rule_id": "AWS-S3-002",
+      "title": "Public access not fully blocked",
+      "steps": [
+        "Turn on all four S3 Block Public Access settings for the bucket, or for the whole account.",
+        "DataShield never changes your AWS account: run the command below yourself.",
+        "The next scan marks the fix verified when public access is fully blocked."
+      ],
+      "cloud_fix": {
+        "run_it_yourself": true,
+        "commands": [
+          "aws s3api put-public-access-block --bucket {bucket} --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true"
+        ]
+      },
+      "verify": "next_scan"
+    },
+    {
+      "rule_id": "AWS-S3-003",
+      "title": "Versioning off",
+      "steps": [
+        "Turn on versioning so overwritten or deleted objects can be recovered.",
+        "Versioning keeps old copies, so consider a lifecycle rule that expires them.",
+        "DataShield never changes your AWS account: run the command below yourself. The next scan marks the fix verified."
+      ],
+      "cloud_fix": {
+        "run_it_yourself": true,
+        "commands": [
+          "aws s3api put-bucket-versioning --bucket {bucket} --versioning-configuration Status=Enabled"
+        ]
+      },
+      "verify": "next_scan"
+    },
+    {
+      "rule_id": "AWS-S3-004",
+      "title": "Access logging off",
+      "steps": [
+        "Send the bucket's access logs to a separate logging bucket you own.",
+        "Replace YOUR-LOG-BUCKET in the command below with that bucket's name; it must allow the S3 logging service to write to it.",
+        "DataShield never changes your AWS account: run the command yourself. The next scan marks the fix verified."
+      ],
+      "cloud_fix": {
+        "run_it_yourself": true,
+        "commands": [
+          "aws s3api put-bucket-logging --bucket {bucket} --bucket-logging-status 'LoggingEnabled={TargetBucket=YOUR-LOG-BUCKET,TargetPrefix={bucket}/}'"
+        ]
+      },
+      "verify": "next_scan"
+    },
+    {
+      "rule_id": "AWS-IAM-001",
+      "title": "Full admin access",
+      "steps": [
+        "List the policies that give this identity full admin access with the commands below.",
+        "Replace them with policies that allow only what the identity needs, then detach the admin policy.",
+        "Keep full admin for a small number of break-glass identities with MFA.",
+        "DataShield never changes your AWS account: run the commands yourself. The next scan marks the fix verified."
+      ],
+      "cloud_fix": {
+        "run_it_yourself": true,
+        "commands": [
+          "aws iam list-attached-user-policies --user-name {user_name}",
+          "aws iam list-user-policies --user-name {user_name}",
+          "aws iam list-groups-for-user --user-name {user_name}",
+          "aws iam list-attached-role-policies --role-name {role_name}",
+          "aws iam list-role-policies --role-name {role_name}"
+        ]
+      },
+      "verify": "next_scan"
+    },
+    {
+      "rule_id": "AWS-IAM-002",
+      "title": "Role can be assumed too broadly",
+      "steps": [
+        "Read the role's trust policy with the first command below.",
+        "Limit who can assume the role to named accounts or roles, and add a condition such as an external ID for other accounts.",
+        "Save the new trust policy as trust-policy.json and apply it with the second command.",
+        "DataShield never changes your AWS account: run the commands yourself. The next scan marks the fix verified."
+      ],
+      "cloud_fix": {
+        "run_it_yourself": true,
+        "commands": [
+          "aws iam get-role --role-name {role_name} --query Role.AssumeRolePolicyDocument",
+          "aws iam update-assume-role-policy --role-name {role_name} --policy-document file://trust-policy.json"
+        ]
+      },
+      "verify": "next_scan"
+    },
+    {
+      "rule_id": "AWS-IAM-003",
+      "title": "Unused access key",
+      "steps": [
+        "Find the key's full id with the first command below (DataShield stores only its last 4 characters).",
+        "Deactivate the key with the second command after replacing KEY-ID-ENDING-IN with the full id; delete it once nothing breaks.",
+        "DataShield never changes your AWS account: run the commands yourself. The next scan marks the fix verified."
+      ],
+      "cloud_fix": {
+        "run_it_yourself": true,
+        "commands": [
+          "aws iam list-access-keys --user-name {user_name}",
+          "aws iam update-access-key --user-name {user_name} --access-key-id KEY-ID-ENDING-IN-{key_last4} --status Inactive"
+        ]
+      },
+      "verify": "next_scan"
+    },
+    {
+      "rule_id": "AWS-IAM-004",
+      "title": "Old access key",
+      "steps": [
+        "Create a new key for the user, move every program that uses the old key to the new one, then deactivate the old key.",
+        "Better still, replace long-term keys with roles or short-lived credentials.",
+        "Replace KEY-ID-ENDING-IN in the last command with the old key's full id from the first command.",
+        "DataShield never changes your AWS account: run the commands yourself. The next scan marks the fix verified."
+      ],
+      "cloud_fix": {
+        "run_it_yourself": true,
+        "commands": [
+          "aws iam list-access-keys --user-name {user_name}",
+          "aws iam create-access-key --user-name {user_name}",
+          "aws iam update-access-key --user-name {user_name} --access-key-id KEY-ID-ENDING-IN-{key_last4} --status Inactive"
+        ]
+      },
+      "verify": "next_scan"
+    },
+    {
+      "rule_id": "AWS-IAM-005",
+      "title": "Console user without MFA",
+      "steps": [
+        "Ask the user to add an MFA device in the AWS console (Security credentials), or add one for them.",
+        "If the user doesn't need the console, remove their console password instead.",
+        "The command below shows the user's MFA devices. DataShield never changes your AWS account.",
+        "The next scan marks the fix verified when the user has MFA or no console password."
+      ],
+      "cloud_fix": {
+        "run_it_yourself": true,
+        "commands": [
+          "aws iam list-mfa-devices --user-name {user_name}"
+        ]
+      },
+      "verify": "next_scan"
+    },
+    {
+      "rule_id": "AWS-ROOT-001",
+      "title": "Root account risk",
+      "steps": [
+        "Sign in as the root user and open Security credentials.",
+        "Turn on MFA for the root user, and delete any root access keys.",
+        "Use the root user only for the few tasks that need it.",
+        "These steps need the root user's sign-in, so there is no command to run. The next scan marks the fix verified."
+      ],
+      "verify": "next_scan"
+    },
+    {
+      "rule_id": "AWS-RDS-001",
+      "title": "Database reachable from the internet",
+      "steps": [
+        "Turn off public accessibility for the database with the command below, and reach it through a VPN, a bastion or a private network instead.",
+        "Check the database's security groups too: no rule should allow 0.0.0.0/0.",
+        "DataShield never changes your AWS account: run the command yourself. The next scan marks the fix verified."
+      ],
+      "cloud_fix": {
+        "run_it_yourself": true,
+        "commands": [
+          "aws rds modify-db-instance --db-instance-identifier {db_id} --no-publicly-accessible --apply-immediately --region {region}"
+        ]
+      },
+      "verify": "next_scan"
+    },
+    {
+      "rule_id": "AWS-RDS-002",
+      "title": "Database storage not encrypted",
+      "steps": [
+        "Encryption can't be turned on for a running database: take a snapshot, copy it with encryption, and restore a new database from the encrypted copy.",
+        "The commands below make the snapshot and its encrypted copy; restore from the copy in a quiet window and switch your programs over.",
+        "DataShield never changes your AWS account: run the commands yourself. The next scan marks the fix verified when the new database replaces the old one."
+      ],
+      "cloud_fix": {
+        "run_it_yourself": true,
+        "commands": [
+          "aws rds create-db-snapshot --db-instance-identifier {db_id} --db-snapshot-identifier {db_id}-before-encryption --region {region}",
+          "aws rds copy-db-snapshot --source-db-snapshot-identifier {db_id}-before-encryption --target-db-snapshot-identifier {db_id}-encrypted --kms-key-id alias/aws/rds --region {region}"
+        ]
+      },
+      "verify": "next_scan"
+    },
+    {
+      "rule_id": "AWS-RDS-003",
+      "title": "Database has no automatic backups",
+      "steps": [
+        "Turn on automatic backups with a retention period that suits you (7 days in the command below).",
+        "DataShield never changes your AWS account: run the command yourself. The next scan marks the fix verified."
+      ],
+      "cloud_fix": {
+        "run_it_yourself": true,
+        "commands": [
+          "aws rds modify-db-instance --db-instance-identifier {db_id} --backup-retention-period 7 --apply-immediately --region {region}"
+        ]
+      },
+      "verify": "next_scan"
+    },
+    {
+      "rule_id": "AWS-KMS-001",
+      "title": "Key rotation off",
+      "steps": [
+        "Turn on automatic rotation for the key with the command below.",
+        "DataShield never changes your AWS account: run the command yourself. The next scan marks the fix verified."
+      ],
+      "cloud_fix": {
+        "run_it_yourself": true,
+        "commands": [
+          "aws kms enable-key-rotation --key-id {kms_key_id} --region {region}"
+        ]
+      },
+      "verify": "next_scan"
+    },
+    {
+      "rule_id": "AWS-KMS-002",
+      "title": "Key usable by anyone",
+      "steps": [
+        "Read the key policy with the first command below and find the statements that allow anyone.",
+        "Name the accounts or roles that need the key, or add a condition, and save the new policy as key-policy.json.",
+        "Apply it with the second command.",
+        "DataShield never changes your AWS account: run the commands yourself. The next scan marks the fix verified."
+      ],
+      "cloud_fix": {
+        "run_it_yourself": true,
+        "commands": [
+          "aws kms get-key-policy --key-id {kms_key_id} --policy-name default --query Policy --output text --region {region}",
+          "aws kms put-key-policy --key-id {kms_key_id} --policy-name default --policy file://key-policy.json --region {region}"
+        ]
+      },
+      "verify": "next_scan"
+    },
+    {
+      "rule_id": "AWS-CT-001",
+      "title": "No trail records all regions",
+      "steps": [
+        "Create one multi-region trail that records management events, with log file validation on.",
+        "Replace YOUR-TRAIL-BUCKET in the commands below with a bucket that allows CloudTrail to write to it.",
+        "DataShield never changes your AWS account: run the commands yourself. The next scan marks the fix verified."
+      ],
+      "cloud_fix": {
+        "run_it_yourself": true,
+        "commands": [
+          "aws cloudtrail create-trail --name datashield-all-regions --s3-bucket-name YOUR-TRAIL-BUCKET --is-multi-region-trail --enable-log-file-validation",
+          "aws cloudtrail start-logging --name datashield-all-regions"
+        ]
+      },
+      "verify": "next_scan"
+    },
+    {
+      "rule_id": "AWS-CT-002",
+      "title": "Trail log validation off",
+      "steps": [
+        "Turn on log file validation for the trail with the command below, so changed or deleted log files can be detected.",
+        "DataShield never changes your AWS account: run the command yourself. The next scan marks the fix verified."
+      ],
+      "cloud_fix": {
+        "run_it_yourself": true,
+        "commands": [
+          "aws cloudtrail update-trail --name {trail_name} --enable-log-file-validation --region {region}"
+        ]
+      },
+      "verify": "next_scan"
+    },
+    {
+      "rule_id": "AWS-ACCESS-001",
+      "title": "Bucket readable by anyone",
+      "steps": [
+        "Check whether the bucket really has to be public; most don't.",
+        "Turn on all four S3 Block Public Access settings for the bucket with the first command, or remove the statement that allows anyone from the bucket policy (the second command shows it).",
+        "DataShield never changes your AWS account: run the commands yourself. The next scan marks the fix verified."
+      ],
+      "cloud_fix": {
+        "run_it_yourself": true,
+        "commands": [
+          "aws s3api put-public-access-block --bucket {bucket} --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true",
+          "aws s3api get-bucket-policy --bucket {bucket} --query Policy --output text"
+        ]
+      },
+      "verify": "next_scan"
+    },
+    {
+      "rule_id": "AWS-ACCESS-002",
+      "title": "Bucket readable by another AWS account",
+      "steps": [
+        "Check that every other account listed should read this bucket.",
+        "Remove or narrow the statements that grant the others, in the bucket policy (the command below shows it) or in the ACL.",
+        "DataShield never changes your AWS account: run the command yourself. The next scan marks the fix verified."
+      ],
+      "cloud_fix": {
+        "run_it_yourself": true,
+        "commands": [
+          "aws s3api get-bucket-policy --bucket {bucket} --query Policy --output text"
+        ]
+      },
+      "verify": "next_scan"
+    }
+  ]
+}
