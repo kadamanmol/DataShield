@@ -1,0 +1,90 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  DataShield read-only role, version 1. Lets DataShield's scanner read S3 bucket configuration
+  and IAM identities and policies in this account. No object contents, no write actions.
+  DataShield can assume the role only with the external ID below (confused-deputy protection).
+  Delete this stack, or the role's trust relationship, to revoke access at any time.
+
+Parameters:
+  DataShieldPrincipalArn:
+    Type: String
+    Description: The DataShield AWS principal allowed to assume the role (shown by DataShield).
+    AllowedPattern: '^arn:aws[a-z-]*:(iam|sts)::[0-9]{12}:[A-Za-z0-9+=,.@/_-]+$'
+    Default: ''  # datashield:principal_arn
+  ExternalId:
+    Type: String
+    Description: The external ID DataShield generated for this account (shown by DataShield).
+    AllowedPattern: '^[A-Za-z0-9+=,.@:/_-]{2,1224}$'
+    Default: ''  # datashield:external_id
+
+Resources:
+  DataShieldReadOnlyRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: DataShieldReadOnly
+      Description: DataShield read-only scanner role (policy version 1)
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS:
+                Ref: DataShieldPrincipalArn
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                sts:ExternalId:
+                  Ref: ExternalId
+      Policies:
+        - PolicyName: DataShieldReadOnlyV1
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+            - Sid: DataShieldS3ConfigurationRead
+              Effect: Allow
+              Action:
+              - s3:GetAccountPublicAccessBlock
+              - s3:GetBucketAcl
+              - s3:GetBucketLocation
+              - s3:GetBucketLogging
+              - s3:GetBucketPolicy
+              - s3:GetBucketPolicyStatus
+              - s3:GetBucketPublicAccessBlock
+              - s3:GetBucketTagging
+              - s3:GetBucketVersioning
+              - s3:GetEncryptionConfiguration
+              - s3:ListAllMyBuckets
+              Resource: '*'
+            - Sid: DataShieldIamRead
+              Effect: Allow
+              Action:
+              - iam:GenerateCredentialReport
+              - iam:GetAccessKeyLastUsed
+              - iam:GetCredentialReport
+              - iam:GetGroupPolicy
+              - iam:GetLoginProfile
+              - iam:GetPolicy
+              - iam:GetPolicyVersion
+              - iam:GetRole
+              - iam:GetRolePolicy
+              - iam:GetUserPolicy
+              - iam:ListAccessKeys
+              - iam:ListAttachedGroupPolicies
+              - iam:ListAttachedRolePolicies
+              - iam:ListAttachedUserPolicies
+              - iam:ListGroupPolicies
+              - iam:ListGroups
+              - iam:ListGroupsForUser
+              - iam:ListMFADevices
+              - iam:ListRolePolicies
+              - iam:ListRoles
+              - iam:ListUserPolicies
+              - iam:ListUsers
+              Resource: '*'
+
+Outputs:
+  RoleArn:
+    Description: Paste this role ARN into DataShield, then press Verify.
+    Value:
+      Fn::GetAtt: [DataShieldReadOnlyRole, Arn]
