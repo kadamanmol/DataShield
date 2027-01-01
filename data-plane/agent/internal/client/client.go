@@ -107,6 +107,19 @@ func (c *Client) UploadFindings(ctx context.Context, token string, body []byte) 
 	return out, err
 }
 
+// MCPEventsResponse mirrors the backend's McpEventsUploadResponse.
+type MCPEventsResponse struct {
+	Accepted int `json:"accepted"` // newly stored events; replayed event ids are ignored
+}
+
+// UploadMCPEvents sends one batch of MCP proxy events (POST /v1/devices/mcp-events, wave 2
+// contract). Same auth as UploadFindings: token must be a fresh device token.
+func (c *Client) UploadMCPEvents(ctx context.Context, token string, body []byte) (MCPEventsResponse, error) {
+	var out MCPEventsResponse
+	err := c.postRaw(ctx, "/v1/devices/mcp-events", token, body, http.StatusOK, &out)
+	return out, err
+}
+
 func (c *Client) post(ctx context.Context, path, bearer string, body any, want int, out any) error {
 	raw, err := json.Marshal(body)
 	if err != nil {
