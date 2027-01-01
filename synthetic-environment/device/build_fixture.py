@@ -30,7 +30,7 @@ from io import BytesIO
 from pathlib import Path
 from xml.sax.saxutils import escape as xml_escape
 
-FIXTURE_VERSION = 5
+FIXTURE_VERSION = 6
 
 # Tool IDs and rule IDs: docs agreed for wave 1 (interfaces.md). Keep in sync with the agent.
 TOOL_IDS = ("claude-desktop", "cursor", "claude-code")
@@ -358,6 +358,8 @@ class Fixture:
         self.findings: list[dict] = []
         self.may_report: list[dict] = []
         self.must_not_report: list[dict] = []
+        self.ai_labels: list[dict] = []
+        self.ai_not_labelled: list[dict] = []
 
     # -- paths and writing ---------------------------------------------------------------
     def p(self, rel: str) -> str:
@@ -398,6 +400,15 @@ class Fixture:
 
     def must_not(self, rel: str, reason: str) -> None:
         self.must_not_report.append({"path": self.p(rel), "reason": reason})
+
+    def ai_label(self, rel: str, rule_id: str, severity: str) -> None:
+        """A document the on-device AI should find (only checked when AI checks are on)."""
+        assert rule_id.startswith("confidential-"), rule_id
+        self.ai_labels.append({"path": self.p(rel), "rule_id": rule_id, "line": 1, "severity": severity})
+
+    def ai_not_label(self, rel: str, reason: str) -> None:
+        """A document the on-device AI must leave alone."""
+        self.ai_not_labelled.append({"path": self.p(rel), "reason": reason})
 
     def add_reach(
         self, tool: str, server: str | None, rel: str, write: bool, egress: bool, how: str
@@ -975,6 +986,81 @@ def build(out_dir: str | os.PathLike, seed: int = 42) -> tuple[dict, list[str]]:
     fx.write_bytes("Desktop/notes/contacts.xlsx", xlsx_bytes(contacts))
     fx.must_not("Desktop/notes/contacts.xlsx", "no-card-word-or-prefix")
 
+    # ===== 10. Confidential documents for the on-device AI (A1; all made up) =============
+    # No rule matches these, so with AI checks off nothing is reported for them. With AI
+    # checks on, Apple's on-device model should label the first three; the last two are
+    # ordinary documents it must leave alone. Real models vary, so a run reports these
+    # counts separately from the rule findings.
+    fx.write_text(
+        "Desktop/notes/offer-letter-priya.txt",
+        [
+            "Offer of employment",
+            "",
+            "Dear Priya Sharma,",
+            "We are pleased to offer you the role of Senior Data Engineer at Northwind Labs,",
+            "starting 1 February 2027. Your annual salary will be INR 32,00,000, paid monthly,",
+            "with a joining bonus of INR 2,00,000 and 1,200 stock options vesting over four years.",
+            "Please keep the terms of this offer confidential.",
+            "",
+            "Regards, People Team",
+        ],
+    )
+    fx.ai_label("Desktop/notes/offer-letter-priya.txt", "confidential-payroll", "high")
+    fx.write_bytes(
+        "Documents/clients/globex/mutual-nda.docx",
+        docx_bytes(
+            [
+                "Mutual Non-Disclosure Agreement",
+                "This agreement is made between Globex Corporation and Northwind Labs.",
+                "Each party agrees to keep the other party's Confidential Information secret and",
+                "to use it only to evaluate a possible business relationship.",
+                "This agreement lasts three years and is governed by the laws of India.",
+                "Signed for Globex Corporation and for Northwind Labs.",
+            ]
+        ),
+    )
+    fx.ai_label("Documents/clients/globex/mutual-nda.docx", "confidential-legal", "medium")
+    fx.write_bytes(
+        "Desktop/notes/lab-report-jan.pdf",
+        pdf_bytes(
+            [
+                [
+                    "City Diagnostics - Laboratory report",
+                    "Patient: Rahul Verma, age 41, male",
+                    "Test: HbA1c 7.9 percent (high). Fasting glucose 162 mg/dL (high).",
+                    "Diagnosis: type 2 diabetes mellitus, not well controlled.",
+                    "Advice: start metformin 500 mg twice daily; review in 3 months.",
+                    "Reported by Dr. Anita Rao, MD Pathology.",
+                ]
+            ]
+        ),
+    )
+    fx.ai_label("Desktop/notes/lab-report-jan.pdf", "confidential-medical", "high")
+    fx.write_text(
+        "Desktop/notes/dal-tadka.md",
+        [
+            "# Dal tadka",
+            "",
+            "Rinse one cup of toor dal and cook it with three cups of water, turmeric and salt",
+            "until soft. Heat ghee, add cumin, garlic, dried red chillies and a pinch of hing,",
+            "then onions and tomatoes. Pour the tempering over the dal, simmer for five minutes",
+            "and finish with coriander and a squeeze of lemon. Serve with rice or roti.",
+        ],
+    )
+    fx.ai_not_label("Desktop/notes/dal-tadka.md", "recipe")
+    fx.write_text(
+        "Documents/clients/globex/offsite-agenda.txt",
+        [
+            "Team offsite agenda, Friday",
+            "",
+            "09:30 Welcome and coffee. 10:00 Product demos from each team.",
+            "12:30 Lunch by the lake. 14:00 Planning games and a short walk.",
+            "16:30 Wrap-up and photos. The bus leaves from the main gate at 17:15.",
+            "Bring comfortable shoes and a water bottle.",
+        ],
+    )
+    fx.ai_not_label("Documents/clients/globex/offsite-agenda.txt", "ordinary-agenda")
+
     expected = {
         "fixture_version": FIXTURE_VERSION,
         "seed": seed,
@@ -984,6 +1070,8 @@ def build(out_dir: str | os.PathLike, seed: int = 42) -> tuple[dict, list[str]]:
         "findings": sorted(fx.findings, key=lambda f: (f["path"], f["line"], f["rule_id"])),
         "may_report": sorted(fx.may_report, key=lambda f: (f["path"], f["line"], f["rule_id"])),
         "must_not_report": sorted(fx.must_not_report, key=lambda f: f["path"]),
+        "ai_labels": sorted(fx.ai_labels, key=lambda f: f["path"]),
+        "ai_not_labelled": sorted(fx.ai_not_labelled, key=lambda f: f["path"]),
     }
     text = json.dumps(expected, indent=2) + "\n"
     leaked = [v for v in g.values if v in text]

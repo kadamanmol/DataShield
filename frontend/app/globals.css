@@ -588,3 +588,12 @@ select {
   margin: 0.35rem 0 0;
   max-width: 48ch;
 }
+
+.badge-ai {
+  background: #ede9fe;
+  color: #5b21b6;
+}
+
+.ai-off {
+  margin-top: -0.25rem;
+}

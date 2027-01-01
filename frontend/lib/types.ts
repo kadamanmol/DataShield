@@ -114,6 +114,8 @@ export interface ExposureFinding {
   first_seen_at: string;
   last_seen_at: string;
   reachable_by: ExposureAccess[];
+  /** Set when the on-device AI found the finding ("ai-label") or lowered it ("likely-example"). */
+  ai_note?: "ai-label" | "likely-example" | string | null;
 }
 
 export interface DeviceExposure {
@@ -133,6 +135,8 @@ export interface DeviceExposure {
   };
   tools: ExposureTool[];
   findings: ExposureFinding[];
+  /** Whether the on-device AI checks ran on the last scan: "on", "off-...", or null (not reported). */
+  ai_checks?: string | null;
 }
 
 /** Plain-language explanations of a device's open findings (GET .../explanations). */

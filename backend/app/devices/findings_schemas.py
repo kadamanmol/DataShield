@@ -1,5 +1,8 @@
 """Request/response models for POST /v1/devices/findings (contract: device-findings-v1).
 
+Schema version 2 adds two optional fields from the on-device AI checks: a finding's `ai_note`
+and the batch's `ai_checks` status. Version 1 batches are still accepted, without them.
+
 Strict on purpose: unknown fields are rejected, types are not coerced, every string and list has
 a limit, and a finding can only carry a 64-hex-character fingerprint, never a secret value.
 """
@@ -33,6 +36,18 @@ _WINDOWS_ABS = re.compile(r"^[A-Za-z]:[\\/]")
 Slug = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]{0,63}$")]
 HowSlug = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]{0,29}$")]
 Fingerprint = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+# Set when the on-device AI lowered a finding (likely-example) or found it (ai-label).
+AINote = Literal["likely-example", "ai-label"]
+# Whether the on-device AI checks ran on this scan, and if not, why.
+AIChecks = Literal[
+    "on",
+    "off-settings",
+    "off-helper-missing",
+    "off-not-supported",
+    "off-apple-intelligence",
+    "off-model-not-ready",
+    "off-error",
+]
 
 
 def _clean_text(v: str) -> str:
@@ -85,21 +100,27 @@ class Finding(_Strict):
     rule_id: Slug
     fingerprint: Fingerprint  # HMAC-SHA256 hex, never the value
     severity: Literal["high", "medium", "low"]
+    ai_note: AINote | None = None
 
     check_path = field_validator("path")(_absolute_path)
 
 
 class FindingsUpload(_Strict):
-    schema_version: Literal[1]
+    schema_version: Literal[1, 2]
     batch_id: uuid.UUID
     scan_started_at: AwareDatetime
     scan_finished_at: AwareDatetime
     tools: list[Tool] = Field(max_length=MAX_TOOLS)
     findings: list[Finding] = Field(max_length=MAX_FINDINGS)
     complete: bool
+    ai_checks: AIChecks | None = None
 
     @model_validator(mode="after")
     def _totals(self) -> "FindingsUpload":
+        if self.schema_version == 1 and (
+            self.ai_checks is not None or any(f.ai_note is not None for f in self.findings)
+        ):
+            raise ValueError("ai_checks and ai_note need schema_version 2")
         if self.scan_finished_at < self.scan_started_at:
             raise ValueError("scan_finished_at is before scan_started_at")
         servers = [s for t in self.tools for s in t.servers]

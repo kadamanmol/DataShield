@@ -9,7 +9,9 @@
 package secrets
 
 import (
+	"bytes"
 	"context"
+	"datashield/agent/internal/ai"
 	"datashield/agent/internal/doctext"
 	"errors"
 	"io"
@@ -47,17 +49,24 @@ type Options struct {
 	// SkipDocuments turns off reading the text of PDF, Word and Excel files (their names are
 	// still checked). By default they are read, up to doctext.MaxFileBytes each.
 	SkipDocuments bool
+	// AI, when set, runs the on-device model checks: it reviews unclear broad-rule findings
+	// (may lower them to low, AINote "likely-example") and labels confidential documents
+	// (AINote "ai-label"). See aicheck.go. nil scans with the rules alone.
+	AI ai.Model
+	// AICachePath keeps AI answers between scans so unchanged files aren't asked again.
+	AICachePath string
 	// OnSkip, when set, is called once for each folder the scan does not walk into.
 	OnSkip func(dir string, reason SkipReason)
 }
 
 // Finding is one secret found in a file. It never holds the secret value.
 type Finding struct {
-	Path        string `json:"path"`        // absolute file path
-	Line        int    `json:"line"`        // 1-based
-	RuleID      string `json:"rule_id"`     // rule that matched
-	Fingerprint string `json:"fingerprint"` // hex HMAC-SHA256(FingerprintKey, rule_id + ":" + value)
-	Severity    string `json:"severity"`    // "high" | "medium" | "low"
+	Path        string `json:"path"`              // absolute file path
+	Line        int    `json:"line"`              // 1-based
+	RuleID      string `json:"rule_id"`           // rule that matched
+	Fingerprint string `json:"fingerprint"`       // hex HMAC-SHA256(FingerprintKey, rule_id + ":" + value)
+	Severity    string `json:"severity"`          // "high" | "medium" | "low"
+	AINote      string `json:"ai_note,omitempty"` // set when the on-device AI changed or found it
 }
 
 // ErrNoFingerprintKey is returned when Options.FingerprintKey is empty.
@@ -88,6 +97,10 @@ func Scan(ctx context.Context, roots []string, opt Options) ([]Finding, error) {
 		seen:      map[dedupeKey]bool{},
 	}
 	s.places = newPlaceSeverity(s.skipper.home)
+	s.ai = newAIState(opt)
+	if s.ai != nil {
+		defer s.ai.cache.save()
+	}
 	var err error
 	for _, root := range roots {
 		if err = ctx.Err(); err != nil {
@@ -125,6 +138,7 @@ type scanner struct {
 	seenFiles map[fileID]bool
 	seen      map[dedupeKey]bool
 	findings  []Finding
+	ai        *aiState // nil without Options.AI
 }
 
 func normalizeSkipDirs(in []string) []string {
@@ -215,9 +229,17 @@ func (s *scanner) scanFile(path string) error {
 	if info.Size() > s.opt.MaxFileBytes {
 		return nil
 	}
+	if s.ai != nil && wantsLabel(path, false) && !s.inCodeProject(path) {
+		head := make([]byte, labelTextChars)
+		n, _ := f.ReadAt(head, 0)
+		if n > 0 && bytes.IndexByte(head[:n], 0) < 0 {
+			s.addAIFinding(s.ai.label(s.ctx, s.opt.FingerprintKey, path, info, string(head[:n])))
+		}
+	}
 
 	m := newFileMatcher(s.opt.FingerprintKey, compiledRules)
 	m.codeFile = isCodeFile(path)
+	m.capture = s.ai != nil
 	matches, err := m.scanReader(s.ctx, io.LimitReader(f, s.opt.MaxFileBytes))
 	if err != nil {
 		if errors.Is(err, errBinary) {
@@ -237,7 +259,21 @@ func (s *scanner) scanDocument(path string) error {
 	if err != nil && len(doc.Lines) == 0 {
 		return nil
 	}
+	if s.ai != nil && !s.inCodeProject(path) {
+		if info, err := os.Stat(path); err == nil {
+			var b strings.Builder
+			for _, l := range doc.Lines {
+				if b.Len() >= labelTextChars {
+					break
+				}
+				b.WriteString(l.Text)
+				b.WriteByte('\n')
+			}
+			s.addAIFinding(s.ai.label(s.ctx, s.opt.FingerprintKey, path, info, b.String()))
+		}
+	}
 	m := newFileMatcher(s.opt.FingerprintKey, compiledRules)
+	m.capture = s.ai != nil
 	matches, err := m.scanLines(s.ctx, doc.Lines)
 	if err != nil {
 		return err // context cancelled
@@ -269,6 +305,10 @@ func (s *scanner) add(path string, matches []match) {
 		case broadHigh && mt.rule.Fallback:
 			severity = "high" // an AI-tool login file or a .env file holds live keys
 		}
+		note := ""
+		if s.ai != nil && mt.rule.Fallback && severity == "medium" && s.ai.review(s.ctx, path, mt) {
+			severity, note = "low", AINoteLikelyExample
+		}
 		k := dedupeKey{path, mt.rule.ID, mt.fp}
 		if s.seen[k] {
 			continue
@@ -280,8 +320,26 @@ func (s *scanner) add(path string, matches []match) {
 			RuleID:      mt.rule.ID,
 			Fingerprint: mt.fp,
 			Severity:    severity,
+			AINote:      note,
 		})
 	}
+}
+
+// inCodeProject reports whether a file is inside a code project (A1 leaves those alone).
+func (s *scanner) inCodeProject(path string) bool {
+	return s.projects.inProject(filepath.Dir(path), s.skipper.home)
+}
+
+func (s *scanner) addAIFinding(f *Finding) {
+	if f == nil {
+		return
+	}
+	k := dedupeKey{f.Path, f.RuleID, f.Fingerprint}
+	if s.seen[k] {
+		return
+	}
+	s.seen[k] = true
+	s.findings = append(s.findings, *f)
 }
 
 // fileNameHints reports image, PDF and office files whose name says they hold an ID document

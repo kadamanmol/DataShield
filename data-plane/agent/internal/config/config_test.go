@@ -86,3 +86,17 @@ func TestLoadScanSettings(t *testing.T) {
 		t.Fatalf("round trip: %+v, %v", got, err)
 	}
 }
+
+func TestAISwitch(t *testing.T) {
+	dir := t.TempDir()
+	for body, off := range map[string]bool{`{}`: false, `{"ai": true}`: false, `{"ai": false}`: true, `{"ai": false, "scan": {"skip_documents": true}}`: true} {
+		p := filepath.Join(dir, "agent.json")
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		s, err := LoadScanSettings(p)
+		if err != nil || s.AIOff != off {
+			t.Errorf("%s: AIOff %v, err %v", body, s.AIOff, err)
+		}
+	}
+}

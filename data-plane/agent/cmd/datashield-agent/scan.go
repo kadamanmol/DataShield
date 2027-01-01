@@ -14,6 +14,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"datashield/agent/internal/ai"
 	"datashield/agent/internal/client"
 	"datashield/agent/internal/config"
 	"datashield/agent/internal/discovery"
@@ -124,7 +125,7 @@ func cmdScan(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	if err != nil {
 		return err
 	}
-	s := &runner.Scanner{Env: e, Keys: fingerprintKeys(), Log: log, Settings: settings}
+	s := &runner.Scanner{Env: e, Keys: fingerprintKeys(), Log: log, Settings: settings, AICachePath: aiCachePath()}
 	if !*dryRun {
 		cfg, ks, err := load()
 		if err != nil {
@@ -197,6 +198,7 @@ func printSummary(w io.Writer, out runner.ScanOutcome, dryRun bool) {
 		_ = tw.Flush()
 		fmt.Fprintln(w)
 	}
+	fmt.Fprintln(w, aiLine(out))
 	if n := out.SkippedCount(secrets.SkipDownloaded); n > 0 {
 		fmt.Fprintf(w, "Skipped %s of downloaded code (packages, caches, editor extensions, SDKs).\n", folders(n))
 	}
@@ -221,5 +223,35 @@ func printSummary(w io.Writer, out runner.ScanOutcome, dryRun bool) {
 		r := out.Result.Response
 		fmt.Fprintf(w, "Upload: %s (batch %s): %d findings, %d resolved since the last scan.\n",
 			r.Status, r.BatchID, r.Counts.Findings, r.Counts.ResolvedFindings)
+	}
+}
+
+// aiCachePath is ai-cache.json next to the settings file; "" when there is no such folder.
+func aiCachePath() string {
+	p, err := config.DefaultPath()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(p), "ai-cache.json")
+}
+
+// aiLine says whether the on-device AI checks ran, in counts only.
+func aiLine(out runner.ScanOutcome) string {
+	switch out.AIChecks {
+	case ai.StatusOn:
+		return fmt.Sprintf("AI checks: on (%d confidential documents found, %d unclear secrets judged likely examples).",
+			out.AILabelled, out.AILowered)
+	case ai.StatusOffSettings:
+		return `AI checks: off ("ai": false in the settings file).`
+	case ai.StatusOffNoHelper:
+		return "AI checks: off (datashield-ml is not installed next to the agent)."
+	case ai.StatusOffDevice:
+		return "AI checks: off (this Mac can't run Apple's on-device model: it needs Apple silicon and macOS 26)."
+	case ai.StatusOffAppleIntel:
+		return "AI checks: off (turn on Apple Intelligence in System Settings to use them)."
+	case ai.StatusOffNotReady:
+		return "AI checks: off (Apple's model is still downloading; try again later)."
+	default:
+		return "AI checks: off (the helper failed; the scan used its rules alone)."
 	}
 }

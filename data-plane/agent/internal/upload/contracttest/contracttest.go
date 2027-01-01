@@ -32,6 +32,11 @@ var (
 	tsRe = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$`)
 )
 
+var aiChecks = map[string]bool{
+	"on": true, "off-settings": true, "off-helper-missing": true, "off-not-supported": true,
+	"off-apple-intelligence": true, "off-model-not-ready": true, "off-error": true,
+}
+
 // Pointer fields detect missing required keys.
 type upload struct {
 	SchemaVersion  *int       `json:"schema_version"`
@@ -41,6 +46,7 @@ type upload struct {
 	Tools          *[]tool    `json:"tools"`
 	Findings       *[]finding `json:"findings"`
 	Complete       *bool      `json:"complete"`
+	AIChecks       *string    `json:"ai_checks"`
 }
 
 type tool struct {
@@ -69,6 +75,7 @@ type finding struct {
 	RuleID      *string `json:"rule_id"`
 	Fingerprint *string `json:"fingerprint"`
 	Severity    *string `json:"severity"`
+	AINote      *string `json:"ai_note"`
 }
 
 // Parsed is a request body that passed Validate.
@@ -95,8 +102,12 @@ func Validate(body []byte) (Parsed, error) {
 	if dec.More() {
 		return Parsed{}, errors.New("trailing data")
 	}
-	if u.SchemaVersion == nil || *u.SchemaVersion != 1 {
-		return Parsed{}, errors.New("schema_version must be 1")
+	if u.SchemaVersion == nil || (*u.SchemaVersion != 1 && *u.SchemaVersion != 2) {
+		return Parsed{}, errors.New("schema_version must be 1 or 2")
+	}
+	v2 := *u.SchemaVersion == 2
+	if u.AIChecks != nil && (!v2 || !aiChecks[*u.AIChecks]) {
+		return Parsed{}, errors.New("ai_checks")
 	}
 	if u.BatchID == nil || !uuidRe.MatchString(*u.BatchID) {
 		return Parsed{}, errors.New("batch_id must be a UUID")
@@ -186,6 +197,9 @@ func Validate(body []byte) (Parsed, error) {
 		}
 		if f.Severity == nil || (*f.Severity != "high" && *f.Severity != "medium" && *f.Severity != "low") {
 			return Parsed{}, fmt.Errorf("findings.%d.severity", i)
+		}
+		if f.AINote != nil && (!v2 || (*f.AINote != "likely-example" && *f.AINote != "ai-label")) {
+			return Parsed{}, fmt.Errorf("findings.%d.ai_note", i)
 		}
 	}
 	return p, nil

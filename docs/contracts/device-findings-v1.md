@@ -1,4 +1,7 @@
-# Device findings upload, version 1
+# Device findings upload, versions 1 and 2
+
+Version 2 (the agent sends it from the AI layer on) adds two optional fields from the
+on-device AI checks; see [Version 2](#version-2-on-device-ai-fields). The server accepts both.
 
 `POST /v1/devices/findings`, sent by the DataShield device agent after a scan. It reports which
 AI tools and MCP servers on the device can reach which folders, and which secrets the scanner
@@ -79,6 +82,19 @@ Limits per batch: at most **200 tools**, **5000 findings**, **1000 servers** and
 reaches** in total. Types are strict (no `"3"` for `3`, no `"yes"` for `true`) and **unknown
 fields are rejected everywhere**, so nothing extra (an env block, a secret value) can ride
 along. A new field needs a new `schema_version`.
+
+### Version 2: on-device AI fields
+
+`"schema_version": 2` allows two more optional fields; in a version 1 body either one is
+rejected.
+
+| Where | Field | Type | Rules | Meaning |
+|---|---|---|---|---|
+| Finding | `ai_note` | string | `likely-example` or `ai-label`, optional | `likely-example`: the on-device model judged an unclear password finding an example, and the agent lowered it to `low`. `ai-label`: the model found the file confidential (rules `confidential-payroll`, `confidential-medical`, `confidential-personal-data`, `confidential-legal`, `confidential-hr`, `confidential-financial`, `confidential-business`; `line` is 1) |
+| Batch | `ai_checks` | string | `on`, `off-settings`, `off-helper-missing`, `off-not-supported`, `off-apple-intelligence`, `off-model-not-ready` or `off-error`, optional | Whether the AI checks ran on this scan, and if not, why |
+
+The server keeps `ai_note` in the finding's `details` and `ai_checks` with the batch, and the
+exposure API returns both. Neither can hold text from a file: both are fixed words.
 
 ## Response
 

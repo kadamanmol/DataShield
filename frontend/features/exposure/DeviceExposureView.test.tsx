@@ -241,6 +241,49 @@ describe("DeviceExposureView", () => {
     ]);
   });
 
+  it("marks findings the on-device AI found or lowered", async () => {
+    const base = exposure.findings[0];
+    onGet(devicePath(), () =>
+      json(200, {
+        ...exposure,
+        ai_checks: "on",
+        findings: [
+          {
+            ...base,
+            id: "f-ai-1",
+            rule_id: "confidential-payroll",
+            path: "/Users/dev/Documents/offer.pdf",
+            line: 1,
+            ai_note: "ai-label",
+          },
+          {
+            ...base,
+            id: "f-ai-2",
+            rule_id: "generic-secret-assignment",
+            severity: "low",
+            reachable_by: [],
+            ai_note: "likely-example",
+          },
+        ],
+      }),
+    );
+    renderView();
+    const payroll = (await screen.findByText("Payroll document")).closest("tr") as HTMLElement;
+    expect(within(payroll).getByText("Found by AI")).toBeInTheDocument();
+    expect(within(payroll).getByText("whole file")).toBeInTheDocument();
+    const example = screen.getByText("Password, token or secret in a settings file").closest("tr") as HTMLElement;
+    expect(within(example).getByText("AI: likely an example")).toBeInTheDocument();
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  });
+
+  it("says when the AI checks were off for the last scan", async () => {
+    onGet(devicePath(), () => json(200, { ...exposure, ai_checks: "off-apple-intelligence" }));
+    renderView();
+    const note = await screen.findByRole("note");
+    expect(note).toHaveTextContent("AI checks were off on this Mac for the last scan");
+    expect(note).toHaveTextContent("Apple Intelligence is turned off in System Settings.");
+  });
+
   it("says when there are no open findings", async () => {
     onGet(devicePath(), () => json(200, { ...exposure, findings: [] }));
     renderView();

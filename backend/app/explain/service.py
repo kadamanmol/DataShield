@@ -25,7 +25,7 @@ def finding_facts(f: FindingOut) -> Facts:
         tools=tools,
         can_write=any(r.write for r in f.reachable_by),
         can_send_out=any(r.egress or r.tool_egress for r in f.reachable_by),
-        ai_marked=getattr(f, "ai_marked", False),
+        ai_marked=f.ai_note is not None,
     )
 
 

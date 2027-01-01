@@ -21,6 +21,9 @@ type Config struct {
 	OrganizationID string `json:"organization_id"`
 	// Scan changes which folders a scan skips. It is optional and set by hand.
 	Scan *ScanSettings `json:"scan,omitempty"`
+	// AI, when false, turns off the on-device AI checks (confidential documents and the
+	// review of unclear secrets). They are on when the Mac can run Apple's model.
+	AI *bool `json:"ai,omitempty"`
 }
 
 // ScanSettings is the optional "scan" section of the settings file.
@@ -32,6 +35,8 @@ type ScanSettings struct {
 	NoDefaultSkips bool `json:"no_default_skips,omitempty"`
 	// SkipDocuments stops reading the text of PDF, Word and Excel files.
 	SkipDocuments bool `json:"skip_documents,omitempty"`
+	// AIOff is copied from the top-level "ai": false.
+	AIOff bool `json:"-"`
 }
 
 // LoadScanSettings reads only the "scan" section, so a dry run works on a device that is not
@@ -48,10 +53,12 @@ func LoadScanSettings(path string) (ScanSettings, error) {
 	if err := json.Unmarshal(raw, &c); err != nil {
 		return ScanSettings{}, fmt.Errorf("settings file %s is not valid: %w", path, err)
 	}
-	if c.Scan == nil {
-		return ScanSettings{}, nil
+	var out ScanSettings
+	if c.Scan != nil {
+		out = *c.Scan
 	}
-	return *c.Scan, nil
+	out.AIOff = c.AI != nil && !*c.AI
+	return out, nil
 }
 
 // ErrNotEnrolled means there is no settings file yet.

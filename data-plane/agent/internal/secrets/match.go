@@ -30,7 +30,8 @@ type match struct {
 	line     int
 	rule     *rule
 	fp       string
-	severity string // overrides the rule's severity when set (a published test card is low)
+	severity string         // overrides the rule's severity when set (a published test card is low)
+	review   *reviewContext // broad-rule matches when AI checks are on: nearby lines, values hidden
 }
 
 // fileMatcher runs the rules over the lines of one file.
@@ -38,6 +39,9 @@ type fileMatcher struct {
 	key       []byte
 	rules     []*rule
 	codeFile  bool // a source file: see rejectCodeValue
+	capture   bool // keep masked nearby lines of broad-rule matches for the AI review (A2)
+	rawRing   [reviewContextLines][]byte
+	pending   []*reviewContext // contexts still collecting lines after their match
 	matches   []match
 	satisfied map[*rule]bool
 
@@ -112,6 +116,11 @@ func (m *fileMatcher) scanLines(ctx context.Context, lines []doctext.Line) ([]ma
 
 // remember keeps a copy of a line for the context and previous-line checks of later lines.
 func (m *fileMatcher) remember(line []byte) {
+	if m.capture {
+		last := m.rawRing[reviewContextLines-1][:0]
+		copy(m.rawRing[1:], m.rawRing[:reviewContextLines-1])
+		m.rawRing[0] = append(last, line...)
+	}
 	last := m.prevLower[maxContextLines-1][:0]
 	copy(m.prevLower[1:], m.prevLower[:maxContextLines-1])
 	m.prevLower[0] = append(last, bytes.ToLower(line)...)
@@ -133,6 +142,16 @@ func (m *fileMatcher) hasContext(r *rule, lower []byte) bool {
 
 func (m *fileMatcher) processLine(lineNo int, line []byte) {
 	defer m.remember(line)
+	if len(m.pending) > 0 {
+		kept := m.pending[:0]
+		for _, rc := range m.pending {
+			rc.after = append(rc.after, maskLine(line))
+			if len(rc.after) < reviewContextLines {
+				kept = append(kept, rc)
+			}
+		}
+		m.pending = kept
+	}
 	if m.pemRule != nil {
 		if i := bytes.Index(line, pemEnd); i >= 0 {
 			m.pemBody = append(m.pemBody, line[:i]...)
@@ -204,10 +223,33 @@ func (m *fileMatcher) processLine(lineNo int, line []byte) {
 				if r.Validate != "" && !validators[r.Validate](line[s:e]) {
 					continue
 				}
+				before := len(m.matches)
 				m.emit(r, lineNo, line[s:e])
+				if m.capture && r.Fallback && len(m.matches) > before {
+					m.matches[len(m.matches)-1].review = m.contextFor(r, loc, line, s, e)
+				}
 			}
 		}
 	}
+}
+
+// contextFor keeps a broad-rule match's masked line and the masked lines before it; the
+// lines after it are added as they are read.
+func (m *fileMatcher) contextFor(r *rule, loc []int, line []byte, s, e int) *reviewContext {
+	rc := &reviewContext{line: maskFinding(line, s, e)}
+	if ng := r.NameGroup; ng > 0 && loc[2*ng] >= 0 {
+		rc.setting = string(line[loc[2*ng]:loc[2*ng+1]])
+		if len(rc.setting) > 80 {
+			rc.setting = rc.setting[:80]
+		}
+	}
+	for i := reviewContextLines - 1; i >= 0; i-- {
+		if m.rawRing[i] != nil {
+			rc.before = append(rc.before, maskLine(m.rawRing[i]))
+		}
+	}
+	m.pending = append(m.pending, rc)
+	return rc
 }
 
 // hasNameSuffix reports whether a setting name ends in one of the words, case ignored.

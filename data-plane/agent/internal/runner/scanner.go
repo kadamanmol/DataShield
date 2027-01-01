@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"datashield/agent/internal/ai"
 	"datashield/agent/internal/client"
 	"datashield/agent/internal/config"
 	"datashield/agent/internal/discovery"
@@ -39,6 +40,12 @@ type Scanner struct {
 	Sleep     func(ctx context.Context, d time.Duration) error
 	Discover  func(discovery.Env) (discovery.Report, error)
 	ScanFiles func(ctx context.Context, roots []string, opt secrets.Options) ([]secrets.Finding, error)
+	// StartAI starts the on-device model for one scan; nil runs the datashield-ml helper.
+	// It returns a nil model with the reason when the AI checks can't run.
+	StartAI func(ctx context.Context) (ai.Model, ai.Status, func())
+
+	// AICachePath keeps the on-device AI's answers between scans ("" keeps none).
+	AICachePath string
 
 	running atomic.Bool
 }
@@ -60,6 +67,9 @@ type ScanOutcome struct {
 	TemporaryKey bool // dry run without a stored key: fingerprints won't match real uploads
 	Took         time.Duration
 	Skipped      []SkippedDir // folders the scan did not walk into
+	AIChecks     ai.Status    // whether the on-device AI checks ran, and if not, why
+	AILabelled   int          // documents the AI found confidential
+	AILowered    int          // unclear secrets the AI judged likely examples
 }
 
 // SkippedDir is a folder a scan did not walk into, and why. It stays on the device.
@@ -120,14 +130,30 @@ func (s *Scanner) Once(ctx context.Context, opt ScanOptions) (ScanOutcome, error
 	if s.Settings.NoDefaultSkips {
 		sopt.SkipDirs = []string{}
 	}
+	model, status, stop := s.startAI(ctx)
+	defer stop()
+	out.AIChecks = status
+	if model != nil {
+		sopt.AI = model
+		sopt.AICachePath = s.AICachePath
+	}
 	findings, err := scan(ctx, out.Roots, sopt)
 	if err != nil {
 		return out, err // only a cancelled context; an incomplete scan is never uploaded
 	}
 	finished := now()
 	out.Took = finished.Sub(started)
+	for _, f := range findings {
+		switch f.AINote {
+		case secrets.AINoteLabel:
+			out.AILabelled++
+		case secrets.AINoteLikelyExample:
+			out.AILowered++
+		}
+	}
 	out.Prepared, err = upload.Build(upload.Input{
 		StartedAt: started, FinishedAt: finished, Report: report, Findings: findings,
+		AIChecks: string(status),
 	})
 	if err != nil || opt.DryRun {
 		return out, err
@@ -141,6 +167,24 @@ func (s *Scanner) Once(ctx context.Context, opt ScanOptions) (ScanOutcome, error
 	}
 	out.Result = &res
 	return out, nil
+}
+
+func (s *Scanner) startAI(ctx context.Context) (ai.Model, ai.Status, func()) {
+	if s.Settings.AIOff {
+		return nil, ai.StatusOffSettings, func() {}
+	}
+	if s.StartAI != nil {
+		return s.StartAI(ctx)
+	}
+	path, err := ai.FindHelper()
+	if err != nil {
+		return nil, ai.StatusOffNoHelper, func() {}
+	}
+	h, status := ai.Start(ctx, path)
+	if h == nil {
+		return nil, status, func() {}
+	}
+	return h, status, h.Close
 }
 
 func (s *Scanner) fingerprintKey(opt ScanOptions, out *ScanOutcome) ([]byte, error) {

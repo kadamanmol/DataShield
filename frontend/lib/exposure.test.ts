@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  aiChecksOffReason,
+  aiNoteLabel,
   deviceExposureHref,
   howLabel,
   isNameOnly,
@@ -112,5 +114,18 @@ describe("exposure labels", () => {
 
   it("builds encoded device exposure links", () => {
     expect(deviceExposureHref("o 1", "d/2")).toBe("/orgs/o%201/devices/d%2F2/exposure");
+  });
+
+  it("labels the on-device AI's notes and its status", () => {
+    expect(aiNoteLabel("ai-label")).toBe("Found by AI");
+    expect(aiNoteLabel("likely-example")).toBe("AI: likely an example");
+    expect(aiNoteLabel(null)).toBeNull();
+    expect(aiNoteLabel("something-new")).toBeNull();
+    expect(aiChecksOffReason("on")).toBeNull();
+    expect(aiChecksOffReason(null)).toBeNull();
+    expect(aiChecksOffReason(undefined)).toBeNull();
+    expect(aiChecksOffReason("off-settings")).toContain('"ai": false');
+    expect(aiChecksOffReason("off-something-new")).toContain("rules alone");
+    expect(ruleName("confidential-hr")).toBe("HR document");
   });
 });

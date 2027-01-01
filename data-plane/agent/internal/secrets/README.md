@@ -215,6 +215,30 @@ its severity, when `expected.json` gives one), that nothing else is reported out
 `may_report`, and that nothing is reported under a `must_not_report` path. Set
 `DATASHIELD_FIXTURE_SEEDS=500` for a longer run.
 
+## AI checks (`aicheck.go`)
+
+With `Options.AI` set (the runner sets it when the `datashield-ml` helper reports Apple's
+on-device model as available), two checks run alongside the rules:
+
+- **A2, unclear secrets:** a broad-rule (`generic-secret-assignment`) finding that is still
+  `medium` after the place and project rules goes to the model with the setting name, the path
+  under home, and up to three lines before and after. The found value is replaced by its
+  shape (`<24 letters and digits>`, plus a placeholder word such as `"example"` when the value
+  holds one); every other assigned secret-looking value and every token of 16 or more
+  characters (apart from lower-case names like `other_secret_key`) is shown by its shape too.
+  `example` or `test` lowers the finding to `low` with `AINote: "likely-example"`. Known
+  formats, cards and IDs, and `high` findings, are never sent.
+- **A1, confidential documents:** `.txt`, `.md`, `.markdown`, `.rtf`, `.csv` and PDF, Word and
+  Excel files outside code projects, with at least 200 characters of text, get a label from
+  their name and first 6,000 characters. A high-confidence label becomes a `confidential-*`
+  finding on line 1 (`payroll`, `medical`, `personal-data`: high; `legal`, `hr`, `financial`,
+  `business`: medium) with `AINote: "ai-label"`. The fingerprint is keyed over the text's hash.
+
+Limits per scan: 200 reviews, 300 labels, 10 minutes. Answers are cached in
+`Options.AICachePath` (mode 0600; a label by path, size, change time and text hash; a review
+by path and fingerprint), so unchanged files aren't asked again. An error or a timeout keeps the
+rule result. Tests use a stand-in model (`aicheck_test.go`, `TestFixtureWithAI`).
+
 ## Output
 
 Sorted by path, line, rule id (then fingerprint). The same (path, rule, fingerprint) is

@@ -2,6 +2,7 @@ package secrets
 
 import (
 	"context"
+	"datashield/agent/internal/ai"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -47,6 +48,14 @@ type fixtureExpected struct {
 		Path   string `json:"path"`
 		Reason string `json:"reason"`
 	} `json:"must_not_report"`
+	AILabels []struct {
+		Path     string `json:"path"`
+		RuleID   string `json:"rule_id"`
+		Severity string `json:"severity"`
+	} `json:"ai_labels"`
+	AINotLabelled []struct {
+		Path string `json:"path"`
+	} `json:"ai_not_labelled"`
 }
 
 // fixtureResult counts one seed's outcome; the problems are descriptions without values.
@@ -202,4 +211,73 @@ func TestFixtureSeeds(t *testing.T) {
 			})
 		}
 	})
+}
+
+// TestFixtureWithAI runs the fixture with a stand-in model that labels by keyword: the rule
+// findings stay exactly as without AI, and the AI findings are exactly the ai_labels.
+func TestFixtureWithAI(t *testing.T) {
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 not on PATH")
+	}
+	script, err := filepath.Abs(fixtureScript)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(script); err != nil {
+		t.Skipf("fixture build script not found: %v", err)
+	}
+	exp, _ := buildFixture(t, python, script, 42)
+	if len(exp.AILabels) == 0 || len(exp.AINotLabelled) == 0 {
+		t.Fatal("expected.json has no ai_labels or ai_not_labelled")
+	}
+	var roots []string
+	for _, r := range exp.Reach {
+		roots = append(roots, r.Path)
+	}
+	m := &fakeModel{label: func(in ai.LabelInput) ai.LabelResult {
+		r := byKeyword(in)
+		if r.Label != "none" {
+			r.Confidence = "high"
+		}
+		return r
+	}}
+	got, err := Scan(context.Background(), roots, Options{FingerprintKey: testKey, Home: exp.Home, AI: m})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rules []Finding
+	labelled := map[string]string{}
+	for _, f := range got {
+		if f.AINote == AINoteLabel {
+			labelled[f.Path] = f.RuleID + " " + f.Severity
+			continue
+		}
+		if f.AINote != "" {
+			t.Errorf("the unsure stand-in changed %s in %s", f.RuleID, f.Path)
+		}
+		rules = append(rules, f)
+	}
+	res := checkFixture(exp, rules)
+	for _, p := range res.problems {
+		t.Error(p)
+	}
+	for _, l := range exp.AILabels {
+		if labelled[l.Path] != l.RuleID+" "+l.Severity {
+			t.Errorf("%s: labelled %q, want %s %s", l.Path, labelled[l.Path], l.RuleID, l.Severity)
+		}
+		delete(labelled, l.Path)
+	}
+	for p, v := range labelled {
+		t.Errorf("unexpected AI finding %s in %s", v, p)
+	}
+	asked := map[string]bool{}
+	for _, in := range m.labels {
+		asked[in.Name] = true
+	}
+	for _, n := range exp.AINotLabelled {
+		if !asked[filepath.Base(n.Path)] {
+			t.Errorf("%s was never shown to the model", n.Path)
+		}
+	}
 }

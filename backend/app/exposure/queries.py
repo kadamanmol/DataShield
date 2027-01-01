@@ -256,6 +256,7 @@ def device_exposure(
             Finding.first_seen_at,
             Finding.last_seen_at,
             Finding.details["line"].astext.cast(Integer),
+            Finding.details["ai_note"].astext,
             Asset.display_path,
             Asset.external_key,
             parent.id,
@@ -275,7 +276,17 @@ def device_exposure(
         )
     ).all()
 
-    return _assemble(device, last_upload, cutoff, accessors, edges, finding_rows, status)
+    ai_checks = db.execute(
+        select(DeviceUploadBatch.counts["ai_checks"].astext)
+        .where(
+            DeviceUploadBatch.organization_id == org_id, DeviceUploadBatch.device_id == device.id
+        )
+        .order_by(DeviceUploadBatch.received_at.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+    out = _assemble(device, last_upload, cutoff, accessors, edges, finding_rows, status)
+    out.ai_checks = ai_checks
+    return out
 
 
 def _server_egress(s: _Server) -> bool:
@@ -339,6 +350,7 @@ def _assemble(
         first_seen,
         last_seen,
         line,
+        ai_note,
         fpath,
         fkey,
         parent_id,
@@ -369,6 +381,7 @@ def _assemble(
                 line=line,
                 folder_path=None if parent_id is None else _shown(ppath, pkey),
                 status=fstatus,
+                ai_note=ai_note if ai_note in ("likely-example", "ai-label") else None,
                 first_seen_at=first_seen,
                 last_seen_at=last_seen,
                 reachable_by=[

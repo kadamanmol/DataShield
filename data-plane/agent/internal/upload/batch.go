@@ -27,7 +27,7 @@ import (
 
 // Limits from the contract (device-findings-v1).
 const (
-	SchemaVersion       = 1
+	SchemaVersion       = 2 // 2 adds ai_note and ai_checks; the server still takes 1
 	MaxBodyBytes        = 2 * 1024 * 1024
 	MaxTools            = 200
 	MaxFindings         = 5000
@@ -54,6 +54,7 @@ type Batch struct {
 	Tools          []Tool    `json:"tools"`
 	Findings       []Finding `json:"findings"`
 	Complete       bool      `json:"complete"`
+	AIChecks       string    `json:"ai_checks,omitempty"` // whether the on-device AI checks ran
 }
 
 // Tool is one AI tool.
@@ -86,6 +87,7 @@ type Finding struct {
 	RuleID      string `json:"rule_id"`
 	Fingerprint string `json:"fingerprint"`
 	Severity    string `json:"severity"`
+	AINote      string `json:"ai_note,omitempty"` // "likely-example" or "ai-label"
 }
 
 // Input is one finished scan.
@@ -95,6 +97,7 @@ type Input struct {
 	FinishedAt time.Time
 	Report     discovery.Report
 	Findings   []secrets.Finding
+	AIChecks   string // ai.Status of this scan; empty leaves it out
 }
 
 // Prepared is a batch ready to send: the encoded body (resent byte for byte on retry) and a
@@ -189,6 +192,7 @@ func Build(in Input) (Prepared, error) {
 		ScanFinishedAt: Timestamp(finished),
 		Tools:          buildTools(in.Report.Tools, &sum),
 		Findings:       buildFindings(in.Findings, &sum),
+		AIChecks:       in.AIChecks,
 	}
 
 	body, err := encode(&b, sum.Truncated == 0)
@@ -277,7 +281,7 @@ func buildFindings(in []secrets.Finding, sum *Summary) []Finding {
 			sum.Dropped++
 			continue
 		}
-		out = append(out, Finding{Path: p, Line: f.Line, RuleID: f.RuleID, Fingerprint: f.Fingerprint, Severity: f.Severity})
+		out = append(out, Finding{Path: p, Line: f.Line, RuleID: f.RuleID, Fingerprint: f.Fingerprint, Severity: f.Severity, AINote: aiNote(f.AINote)})
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		a, b := out[i], out[j]
@@ -398,4 +402,12 @@ func (s Summary) String() string {
 	return fmt.Sprintf("tools=%d servers=%d folders=%d findings=%d (high=%d medium=%d low=%d) complete=%t dropped=%d truncated=%d",
 		s.Tools, s.Servers, s.Folders, s.Findings, s.BySeverity.High, s.BySeverity.Medium, s.BySeverity.Low,
 		s.Complete, s.Dropped, s.Truncated)
+}
+
+// aiNote passes only the notes the contract knows.
+func aiNote(n string) string {
+	if n == secrets.AINoteLikelyExample || n == secrets.AINoteLabel {
+		return n
+	}
+	return ""
 }

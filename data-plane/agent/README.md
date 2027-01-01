@@ -20,6 +20,8 @@ No third-party Go dependencies: only the standard library.
 | `internal/client` | HTTP client for `/v1/devices/enroll`, `/v1/devices/heartbeat` and `/v1/devices/findings` |
 | `internal/discovery` | Finds the AI tools and the folders their MCP servers (and built-in agents) reach |
 | `internal/secrets` | Scans those folders for secrets; reports rule, path, line and a keyed fingerprint, never the value |
+| `internal/ai` | Talks to the on-device model helper `datashield-ml` (AI checks, below) |
+| `ml` | The helper itself, in Swift: Apple's on-device model through the Foundation Models framework |
 | `internal/upload` | Builds the findings batch (contract `docs/contracts/device-findings-v1.md`) and sends it with retries |
 | `internal/upload/contracttest` | Test helper: a strict stand-in for the findings endpoint |
 | `internal/runner` | Enrollment, the heartbeat loop and the scan schedule |
@@ -99,6 +101,34 @@ optional `scan` section of the settings file changes this:
 `skip_documents: true` stops reading the text of PDF, Word and Excel files (their names are
 still checked).
 
+## AI checks on the Mac
+
+When `datashield-ml` is installed next to the agent and the Mac can run Apple's on-device
+model (Apple silicon, macOS 26 or later, Apple Intelligence on), each scan adds two checks:
+
+- **Confidential documents:** text files (`.txt`, `.md`, `.rtf`, `.csv`) and PDF, Word and
+  Excel files outside code projects get one label from a fixed list (payroll, medical,
+  personal data, legal, HR, financial, business or none) from their name and first 6,000
+  characters. Only a high-confidence label becomes a finding (`confidential-payroll` and so
+  on, `ai_note: "ai-label"`, whole file). At most 300 documents are asked per scan; answers
+  are kept in `ai-cache.json` next to the settings file, so unchanged files aren't asked again.
+- **Unclear passwords:** a medium finding of the broad password/secret rule is shown to the
+  model with the value replaced by its shape (`<24 letters and digits>`) and every other
+  secret-looking value hidden. An "example" or "test" answer lowers it to low with
+  `ai_note: "likely-example"`. Keys in known formats, cards and IDs are never sent to it.
+
+The model only adds findings or lowers them; the rules always run. Nothing leaves the Mac for
+these checks, and if the helper is missing, fails or is slow (20 seconds a question, 10
+minutes a scan), the scan carries on with its rules. The upload says whether the checks ran
+(`ai_checks`), and the dashboard says so when they were off. To turn them off:
+
+```json
+{ "ai": false }
+```
+
+Build and install the helper on the Mac as [`ml/README.md`](ml/README.md) says. It is not
+built in CI.
+
 ## Fingerprint key
 
 A fingerprint is `hex(HMAC-SHA256(key, rule_id + ":" + secret))`. The key is 32 random bytes made
@@ -137,6 +167,7 @@ signature and Apple notarization, which need a paid Apple Developer membership.
 - A `scan` started by hand while `run` is scanning is not blocked (the no-overlap guard is per
   process); both batches are valid, the later one wins.
 - The scan interval is fixed at 6 hours; there is no setting yet.
+- The AI checks' helper is built by hand on a Mac; the agent's tests use a stand-in for it.
 
 ## End-to-end tests
 

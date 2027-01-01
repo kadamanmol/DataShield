@@ -5,6 +5,8 @@ import { useCallback, useEffect, useId, useState } from "react";
 
 import { ApiError, getDeviceExplanations, getDeviceExposure } from "@/lib/api";
 import {
+  aiChecksOffReason,
+  aiNoteLabel,
   canSendOut,
   howLabel,
   lineLabel,
@@ -153,6 +155,12 @@ export function DeviceExposureView({ orgId, deviceId }: { orgId: string; deviceI
         <Time iso={device.last_seen_at} relative /> · Last scan uploaded{" "}
         {scanned ? <Time iso={device.last_upload_at} relative /> : "never"}
       </p>
+      {aiChecksOffReason(data.ai_checks) && (
+        <p className="muted small ai-off" role="note">
+          AI checks were off on this Mac for the last scan: {aiChecksOffReason(data.ai_checks)} Confidential
+          documents were not looked for, and unclear passwords were not double-checked.
+        </p>
+      )}
 
       <p className="lead">
         This page lists the AI tools on this device, the folders each one can open (by itself or through the MCP
@@ -469,6 +477,12 @@ function FindingsSection({
                         <>
                           {" "}
                           <span className="badge">Personal document</span>
+                        </>
+                      )}
+                      {aiNoteLabel(f.ai_note) && (
+                        <>
+                          {" "}
+                          <span className="badge badge-ai">{aiNoteLabel(f.ai_note)}</span>
                         </>
                       )}
                       {explainById.has(f.id) && <WhyItMatters explanation={explainById.get(f.id)!} />}

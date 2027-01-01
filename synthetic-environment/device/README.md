@@ -85,14 +85,16 @@ Every rule ID from the wave-1 interface list appears at least once.
 
 ```json
 {
-  "fixture_version": 4,
+  "fixture_version": 6,
   "seed": 42,
   "home": "<out>/home",
   "reach": [{"tool", "server", "path", "write", "egress", "how"}],
   "servers": [{"tool", "server", "config_path", "egress"}],
   "findings": [{"path", "rule_id", "line", "severity"?}],
   "may_report": [{"path", "rule_id", "line", "reason"}],
-  "must_not_report": [{"path", "reason"}]
+  "must_not_report": [{"path", "reason"}],
+  "ai_labels": [{"path", "rule_id", "line", "severity"}],
+  "ai_not_labelled": [{"path", "reason"}]
 }
 ```
 
@@ -114,6 +116,12 @@ All paths are absolute and under `<out>/home`. It never contains a secret value.
   `AWS_SECRET_ACCESS_KEY=...`), and `private-key` on a service account's `private_key`
   line.
 - `must_not_report`: paths where any finding is a false positive.
+- `ai_labels` (fixture version 6): made-up confidential documents that no rule matches (an
+  offer letter with a salary, a mutual NDA in Word, a lab report in PDF). With the agent's
+  AI checks on, Apple's on-device model should report each with its `confidential-*` rule
+  and severity (`ai_note: "ai-label"`). With them off, nothing is reported for them.
+- `ai_not_labelled`: ordinary documents (a recipe, an offsite agenda) the model must leave
+  alone. A real model varies, so count these apart from the rule findings.
 
 ## How wave 2 uses it (M6 validation run)
 
