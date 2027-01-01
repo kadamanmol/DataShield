@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -380,15 +381,33 @@ func sameProject(a, b string) bool {
 	return a == b || (a != "" && b != "" && filepath.Clean(a) == filepath.Clean(b))
 }
 
-// shellQuote quotes s for a POSIX shell when it needs it.
-func shellQuote(s string) string {
+// shellQuote quotes s, when it needs it, for the shell of this computer.
+func shellQuote(s string) string { return quoteFor(s, runtime.GOOS == "windows") }
+
+// quoteFor quotes s for a POSIX shell, or on Windows for PowerShell and cmd.exe. Windows shells
+// take a path's \ and ~ as they are and don't understand POSIX quoting ('C:\x' is passed to the
+// agent with its quotes by cmd.exe), so a plain path stays bare there; anything else is put in
+// double quotes, which both read the same, or PowerShell's single quotes when it holds
+// characters that double quotes would expand.
+func quoteFor(s string, windows bool) string {
+	safe := "-_./~:@+=,"
+	if windows {
+		safe = `-_./\~:`
+	}
 	if s != "" && strings.IndexFunc(s, func(r rune) bool {
-		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("-_./~:@+=,", r))
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune(safe, r))
 	}) < 0 {
 		return s
 	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+	if !windows {
+		return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+	}
+	if !strings.ContainsAny(s, "\"$`%") {
+		return `"` + s + `"`
+	}
+	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
 }
 
-// ShellQuote quotes s for a POSIX shell when it needs it, for commands printed to the user.
+// ShellQuote quotes s for this computer's shell when it needs it, for commands printed to the
+// user.
 func ShellQuote(s string) string { return shellQuote(s) }

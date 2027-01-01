@@ -220,10 +220,11 @@ func TestList(t *testing.T) {
 	for _, s := range List(h, entries) {
 		got = append(got, strings.Join(s.RuleIDs, ",")+" "+s.Command)
 	}
+	custom := mcpinstall.ShellQuote("custom tool") // 'custom tool', or "custom tool" on Windows
 	want := []string{
 		"AI-002 datashield-agent fix narrow-folders --tool claude-desktop --server fs-home --keep <folder>",
-		"AI-004,AI-005 datashield-agent fix wrap-server --tool cursor --server 'custom tool'",
-		"AI-004 datashield-agent fix remove-server --tool cursor --server 'custom tool'",
+		"AI-004,AI-005 datashield-agent fix wrap-server --tool cursor --server " + custom,
+		"AI-004 datashield-agent fix remove-server --tool cursor --server " + custom,
 		"AI-002 datashield-agent fix narrow-folders --tool claude-code --server gh --project user --keep <folder>",
 		"AI-004,AI-005 datashield-agent fix wrap-server --tool claude-code --server gh --project user",
 		"AI-004 datashield-agent fix remove-server --tool claude-code --server gh --project user",

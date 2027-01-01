@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -337,9 +338,20 @@ func TestRestoreRefusals(t *testing.T) {
 }
 
 func TestShellQuote(t *testing.T) {
-	for in, want := range map[string]string{"fs-home": "fs-home", "a b": "'a b'", "it's": `'it'\''s'`, "": "''", "/Users/x/p": "/Users/x/p"} {
-		if got := ShellQuote(in); got != want {
-			t.Errorf("%q: %q", in, got)
+	for in, want := range map[string]string{"fs-home": "fs-home", "a b": "'a b'", "it's": `'it'\''s'`, "": "''", "/Users/x/p": "/Users/x/p",
+		`C:\x`: `'C:\x'`} {
+		if got := quoteFor(in, false); got != want {
+			t.Errorf("POSIX %q: %q", in, got)
 		}
+	}
+	for in, want := range map[string]string{"fs-home": "fs-home", `C:\Users\RUNNER~1\code\api`: `C:\Users\RUNNER~1\code\api`,
+		`C:\Program Files\x`: `"C:\Program Files\x"`, "it's": `"it's"`, "": `""`, "a $b": `'a $b'`, "it's $x": `'it''s $x'`,
+		"a,b": `"a,b"`} {
+		if got := quoteFor(in, true); got != want {
+			t.Errorf("Windows %q: %q", in, got)
+		}
+	}
+	if got, want := ShellQuote("a b"), quoteFor("a b", runtime.GOOS == "windows"); got != want {
+		t.Errorf("ShellQuote uses another OS's quoting: %q", got)
 	}
 }
