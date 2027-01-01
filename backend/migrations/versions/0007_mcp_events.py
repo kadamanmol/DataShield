@@ -93,12 +93,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # Policies and grants disappear with the table. Accessor "wrapped" flags are plain jsonb
-    # keys; drop them so a later upgrade starts clean.
+    # Policies and grants disappear with the table. Accessor "wrapped" flags are plain keys in
+    # the jsonb attributes of 0005 and are left as they are.
     op.drop_table("mcp_events")
-    op.execute(
-        sa.text(
-            "UPDATE accessors SET attributes = NULLIF(attributes - 'wrapped', '{}'::jsonb) "
-            "WHERE accessor_type = 'mcp_server' AND attributes IS NOT NULL"
-        )
-    )

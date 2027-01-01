@@ -58,6 +58,7 @@ def test_app_role_cannot_bypass_rls(app_engine):
         "device_token_uses",
         "cloud_accounts",
         "scan_jobs",
+        "mcp_events",
     ],
 )
 def test_no_context_means_no_rows(app_engine, tenants, table):
