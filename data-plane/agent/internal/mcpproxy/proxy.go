@@ -14,6 +14,7 @@ import (
 	"errors"
 	"io"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -337,7 +338,7 @@ func (p *Proxy) requestBatch(body, ending []byte) (out, reply []byte) {
 					Message string `json:"message"`
 				} `json:"error"`
 			}
-			if json.Unmarshal(r, &e) == nil && e.Error.Message != "" {
+			if json.Unmarshal(r, &e) == nil && e.Error.Message != "" && !slices.Contains(msg, e.Error.Message) {
 				msg = append(msg, e.Error.Message)
 			}
 		}
