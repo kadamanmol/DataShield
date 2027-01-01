@@ -252,7 +252,7 @@ func platform() string {
 
 func osVersion() string {
 	if runtime.GOOS != "darwin" {
-		return ""
+		return otherOSVersion() // osversion_*.go
 	}
 	out, err := exec.Command("/usr/bin/sw_vers", "-productVersion").Output() // #nosec G204 -- fixed command
 	if err != nil {
