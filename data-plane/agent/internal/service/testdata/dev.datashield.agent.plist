@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Per-user LaunchAgent: starts the agent at login, no admin rights needed.
+     `datashield-agent service install` fills in the agent's path and the log folder
+     before loading it (internal/service keeps a copy of this file; a test checks they match). -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>dev.datashield.agent</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Applications/DataShield Agent/datashield-agent</string>
+    <string>run</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <!-- Restart after a crash, but not after a clean stop (for example a revoked device). -->
+  <key>KeepAlive</key>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
+  <key>ThrottleInterval</key>
+  <integer>60</integer>
+  <key>ProcessType</key>
+  <string>Background</string>
+  <key>LowPriorityIO</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>/Users/ana/Library/Logs/DataShield/agent.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/ana/Library/Logs/DataShield/agent.log</string>
+</dict>
+</plist>
