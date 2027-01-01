@@ -89,7 +89,9 @@ def test_create_returns_external_id_and_setup(client, org, admin_engine):
         for st in setup["permissions_policy"]["Statement"]
         for a in (st["Action"] if isinstance(st["Action"], list) else [st["Action"]])
     ]
-    assert actions and all(a.split(":")[1].startswith(("List", "Get", "Generate")) for a in actions)
+    assert actions and all(
+        a.split(":")[1].startswith(("List", "Get", "Generate", "Describe")) for a in actions
+    )
     assert isinstance(setup["cloudformation_yaml"], str)
     assert body["external_id"] in setup["cloudformation_yaml"]
 
@@ -143,10 +145,18 @@ def test_members_read_but_only_owners_and_admins_write(client, org, make_account
     for path in ("", acc["id"], f"{acc['id']}/scans", f"{acc['id']}/inventory"):
         url = accounts_url(org_id, path) if path else accounts_url(org_id)
         assert client.get(url, headers=member.headers).status_code == 200, url
+    # The access view is a read too (404 here only because nothing was scanned yet).
+    r = client.get(
+        accounts_url(org_id, acc["id"], "access"),
+        params={"bucket_arn": "arn:aws:s3:::nothing-scanned"},
+        headers=member.headers,
+    )
+    assert r.status_code == 404, r.text
 
     writes = [
         ("post", accounts_url(org_id), {"account_id": "210987654321", "name": "x"}),
         ("patch", accounts_url(org_id, acc["id"]), {"name": "renamed"}),
+        ("patch", accounts_url(org_id, acc["id"]), {"scan_schedule": "off"}),
         ("post", accounts_url(org_id, acc["id"], "verify"), None),
         ("delete", accounts_url(org_id, acc["id"]), None),
         ("post", accounts_url(org_id, acc["id"], "scans"), None),
@@ -387,7 +397,17 @@ def test_inventory_shape(client, org, app_engine):
         "buckets": [],
         "identities": [],
         "findings": [],
-        "counts": {"buckets": 0, "identities": 0, "findings": {"high": 0, "medium": 0, "low": 0}},
+        "databases": [],
+        "keys": [],
+        "trails": [],
+        "counts": {
+            "buckets": 0,
+            "identities": 0,
+            "findings": {"high": 0, "medium": 0, "low": 0},
+            "databases": 0,
+            "keys": 0,
+            "trails": 0,
+        },
     }
 
     ingest_as_app(app_engine, org_id, acc["id"], synthetic_inventory())
@@ -398,6 +418,9 @@ def test_inventory_shape(client, org, app_engine):
         "buckets": 5,
         "identities": 9,
         "findings": {"high": 6, "medium": 4, "low": 8},
+        "databases": 0,
+        "keys": 0,
+        "trails": 0,
     }
 
     buckets = {b["name"]: b for b in inv["buckets"]}
@@ -428,7 +451,28 @@ def test_inventory_shape(client, org, app_engine):
     assert site["region"] == site["attributes"]["region"]
     reach = buckets["ds-synth-open-config"]["reachable_by"]
     assert reach
-    assert set(reach[0]) == {"accessor_id", "name", "type", "can_read", "can_write", "conditional"}
+    assert set(reach[0]) == {
+        "accessor_id",
+        "name",
+        "type",
+        "can_read",
+        "can_write",
+        "conditional",
+        "principal_kind",
+        "principal_arn",
+        "via",
+        "decision",
+        "confidence",
+        "limits",
+    }
+    # A v1 scan's edges read as attached-policy rows.
+    for row in (r for b in buckets.values() for r in b["reachable_by"]):
+        assert row["via"] == ["identity_policy"] and row["confidence"] == "inferred"
+        assert row["decision"] == ("conditional" if row["conditional"] else "allowed")
+        assert (
+            row["principal_kind"] == {"aws_iam_user": "user", "aws_iam_role": "role"}[row["type"]]
+        )
+        assert row["principal_arn"].startswith("arn:aws:iam::")
     assert sum(len(b["reachable_by"]) for b in buckets.values()) == 21
 
     identities = {i["name"]: i for i in inv["identities"]}

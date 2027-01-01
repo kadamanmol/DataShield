@@ -62,8 +62,19 @@ class FakeReachRow:
         }
 
 
-def row(principal, kind, bucket, *, read=True, write=False, decision="allowed", via=None,
-        keys=(), limits=None, confidence="effective") -> FakeReachRow:  # fmt: skip
+def row(
+    principal,
+    kind,
+    bucket,
+    *,
+    read=True,
+    write=False,
+    decision="allowed",
+    via=None,
+    keys=(),
+    limits=None,
+    confidence="effective",
+) -> FakeReachRow:
     return FakeReachRow(
         principal,
         kind,

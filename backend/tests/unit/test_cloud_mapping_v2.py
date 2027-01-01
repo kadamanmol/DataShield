@@ -87,9 +87,13 @@ def test_resource_rows_skip_bad_items_and_sanitise_errors():
     inv["rds_instances"].append({"id": "no-arn"})
     inv["rds_instances"].append("nonsense")
     inv["trails"][0]["errors"] = [
-        {"service": "cloudtrail", "operation": "GetTrailStatus", "code": "AccessDenied",
-         "message": "request id 42"}
-    ]  # fmt: skip
+        {
+            "service": "cloudtrail",
+            "operation": "GetTrailStatus",
+            "code": "AccessDenied",
+            "message": "request id 42",
+        }
+    ]
     rows = mapping_v2.resource_rows(inv, BASE)
     assert len(rows) == 6
     (trail,) = [r for r in rows if r["asset_type"] == "cloudtrail_trail"]
