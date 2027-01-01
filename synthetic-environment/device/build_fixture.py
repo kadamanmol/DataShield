@@ -2,7 +2,7 @@
 """Build a synthetic macOS home folder for validating the DataShield device agent (M6).
 
 Usage:
-    python3 build_fixture.py <out_dir> [--seed N]
+    python3 build_fixture.py <out_dir> [--seed N] [--layout macos|linux|windows]
 
 Creates <out_dir>/home/ (a fake Mac home folder with AI tool configs, reached folders,
 planted FAKE secrets, decoys and unreached folders) and <out_dir>/expected.json (what the
@@ -12,6 +12,10 @@ Every secret-shaped value is generated at build time from a seeded random genera
 secret-shaped literal exists in this file (GitHub push protection) and two builds with the
 same seed are identical apart from the absolute <out_dir> prefix. Nothing here is a real
 credential. Python 3 standard library only.
+
+--layout puts Claude Desktop's config and Cursor's user folder where that system keeps them
+(macOS ~/Library/Application Support, Linux ~/.config, Windows ~/AppData/Roaming); everything
+else, and expected.json apart from those config paths, is the same for every layout.
 """
 
 from __future__ import annotations
@@ -587,8 +591,21 @@ def mcp_filesystem(*paths: str) -> dict:
     }
 
 
-def build(out_dir: str | os.PathLike, seed: int = 42) -> tuple[dict, list[str]]:
+# Where Claude Desktop and Cursor keep their per-user folders, relative to the home folder.
+APP_SUPPORT = {
+    "macos": "Library/Application Support",
+    "linux": ".config",
+    "windows": "AppData/Roaming",
+}
+
+
+def build(
+    out_dir: str | os.PathLike, seed: int = 42, layout: str = "macos"
+) -> tuple[dict, list[str]]:
     """Build the fixture. Returns (expected, generated_secret_values)."""
+    if layout not in APP_SUPPORT:
+        raise SystemExit(f"unknown layout {layout!r}: use one of {', '.join(APP_SUPPORT)}")
+    app = APP_SUPPORT[layout]
     out = Path(os.path.realpath(out_dir))
     if out.exists() and any(out.iterdir()):
         raise SystemExit(f"refusing to build into non-empty directory: {out}")
@@ -598,7 +615,7 @@ def build(out_dir: str | os.PathLike, seed: int = 42) -> tuple[dict, list[str]]:
     p = fx.p
 
     # ===== 1. Claude Desktop ==========================================================
-    cd_cfg = "Library/Application Support/Claude/claude_desktop_config.json"
+    cd_cfg = f"{app}/Claude/claude_desktop_config.json"
     fx.write_json(
         cd_cfg,
         {
@@ -742,9 +759,10 @@ def build(out_dir: str | os.PathLike, seed: int = 42) -> tuple[dict, list[str]]:
 
     webapp = "code/webapp"
     ws_id = g.hex(32)
-    folder_uri = "file://" + urllib.parse.quote(p(webapp))
+    # as_uri() writes file:///C:/... for a Windows path and file:///Users/... elsewhere.
+    folder_uri = Path(p(webapp)).as_uri()
     fx.write_json(
-        f"Library/Application Support/Cursor/User/workspaceStorage/{ws_id}/workspace.json",
+        f"{app}/Cursor/User/workspaceStorage/{ws_id}/workspace.json",
         {"folder": folder_uri},
     )
     fx.add_reach("cursor", None, webapp, True, True, "cursor-workspace")
@@ -1213,8 +1231,14 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("out_dir", help="new or empty directory to build into")
     ap.add_argument("--seed", type=int, default=42, help="random seed (default 42)")
+    ap.add_argument(
+        "--layout",
+        choices=sorted(APP_SUPPORT),
+        default="macos",
+        help="where Claude Desktop and Cursor keep their files (default macos)",
+    )
     args = ap.parse_args(argv)
-    expected, _ = build(args.out_dir, args.seed)
+    expected, _ = build(args.out_dir, args.seed, args.layout)
     print(
         f"built {expected['home']}: {len(expected['reach'])} reach entries, "
         f"{len(expected['findings'])} expected findings, "

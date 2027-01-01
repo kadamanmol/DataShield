@@ -16,7 +16,13 @@ build script, its tests and this README are committed; the built tree is not.
 cd synthetic-environment/device
 python3 build_fixture.py out            # default seed 42
 python3 build_fixture.py /tmp/fx --seed 7
+python3 build_fixture.py /tmp/fx-linux --layout linux     # or --layout windows
 ```
+
+`--layout` puts Claude Desktop's config and Cursor's user folder where Linux (`~/.config`) or
+Windows (`~/AppData/Roaming`) keeps them instead of `~/Library/Application Support`; the rest
+of the tree and of `expected.json` is the same. The agent's Go tests build the layout of the
+computer they run on and scan it end to end (discovery, then the secret scanner).
 
 The output directory must be new or empty. The script resolves it to its real path (on
 macOS `/tmp` is a link to `/private/tmp`) and writes absolute paths under it into the AI
