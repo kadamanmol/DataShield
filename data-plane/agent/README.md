@@ -31,7 +31,8 @@ No third-party Go dependencies: only the standard library.
 | `internal/mcpwrap` | Builds and reads the `mcp run` command line (discovery sees through it) |
 | `internal/jsonraw` | Walks JSON with byte offsets, for edits that keep every other byte |
 | `internal/runner` | Enrollment, the heartbeat loop and the scan schedule |
-| `packaging/macos` | Per-user LaunchAgent and `install.sh` |
+| `internal/service` | `service install`/`uninstall`/`status`: the agent at login as a LaunchAgent (macOS), systemd user unit (Linux) or Scheduled Task (Windows) |
+| `packaging/macos` | Per-user LaunchAgent template and `install.sh` (the installer package comes from `make pkg`) |
 | `testdata/device_token_vector.json` | Token test vector shared with the backend test `test_device_token_contract.py` (a public RFC 8032 test key, never used for anything real) |
 
 ## How it behaves
@@ -40,9 +41,10 @@ No third-party Go dependencies: only the standard library.
   the private key in the Keychain only after the server accepts it.
 - **Run:** heartbeat now, then every 5 minutes. On network or server errors it waits 30 s, 1, 2,
   then 4 minutes (plus up to 10% jitter), then goes back to 5 minutes.
-- **Scan:** at start and then every 6 hours (fixed; counted from the start of the previous scan,
-  and never two at once): find the AI tools, scan every folder they reach, upload one batch with
-  `complete: true`. Anything reported earlier and not found again is then marked resolved on the
+- **Scan:** at start and then every 6 hours (`"scan": {"interval_hours": N}` in the settings file
+  changes it: at least 1, at most 720; counted from the start of the previous scan, and never two
+  at once): find the AI tools, scan every folder they reach, upload one batch with
+  `complete: true`, then send the MCP proxy's recorded events. Anything reported earlier and not found again is then marked resolved on the
   server. A reach of the whole disk is scanned as the home folder.
 - **Upload errors:** network errors, 5xx and 429 are retried with the same batch (same
   `batch_id`, so a batch that did arrive is not stored twice) and a fresh device token for every
@@ -232,25 +234,80 @@ make build-macos    # dist/datashield-agent-darwin-arm64 (Apple silicon) and -am
 ./dist/datashield-agent-darwin-arm64 enroll --server http://localhost:8000 --token dsenr_...
 ./dist/datashield-agent-darwin-arm64 status
 ./dist/datashield-agent-darwin-arm64 scan --dry-run
-./packaging/macos/install.sh ./dist/datashield-agent-darwin-arm64   # start at login
+./packaging/macos/install.sh ./dist/datashield-agent-darwin-arm64   # copy it and start it at login
 ./packaging/macos/install.sh --uninstall
 ```
 
 The token can also come from `DATASHIELD_ENROLLMENT_TOKEN`, which keeps it out of shell history.
 Plain `http://` is accepted only for localhost.
 
+## Background service
+
+`datashield-agent service install` starts `datashield-agent run` at login, as you, and starts it
+now; `service uninstall` stops it and removes it (enrollment, keys, settings and logs stay);
+`service status` shows whether it is installed and running and which binary it runs.
+`service install --dry-run` prints the service file and the commands and changes nothing.
+
+| System | What it makes | Logs |
+| --- | --- | --- |
+| macOS | LaunchAgent `~/Library/LaunchAgents/dev.datashield.agent.plist`, loaded with `launchctl bootstrap gui/<uid>` | `~/Library/Logs/DataShield/agent.log` |
+| Linux | systemd user unit `~/.config/systemd/user/datashield-agent.service`, `systemctl --user enable --now` | `journalctl --user -u datashield-agent.service` |
+| Windows | Scheduled Task "DataShield Agent" at logon, least privileges (`schtasks /Create /XML`) | not kept yet |
+
+- It points at the running binary where it is (links followed) and copies nothing, so install
+  the agent in a lasting place first. A binary in a temporary folder (a download folder under
+  `/var/folders`, `/tmp`, `%TEMP%`, a `go run` build) is refused.
+- It runs as you and is refused as root, with sudo, or as SYSTEM. It needs enrollment first,
+  because an agent that is not enrolled stops at once.
+- Like the LaunchAgent, the systemd unit and the task restart the agent after a crash, but not
+  after a clean stop (a revoked device).
+- Linux stops user services at logout unless lingering is on (`loginctl enable-linger`).
+- Windows: the task runs the console program, so a console window may show at logon, and its
+  output is not saved; not yet tried on a real Windows machine.
+
+## Mac installer package
+
+```sh
+make pkg    # on a Mac: dist/DataShield-Agent-<version>.pkg
+```
+
+`make pkg` builds both architectures, joins them into one universal binary with `lipo`, adds the
+Swift helpers `datashield-vision` and `datashield-ml` when they were built (it looks in `dist/`,
+this folder, and each helper's `.build/apple/Products/Release` and `.build/release`; a plain
+`swift build -c release` makes a helper for this Mac's architecture only, while `swift build -c
+release --arch arm64 --arch x86_64` makes a universal one), and runs `pkgbuild`. The package
+installs into `/Applications/DataShield Agent/` and runs no install scripts: it only places files.
+Each user then runs, without sudo:
+
+```sh
+"/Applications/DataShield Agent/datashield-agent" enroll --server https://... --token dsenr_...
+"/Applications/DataShield Agent/datashield-agent" service install
+```
+
+The package's version is `x.y.z` from a tag like `v1.2.3` (else `0.0.0`); the file name carries
+the full `git describe`. CI builds it on the macOS runner and checks the payload, the install
+folder and that it has no scripts.
+
 ## Signing
 
-Builds are unsigned for now, which is fine on your own Mac (`install.sh` clears the download
-quarantine flag on its own copy). Before anyone else installs the agent, it needs a Developer ID
-signature and Apple notarization, which need a paid Apple Developer membership.
+Builds and the package are unsigned for now, which is fine on your own Mac (`install.sh` clears
+the download quarantine flag on its own copy; an unsigned package opens with right-click, Open,
+or `sudo installer -pkg dist/DataShield-Agent-<version>.pkg -target /`). Before anyone else
+installs the agent, it needs a paid Apple Developer membership and these steps, not done here:
+
+1. Sign each binary with the Developer ID Application certificate and the hardened runtime:
+   `codesign --force --options runtime --timestamp --sign "Developer ID Application: <Team>"
+   dist/pkgroot/datashield-agent` (and each helper), before `pkgbuild`.
+2. Sign the package with the Developer ID Installer certificate: add `--sign "Developer ID
+   Installer: <Team>"` to `pkgbuild`, or run `productsign` on the finished package.
+3. Notarize and staple: `xcrun notarytool submit dist/DataShield-Agent-<version>.pkg
+   --keychain-profile <profile> --wait`, then `xcrun stapler staple` on the package.
 
 ## Known gaps
 
 - Only macOS has a key store; other platforms build but cannot enroll.
 - A `scan` started by hand while `run` is scanning is not blocked (the no-overlap guard is per
   process); both batches are valid, the later one wins.
-- The scan interval is fixed at 6 hours; there is no setting yet.
 - The AI checks' helper is built by hand on a Mac; the agent's tests use a stand-in for it.
 
 ## End-to-end tests

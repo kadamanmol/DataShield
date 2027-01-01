@@ -5,6 +5,7 @@
 //	datashield-agent discover
 //	datashield-agent scan [--dry-run] [--json]
 //	datashield-agent status
+//	datashield-agent service install|uninstall|status
 //	datashield-agent mcp install|uninstall|status|upload|run ...
 //	datashield-agent version
 package main
@@ -43,17 +44,21 @@ Usage:
   datashield-agent discover [--home DIR] [--project DIR]...
   datashield-agent scan [--dry-run] [--json] [--home DIR] [--project DIR]...
   datashield-agent status
+  datashield-agent service install|uninstall|status
   datashield-agent mcp install|uninstall|status|upload|run ...
   datashield-agent version
 
 Commands:
   enroll    register this device with your organization (once)
-  run       send a heartbeat every 5 minutes and scan at start and every 6 hours
+  run       send a heartbeat every 5 minutes and scan at start and then every 6 hours
+            ("scan": {"interval_hours": N} in the settings file changes it; at least 1)
   discover  print the AI tools found on this device and the folders they reach, as JSON
             (nothing is sent)
   scan      find the AI tools, scan the folders they reach for secrets and upload the result;
             prints counts only. --dry-run sends nothing; --json prints JSON instead
   status    show whether the server accepts this device
+  service   run the agent in the background from login on, as you (see datashield-agent
+            service help)
   mcp       run AI tools' local MCP servers through the DataShield proxy, which checks tool
             calls for secrets (see datashield-agent mcp help)
 
@@ -86,6 +91,8 @@ func realMain(args []string, stdout, stderr io.Writer) int {
 		err = cmdScan(ctx, args[1:], stdout, stderr)
 	case "status":
 		err = cmdStatus(ctx, stdout)
+	case "service":
+		return serviceMain(args[1:], stdout, stderr)
 	case "mcp":
 		var code int
 		code, err = cmdMCP(ctx, args[1:], stdout, stderr)

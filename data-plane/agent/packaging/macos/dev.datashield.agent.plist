@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- Per-user LaunchAgent: starts the agent at login, no admin rights needed.
-     install.sh replaces __AGENT_PATH__ and __LOG_DIR__ before loading it. -->
+     `datashield-agent service install` fills in the agent's path and the log folder
+     before loading it (internal/service keeps a copy of this file; a test checks they match). -->
 <plist version="1.0">
 <dict>
   <key>Label</key>

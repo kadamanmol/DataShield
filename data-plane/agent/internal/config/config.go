@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // Config is what the agent remembers between runs.
@@ -102,8 +103,34 @@ type ScanSettings struct {
 	// SkipPhotos stops reading the text in photos and scanned PDFs (their names are still
 	// checked).
 	SkipPhotos bool `json:"skip_photos,omitempty"`
+	// IntervalHours is the time between the starts of two scans in `run` (default 6, at
+	// least 1).
+	IntervalHours int `json:"interval_hours,omitempty"`
 	// AIOff is copied from the top-level "ai": false.
 	AIOff bool `json:"-"`
+}
+
+// Scan schedule limits for "interval_hours".
+const (
+	DefaultScanIntervalHours = 6
+	MinScanIntervalHours     = 1
+	MaxScanIntervalHours     = 24 * 30
+)
+
+// ScanInterval is the time between the starts of two scheduled scans: "interval_hours", or 6
+// hours when it is missing or 0. Values are kept between 1 hour and 30 days; adjusted says a
+// value was moved into that range.
+func (s ScanSettings) ScanInterval() (interval time.Duration, adjusted bool) {
+	h := s.IntervalHours
+	switch {
+	case h == 0:
+		h = DefaultScanIntervalHours
+	case h < MinScanIntervalHours:
+		h, adjusted = MinScanIntervalHours, true
+	case h > MaxScanIntervalHours:
+		h, adjusted = MaxScanIntervalHours, true
+	}
+	return time.Duration(h) * time.Hour, adjusted
 }
 
 // LoadScanSettings reads only the "scan" section, so a dry run works on a device that is not

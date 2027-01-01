@@ -76,6 +76,21 @@ jobs:
         run: go test -count=1 -v -run TestRealVisionFixture ./internal/secrets
         env: {DATASHIELD_VISION_HELPER: "${{ github.workspace }}/data-plane/agent/vision/.build/release/datashield-vision"}
       - run: sh -n packaging/macos/install.sh && plutil -lint packaging/macos/dev.datashield.agent.plist
+      # The unsigned Mac installer: a universal agent plus the photo reader built above,
+      # installed to /Applications/DataShield Agent, with no install scripts.
+      - name: Mac installer package builds
+        run: |
+          make pkg VERSION=ci
+          pkg=dist/DataShield-Agent-ci.pkg
+          test -s "$pkg"
+          lipo dist/pkgroot/datashield-agent -verify_arch arm64 x86_64
+          pkgutil --payload-files "$pkg" | tee dist/payload.txt
+          grep -Eq '(^|/)datashield-agent$' dist/payload.txt
+          grep -Eq '(^|/)datashield-vision$' dist/payload.txt
+          pkgutil --expand "$pkg" dist/pkg-expanded
+          grep -q 'install-location="/Applications/DataShield Agent"' dist/pkg-expanded/PackageInfo
+          test ! -e dist/pkg-expanded/Scripts
+          if grep -Eq '<(pre|post)install' dist/pkg-expanded/PackageInfo; then echo "the package has install scripts" >&2; exit 1; fi
 
   frontend:
     runs-on: ubuntu-latest
