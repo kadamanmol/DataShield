@@ -51,7 +51,7 @@ POLL_SECONDS = 5.0
 SCHEDULE_SECONDS = 60.0  # how often the loop looks for accounts due a scheduled scan
 SCHEDULE_BATCH = 100  # accounts queued per call at most
 
-ScanFn = Callable[[Any, str], dict[str, Any]]
+ScanFn = Callable[..., dict[str, Any]]
 
 
 @dataclass(frozen=True)
@@ -169,6 +169,7 @@ def process(
             account.external_id,
             account.status,
         )
+        regions = list(account.regions or [])
         db.commit()
 
     if account_status == "disabled":
@@ -183,7 +184,12 @@ def process(
     try:
         session = session_factory(role_arn, external_id)
         _set_progress(maker, c, worker_id, attempt, "scanning", "Reading buckets and IAM")
-        inventory = scan_fn(session, account_id)
+        # The account's chosen regions; with none, the scanner reads every opted-in region.
+        inventory = (
+            scan_fn(session, account_id, regions=regions)
+            if regions
+            else scan_fn(session, account_id)
+        )
     except Exception as exc:
         error = scan_error(exc)
         log.warning("scan job %s failed: %s", c.job_id, error)

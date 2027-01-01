@@ -366,7 +366,7 @@ def test_same_account_bucket_policy_alone_is_enough():
         }
     )
     r = one(Inv().role("app").bucket(policy=policy), rarn("app"))
-    assert r.can_read and r.via == ("bucket_policy",) and r.policy_keys == ()
+    assert r.can_read and r.via == ("bucket_policy",) and r.policy_keys == ("bucket/data/policy",)
 
 
 def test_bucket_policy_naming_own_root_grants_nothing_by_itself():
@@ -558,8 +558,9 @@ def test_anyone_from_bucket_policy():
     )
     assert r.via == ("bucket_policy",) and r.confidence == "effective"
     assert ("*", barn("private")) not in got
-    # "*" names every principal, the account's own users included.
-    assert got[(uarn("u"), barn())].via == ("bucket_policy",)
+    assert r.policy_keys == ("bucket/data/policy",)
+    # A public grant is reported once, as the anyone row, not as a row per identity.
+    assert (uarn("u"), barn()) not in got
 
 
 def test_anyone_conditional():

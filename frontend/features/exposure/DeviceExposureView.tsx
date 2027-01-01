@@ -478,7 +478,7 @@ function RiskItem({ risk, tools, showStatus }: { risk: ExposureRisk; tools: Expo
               <>
                 {subject.tool_id ? toolName(subject.tool_id, tools) : "AI tool"}
                 {subject.server ? ` · ${serverLabel(subject.server)}` : ""}
-                {subject.path && (
+                {subject.path && subject.kind !== "server" && (
                   <>
                     {" "}
                     · <code className="path">{subject.path}</code>

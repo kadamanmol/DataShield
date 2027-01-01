@@ -56,6 +56,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.cloud.access.policy import (
+    DocResult,
     Level,
     Principal,
     Target,
@@ -295,6 +296,31 @@ def _scp_applies(ctx: _Context, ident: _Identity | None) -> bool:
     )
 
 
+def _is_public_principal(block: Any) -> bool:
+    if block == "*":
+        return True
+    if isinstance(block, dict):
+        aws = block.get("AWS")
+        values = aws if isinstance(aws, list) else [aws]
+        return "*" in values
+    return False
+
+
+def _without_public_allows(doc: Any) -> Any:
+    """The policy without its Allow statements for everyone (Principal "*" or NotPrincipal)."""
+    if not isinstance(doc, dict):
+        return doc
+    kept = [
+        st
+        for st in statements(doc)
+        if not (
+            st.get("Effect") == "Allow"
+            and ("NotPrincipal" in st or _is_public_principal(st.get("Principal")))
+        )
+    ]
+    return {**doc, "Statement": kept}
+
+
 def _decide(
     ctx: _Context,
     p: Principal,
@@ -313,6 +339,13 @@ def _decide(
     """
     ident = ctx.identities.get(p.arn) if p.kind in ("user", "role") else None
     res = evaluate_document(resource_policy, action, target, p)
+    if ident is not None and mode == "s3":
+        # A public ("*") grant is reported once, as the anyone row; it does not give every
+        # identity of the account a row of its own. Public Deny statements still apply.
+        public_free = evaluate_document(_without_public_allows(resource_policy), action, target, p)
+        res = DocResult(
+            allow=public_free.allow, account_allow=public_free.account_allow, deny=res.deny
+        )
 
     # 1. explicit deny: resource policy, identity policies, boundary, SCPs
     deny = res.deny
@@ -511,6 +544,8 @@ def _row(
                 via.append(v)
         keys |= a.keys
         arns.update(a.path)
+    if "bucket_policy" in via:
+        keys.add(f"bucket/{bucket.arn.split(':::', 1)[-1]}/policy")
     conditional = any(a.level == Level.COND for a in chosen)
     limits = {
         "boundary": _boundary_limit(ctx, arns),
