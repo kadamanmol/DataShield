@@ -20,6 +20,8 @@ Then reconciliation:
   - after a complete (non-partial) scan only: buckets not seen become 'missing' and edges not
     seen are resolved. A partial scan never marks anything missing.
 
+Last, remediations of the account's findings are verified or reopened (app.remediation.sync).
+
 The caller must have set the organization's RLS context (set_org_context).
 """
 
@@ -28,12 +30,13 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from sqlalchemy import case, func, select, update
+from sqlalchemy import and_, case, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.cloud import mapping, mapping_v2, operations
 from app.exposure.models import AccessEdge, Accessor, Asset, Finding
+from app.remediation import sync as remediation_sync
 from app.rules.cloud_aws import evaluate_all
 
 CHUNK = 1000  # rows per INSERT, well under PostgreSQL's 65535 bind parameters
@@ -175,11 +178,27 @@ def ingest(
     cloud_account_id: uuid.UUID,
     inventory: dict[str, Any],
 ) -> IngestResult:
-    """Apply one inventory for one cloud account. Does NOT commit."""
+    """Apply one inventory for one cloud account, then move the account's remediations with
+    its findings (app.remediation.sync). Does NOT commit."""
     inventory = mapping.sanitized_inventory(inventory)
     before = _before(db, organization_id, cloud_account_id)
     if mapping_v2.schema_version(inventory) >= mapping_v2.SCHEMA_V2:
-        return _ingest_v2(db, organization_id, cloud_account_id, inventory, before)
+        result = _ingest_v2(db, organization_id, cloud_account_id, inventory, before)
+    else:
+        result = _ingest_v1(db, organization_id, cloud_account_id, inventory, before)
+    remediation_sync.after_scan(
+        db, organization_id, and_(*account_findings_filter(organization_id, cloud_account_id))
+    )
+    return result
+
+
+def _ingest_v1(
+    db: Session,
+    organization_id: uuid.UUID,
+    cloud_account_id: uuid.UUID,
+    inventory: dict[str, Any],
+    before: Before,
+) -> IngestResult:
     base = {
         "organization_id": organization_id,
         "source_kind": mapping.SOURCE_KIND,

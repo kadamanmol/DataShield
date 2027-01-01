@@ -36,6 +36,7 @@ Rules used here:
   asset's external key stands in and folder containment falls back to parent_asset_id.
 - Severity "critical" (not produced by devices today) is reported as "high"; suppressed
   findings are never listed.
+- remediation_state of a finding or risk: the state of its fix (app.remediation), or None.
 
 The rules engine (app.rules.ai_device) reads the same model through load_device_model and
 DeviceGraph, so the page and the risks always agree on who reaches what.
@@ -76,6 +77,7 @@ from app.exposure.schemas import (
     SeverityCounts,
     ToolOut,
 )
+from app.remediation.service import states_for
 from app.rules.catalog import RISK_PREFIX, RULES, is_risk
 
 SOURCE_KIND = "device"
@@ -416,6 +418,9 @@ def device_exposure(
     wanted = set(STATUS_FILTER[status]) | {"open"}
     model = load_device_model(db, org_id, device.id, wanted, cutoff)
     out = _assemble(device, last_upload, model, status)
+    fixes = states_for(db, org_id, [f.id for f in out.findings] + [r.id for r in out.risks])
+    for item in (*out.findings, *out.risks):
+        item.remediation_state = fixes.get(item.id)
     out.ai_checks = db.execute(
         select(DeviceUploadBatch.counts["ai_checks"].astext)
         .where(

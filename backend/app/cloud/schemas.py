@@ -173,6 +173,10 @@ class CloudFindingOut(BaseModel):
     fix: str
     first_seen_at: datetime
     last_seen_at: datetime
+    # The state of the finding's fix (app.remediation), None when nobody started one.
+    remediation_state: (
+        Literal["open", "in_progress", "fixed_pending_verify", "verified", "dismissed"] | None
+    ) = None
 
 
 class InventoryCounts(BaseModel):

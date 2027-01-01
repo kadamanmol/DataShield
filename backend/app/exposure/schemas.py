@@ -14,6 +14,8 @@ from pydantic import BaseModel, Field
 
 Severity = Literal["high", "medium", "low"]
 DeviceStatus = Literal["active", "revoked"]
+# The state of the finding's fix (app.remediation), None when nobody started one.
+RemediationState = Literal["open", "in_progress", "fixed_pending_verify", "verified", "dismissed"]
 
 
 class SeverityCounts(BaseModel):
@@ -96,6 +98,7 @@ class FindingOut(BaseModel):
     first_seen_at: datetime
     last_seen_at: datetime
     reachable_by: list[ReachableBy] = Field(default_factory=list)
+    remediation_state: RemediationState | None = None
 
 
 class RiskSubject(BaseModel):
@@ -163,6 +166,7 @@ class RiskOut(BaseModel):
     last_seen_at: datetime
     subject: RiskSubject
     evidence: FileEvidence | FolderEvidence | McpEvidence
+    remediation_state: RemediationState | None = None
 
 
 class DeviceExposure(BaseModel):

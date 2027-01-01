@@ -9,6 +9,8 @@
   then                 -> risk findings (AI-*) from app.rules.ai_device on the stored model,
                           and the MCP proxy risks (AI-005 / AI-006) from app.rules.ai_mcp_engine
   server's "wrapped"   -> accessors.attributes.wrapped, when the agent reports it
+  last                 -> remediations of the device's findings verified / reopened
+                          (app.remediation.sync)
 
 Every row is upserted on the unique keys of migration 0002, so a rescan moves last_seen_at
 instead of adding rows. Keys are built by the server from the device id that the credential
@@ -32,6 +34,7 @@ from app.devices.findings_schemas import FindingsUpload, UploadCounts
 from app.devices.models import Device
 from app.devices.upload_models import DeviceUploadBatch
 from app.exposure.models import AccessEdge, Accessor, Asset, Finding
+from app.remediation import sync as remediation_sync
 from app.rules import ai_device, ai_mcp_engine
 from app.rules.catalog import RISK_PREFIX
 
@@ -429,4 +432,7 @@ def ingest(
     # scan may change, and a risk with no event for 30 days resolves here when the proxy is quiet.
     # Its counts stay out of this upload's receipt and audit, which describe the scan's rules.
     ai_mcp_engine.evaluate(db, organization_id, dev)
+    # 8. Fixes: a finding this scan resolved verifies its remediation; one that came back
+    # reopens a verified one (app.remediation.sync).
+    remediation_sync.after_device_scan(db, organization_id, dev)
     return IngestResult("accepted", counts, risks)
