@@ -5,7 +5,9 @@ credential chain, or `base_session`) and the integration's external ID, and retu
 boto3 Session holding the short-lived role credentials. Nothing here stores or logs them.
 
 `verify` checks that the assumed role belongs to the expected account, then makes one
-cheap read per permission to build the coverage report. It never reads object contents.
+cheap read per permission of the latest policy version to build the coverage report
+(`permissions.policy_version(coverage)` tells whether the role has version 1 or 2). It
+never reads object contents.
 """
 
 from __future__ import annotations
@@ -18,8 +20,15 @@ from typing import Any
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError
 
-from app.cloud.aws.common import BOTO_CONFIG, Recorder, call, error_code
+from app.cloud.aws.common import (
+    BOTO_CONFIG,
+    ORG_UNAVAILABLE_CODES,
+    Recorder,
+    call,
+    error_code,
+)
 from app.cloud.aws.iam import credential_report
+from app.cloud.aws.kms import NO_ROTATION_CODES
 from app.cloud.aws.s3 import GLOBAL_REGION, region_from_location
 
 ROLE_ARN = re.compile(r"^arn:aws[a-z-]*:iam::(\d{12}):role/[\w+=,.@/-]{1,512}$")
@@ -156,6 +165,7 @@ def _probe_iam(session: boto3.Session, rec: Recorder) -> None:
     group = _first(rec, "iam:ListGroups", iam.list_groups, "Groups", "GroupName")
     role = _first(rec, "iam:ListRoles", iam.list_roles, "Roles", "RoleName")
     for op, fn, kwargs in (
+        ("iam:GetUser", iam.get_user, {"UserName": user}),
         ("iam:ListGroupsForUser", iam.list_groups_for_user, {"UserName": user}),
         ("iam:ListAttachedUserPolicies", iam.list_attached_user_policies, {"UserName": user}),
         ("iam:ListUserPolicies", iam.list_user_policies, {"UserName": user}),
@@ -190,6 +200,71 @@ def _probe_iam(session: boto3.Session, rec: Recorder) -> None:
     credential_report(iam, rec)
 
 
+def _probe_v2(session: boto3.Session, account_id: str, rec: Recorder) -> None:
+    """One cheap read per policy version 2 permission, in us-east-1 (no data is kept)."""
+    ec2 = session.client("ec2", region_name=GLOBAL_REGION, config=BOTO_CONFIG)
+    call(rec, "ec2:DescribeRegions", ec2.describe_regions, AllRegions=False)
+    rds = session.client("rds", region_name=GLOBAL_REGION, config=BOTO_CONFIG)
+    call(rec, "rds:DescribeDBInstances", rds.describe_db_instances, MaxRecords=20)
+
+    kms = session.client("kms", region_name=GLOBAL_REGION, config=BOTO_CONFIG)
+    call(rec, "kms:ListAliases", kms.list_aliases, Limit=1)
+    resp, _, err = call(rec, "kms:ListKeys", kms.list_keys, Limit=10)
+    for key in [] if err else resp.get("Keys", []):
+        meta, _, err = call(rec, "kms:DescribeKey", kms.describe_key, KeyId=key["KeyId"])
+        if err or meta.get("KeyMetadata", {}).get("KeyManager") != "CUSTOMER":
+            continue  # AWS managed keys: rotation and policy are not read
+        call(
+            rec,
+            "kms:GetKeyRotationStatus",
+            kms.get_key_rotation_status,
+            absent=NO_ROTATION_CODES,
+            KeyId=key["KeyId"],
+        )
+        call(rec, "kms:GetKeyPolicy", kms.get_key_policy, KeyId=key["KeyId"], PolicyName="default")
+        break
+
+    trail = session.client("cloudtrail", region_name=GLOBAL_REGION, config=BOTO_CONFIG)
+    resp, _, err = call(
+        rec, "cloudtrail:DescribeTrails", trail.describe_trails, includeShadowTrails=True
+    )
+    trails = [] if err else resp.get("trailList", [])
+    if trails:
+        arn, home = trails[0]["TrailARN"], trails[0].get("HomeRegion") or GLOBAL_REGION
+        home_client = session.client("cloudtrail", region_name=home, config=BOTO_CONFIG)
+        call(rec, "cloudtrail:GetTrailStatus", home_client.get_trail_status, Name=arn)
+        call(rec, "cloudtrail:GetEventSelectors", home_client.get_event_selectors, TrailName=arn)
+
+    org = session.client("organizations", region_name=GLOBAL_REGION, config=BOTO_CONFIG)
+    _, unavailable, err = call(
+        rec,
+        "organizations:DescribeOrganization",
+        org.describe_organization,
+        unavailable=ORG_UNAVAILABLE_CODES,
+    )
+    if unavailable or err:
+        return  # the other Organizations permissions stay not_tested
+    call(
+        rec,
+        "organizations:ListParents",
+        org.list_parents,
+        unavailable=ORG_UNAVAILABLE_CODES,
+        ChildId=account_id,
+    )
+    resp, unavailable, err = call(
+        rec,
+        "organizations:ListPolicies",
+        org.list_policies,
+        unavailable=ORG_UNAVAILABLE_CODES,
+        Filter="SERVICE_CONTROL_POLICY",
+    )
+    policies = [] if (unavailable or err) else resp.get("Policies", [])
+    if policies:
+        pid = policies[0]["Id"]
+        call(rec, "organizations:ListTargetsForPolicy", org.list_targets_for_policy, PolicyId=pid)
+        call(rec, "organizations:DescribePolicy", org.describe_policy, PolicyId=pid)
+
+
 def verify(session: boto3.Session, expected_account_id: str) -> VerifyResult:
     """Account match + coverage. Never raises for AWS errors: they come back in `error`."""
     try:
@@ -201,6 +276,7 @@ def verify(session: boto3.Session, expected_account_id: str) -> VerifyResult:
     rec = Recorder()
     _probe_s3(session, actual, rec)
     _probe_iam(session, rec)
+    _probe_v2(session, actual, rec)
     coverage = rec.coverage()
     missing = [c["permission"] for c in coverage if c["status"] in ("denied", "error")]
     return VerifyResult(

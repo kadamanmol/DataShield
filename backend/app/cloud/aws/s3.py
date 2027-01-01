@@ -8,6 +8,11 @@ Expected "absent" answers are observations, not failures:
   NoSuchTagSet                          -> tags {}
 Any other refusal (AccessDenied on one bucket, say) leaves that value None, is recorded in
 the bucket's `errors` and makes the scan partial; the other buckets are still scanned.
+
+Schema version 2 adds, per bucket, `policy` (the bucket policy document; None when the
+bucket has none; the key is left out when it could not be read) and `kms_key_arn` (the
+SSE-KMS key as written in the encryption rule; inventory.scan turns it into a key ARN).
+Version 2 therefore always calls GetBucketPolicy; version 1 only as a fallback.
 """
 
 from __future__ import annotations
@@ -102,7 +107,20 @@ def policy_looks_public(doc: dict | None) -> bool | None:
     return False
 
 
-def collect_bucket(clients: _Clients, raw: dict[str, Any], rec: Recorder) -> dict[str, Any]:
+KMS_ALGORITHMS = ("aws:kms", "aws:kms:dsse")
+
+
+def _parse_policy(text: str | None) -> dict | None:
+    try:
+        doc = json.loads(text or "")
+    except ValueError:
+        return None
+    return doc if isinstance(doc, dict) else None
+
+
+def collect_bucket(
+    clients: _Clients, raw: dict[str, Any], rec: Recorder, version: int = 1
+) -> dict[str, Any]:
     name = raw["Name"]
     arn = f"arn:aws:s3:::{name}"
     errors: list[dict[str, str]] = []
@@ -136,26 +154,28 @@ def collect_bucket(clients: _Clients, raw: dict[str, Any], rec: Recorder) -> dic
         pab = _pab(resp.get("PublicAccessBlockConfiguration", {}))
 
     policy_is_public: bool | None
-    resp, absent, err = run(
+    status_resp, status_absent, status_err = run(
         "GetBucketPolicyStatus", "get_bucket_policy_status", client, {"NoSuchBucketPolicy"}
     )
-    if absent:
-        policy_is_public = False
-    elif not err:
-        policy_is_public = bool(resp.get("PolicyStatus", {}).get("IsPublic", False))
-    else:
+    policy: dict[str, Any] = {}  # version 2: {"policy": doc or None}, empty when unreadable
+    if version >= 2 or status_err:
         resp, absent, err = run(
             "GetBucketPolicy", "get_bucket_policy", client, {"NoSuchBucketPolicy"}
         )
         if absent:
-            policy_is_public = False
-        elif err:
-            policy_is_public = None
-        else:
-            try:
-                policy_is_public = policy_looks_public(json.loads(resp.get("Policy") or "{}"))
-            except ValueError:
-                policy_is_public = None
+            policy["policy"] = None
+        elif not err:
+            doc = _parse_policy(resp.get("Policy"))
+            if doc is not None:
+                policy["policy"] = doc
+    if status_absent:
+        policy_is_public = False
+    elif not status_err:
+        policy_is_public = bool(status_resp.get("PolicyStatus", {}).get("IsPublic", False))
+    elif "policy" in policy:
+        policy_is_public = policy_looks_public(policy["policy"]) if policy["policy"] else False
+    else:
+        policy_is_public = None
 
     resp, _, err = run("GetBucketAcl", "get_bucket_acl", client)
     acl_public = (
@@ -197,7 +217,7 @@ def collect_bucket(clients: _Clients, raw: dict[str, Any], rec: Recorder) -> dic
     else:
         tags = {t["Key"]: t["Value"] for t in resp.get("TagSet", [])}
 
-    return {
+    bucket: dict[str, Any] = {
         "name": name,
         "arn": arn,
         "region": region,
@@ -211,12 +231,22 @@ def collect_bucket(clients: _Clients, raw: dict[str, Any], rec: Recorder) -> dic
         "tags": tags,
         "errors": errors,
     }
+    if version >= 2:
+        bucket.update(policy)
+        kms = encryption and encryption["algorithm"] in KMS_ALGORITHMS
+        # The key as the encryption rule names it (ARN, key ID or alias; None = the AWS
+        # managed aws/s3 key); inventory.scan resolves it to a key ARN.
+        bucket["kms_key_arn"] = encryption["kms_key_id"] if kms else None  # type: ignore[index]
+    return bucket
 
 
-def collect_buckets(session: boto3.Session, rec: Recorder) -> list[dict[str, Any]] | None:
-    """Every bucket's configuration, or None when the bucket list itself is refused."""
+def collect_buckets(
+    session: boto3.Session, rec: Recorder, version: int = 1
+) -> list[dict[str, Any]] | None:
+    """Every bucket's configuration (schema `version`), or None when the bucket list itself
+    is refused."""
     clients = _Clients(session)
     raw, err = paginate(rec, clients.get(), "list_buckets", "s3:ListBuckets", "Buckets")
     if err and not raw:
         return None
-    return [collect_bucket(clients, b, rec) for b in sorted(raw, key=lambda b: b["Name"])]
+    return [collect_bucket(clients, b, rec, version) for b in sorted(raw, key=lambda b: b["Name"])]

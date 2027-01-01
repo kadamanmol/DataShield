@@ -1,4 +1,5 @@
-"""Full scan of the synthetic account against synthetic-environment/aws/answer_sheet.json.
+"""Full schema_version 1 scan of the synthetic account (version 1) against
+synthetic-environment/aws/answer_sheet.json. Version 2 is in test_inventory_v2.py.
 
 `expected_findings` below is a small reference reading of the contract's rule table, used
 only to prove the answer sheet is consistent with the inventory the scanner produces; the
@@ -10,7 +11,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from app.cloud.aws import SCANNER_VERSION, scan
+from app.cloud.aws import SCANNER_VERSIONS, scan
 from app.cloud.aws.reach import statements
 from tests.unit.cloud.synthetic import load_build_account
 
@@ -78,7 +79,7 @@ def build():
 @pytest.fixture(scope="module")
 def raw_inventory(build):
     with build.synthetic_account() as session:
-        return scan(session, build.ACCOUNT_ID)
+        return scan(session, build.ACCOUNT_ID, schema_version=1)
 
 
 @pytest.fixture(scope="module")
@@ -90,7 +91,7 @@ def test_shape_matches_schema_version_1(build, raw_inventory):
     inv = raw_inventory
     assert set(inv) == TOP_KEYS
     assert inv["schema_version"] == 1
-    assert inv["scanner_version"] == SCANNER_VERSION == "aws-scanner/1.0.0"
+    assert inv["scanner_version"] == SCANNER_VERSIONS[1] == "aws-scanner/1.0.0"
     assert inv["account_id"] == build.ACCOUNT_ID
     assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", inv["scanned_at"])
     assert inv["partial"] is False and inv["errors"] == []
@@ -255,7 +256,7 @@ def test_fill_unsimulated_is_relative_to_scanned_at(inventory):
 def test_access_denied_on_one_bucket_gives_a_partial_scan_that_completes(build):
     with build.synthetic_account() as session:
         build.deny_operation(session, "s3", "GetBucketTagging", build.PRIVATE_RECORDS)
-        inv = scan(session, build.ACCOUNT_ID)
+        inv = scan(session, build.ACCOUNT_ID, schema_version=1)
     assert inv["partial"] is True
     buckets = {b["name"]: b for b in inv["buckets"]}
     assert len(buckets) == 5
@@ -281,7 +282,7 @@ def test_access_denied_on_one_bucket_gives_a_partial_scan_that_completes(build):
 def test_iam_refusal_is_partial_not_fatal(build):
     with build.synthetic_account() as session:
         build.deny_operation(session, "iam", "GetPolicyVersion")
-        inv = scan(session, build.ACCOUNT_ID)
+        inv = scan(session, build.ACCOUNT_ID, schema_version=1)
     assert inv["partial"] is True
     assert inv["policies"][build.ADMIN_POLICY_ARN]["document"] is None
     # the admin's reach came only from that policy: not guessed

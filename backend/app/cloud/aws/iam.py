@@ -8,6 +8,10 @@ policy by "user/<name>/<policy>", "group/<name>/<policy>" or "role/<name>/<polic
 Access keys are kept as their last 4 characters only. The credential report is parsed in
 memory and only the fields below are kept. If the report is unavailable, password and MFA
 come from GetLoginProfile / ListMFADevices instead and root facts stay None.
+
+Schema version 2 adds `permissions_boundary_arn` to users (from GetUser: ListUsers does not
+return it) and roles (from GetRole): None when there is no boundary, the key left out when
+it could not be read. Boundary policy documents go into `policies` like attached ones.
 """
 
 from __future__ import annotations
@@ -237,9 +241,13 @@ def _password_and_mfa(
     return password, mfa, last_used
 
 
-def collect_iam(session: boto3.Session, rec: Recorder) -> dict[str, Any]:
+def _boundary(response: dict[str, Any], key: str) -> str | None:
+    return (response.get(key, {}).get("PermissionsBoundary") or {}).get("PermissionsBoundaryArn")
+
+
+def collect_iam(session: boto3.Session, rec: Recorder, version: int = 1) -> dict[str, Any]:
     """Returns {"users", "groups", "roles", "policies", "root"}; a list is None when IAM
-    refused to list it at all."""
+    refused to list it at all. `version` is the inventory schema version."""
     client = session.client("iam", config=BOTO_CONFIG)
     policies = _Policies(client, rec)
     report = credential_report(client, rec)
@@ -263,6 +271,14 @@ def collect_iam(session: boto3.Session, rec: Recorder) -> dict[str, Any]:
         attached = _attached(rec, client, "user", name)
         policies.managed(attached)
         password, mfa, password_last_used = _password_and_mfa(rec, client, u, report)
+        boundary: dict[str, Any] = {}
+        if version >= 2:
+            resp, _, err = call(
+                rec, "iam:GetUser", client.get_user, resource=f"user/{name}", UserName=name
+            )
+            if not err:
+                boundary["permissions_boundary_arn"] = _boundary(resp, "User")
+                policies.managed([a for a in boundary.values() if a])
         users.append(  # type: ignore[union-attr]
             {
                 "name": name,
@@ -278,6 +294,7 @@ def collect_iam(session: boto3.Session, rec: Recorder) -> dict[str, Any]:
                 "inline_policy_keys": policies.inline(
                     "user", name, "list_user_policies", "get_user_policy"
                 ),
+                **boundary,
             }
         )
 
@@ -310,6 +327,10 @@ def collect_iam(session: boto3.Session, rec: Recorder) -> dict[str, Any]:
             rec, "iam:GetRole", client.get_role, resource=f"role/{name}", RoleName=name
         )
         last_used = None if err else iso(resp["Role"].get("RoleLastUsed", {}).get("LastUsedDate"))
+        boundary = {}
+        if version >= 2 and not err:
+            boundary["permissions_boundary_arn"] = _boundary(resp, "Role")
+            policies.managed([a for a in boundary.values() if a])
         attached = _attached(rec, client, "role", name)
         policies.managed(attached)
         roles.append(  # type: ignore[union-attr]
@@ -325,6 +346,7 @@ def collect_iam(session: boto3.Session, rec: Recorder) -> dict[str, Any]:
                 "inline_policy_keys": policies.inline(
                     "role", name, "list_role_policies", "get_role_policy"
                 ),
+                **boundary,
             }
         )
 
