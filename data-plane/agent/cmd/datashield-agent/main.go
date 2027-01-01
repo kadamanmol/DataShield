@@ -99,6 +99,8 @@ func realMain(args []string, stdout, stderr io.Writer) int {
 		if err == nil && code != 0 {
 			return code
 		}
+	case "fix":
+		return fixMain(args[1:], stdout, stderr)
 	case "version", "--version", "-v":
 		fmt.Fprintln(stdout, version)
 	case "help", "--help", "-h":

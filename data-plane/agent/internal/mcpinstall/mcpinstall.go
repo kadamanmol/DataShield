@@ -49,6 +49,14 @@ type Options struct {
 	All       bool
 	AgentPath string // absolute path of the agent binary (install only)
 	Now       func() time.Time
+
+	// OnlyProject limits the change to the server entries of one scope: Project "" is the
+	// user-level mcpServers, otherwise a Claude Code project's key. Without it, every entry named
+	// Server changes.
+	OnlyProject bool
+	Project     string
+	// DryRun computes the change (Change.Before and After) and writes nothing, no backup either.
+	DryRun bool
 }
 
 // Change is what happened to one server.
@@ -59,6 +67,10 @@ type Change struct {
 	Server     string `json:"server"`
 	Action     string `json:"action"`
 	Reason     string `json:"reason,omitempty"`
+	// Before and After are the server's entry as JSON text, before and after the change ("" when
+	// skipped). They can hold env values, so they are printed only to the user at the terminal.
+	Before string `json:"-"`
+	After  string `json:"-"`
 }
 
 // Result of Install or Uninstall.
@@ -85,6 +97,7 @@ type entry struct {
 	name     string
 	project  string // the key under "projects" (Claude Code local servers)
 	path     []jsonraw.PathElem
+	key      *jsonraw.Token // the server's name, as a key of its mcpServers object
 	obj      jsonraw.Token  // the server's object
 	command  *jsonraw.Token // its "command" value, when a string
 	argsKey  *jsonraw.Token // the "args" key
@@ -119,9 +132,18 @@ func readEntries(path, toolID string) ([]byte, []*entry, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	entries, err := parseEntries(raw, path, toolID)
+	if err != nil {
+		return nil, nil, err
+	}
+	return raw, entries, nil
+}
+
+// parseEntries finds the servers in a config file's bytes, in file order.
+func parseEntries(raw []byte, path, toolID string) ([]*entry, error) {
 	invalid := fmt.Errorf("%s is not valid JSON; not changed", path)
 	if !json.Valid(raw) {
-		return nil, nil, invalid
+		return nil, invalid
 	}
 	isServer := func(p []jsonraw.PathElem) bool {
 		if len(p) < 2 || !p[len(p)-1].Obj {
@@ -137,9 +159,18 @@ func readEntries(path, toolID string) ([]byte, []*entry, error) {
 	var toks []jsonraw.Token
 	byPath := map[string]*entry{}
 	var order []*entry
-	err = jsonraw.Walk(raw, func(t jsonraw.Token) {
+	keys := map[string]jsonraw.Token{}
+	err := jsonraw.Walk(raw, func(t jsonraw.Token) {
 		tc := t
 		tc.Path = append([]jsonraw.PathElem(nil), t.Path...)
+		if t.IsKey {
+			if k, err := jsonraw.DecodeString(raw[t.Start:t.End]); err == nil {
+				kp := append(append([]jsonraw.PathElem(nil), tc.Path...), jsonraw.PathElem{Key: k, Obj: true})
+				if isServer(kp) {
+					keys[jsonraw.PathString(kp)] = tc
+				}
+			}
+		}
 		if t.Kind == jsonraw.Object && isServer(tc.Path) {
 			e := &entry{name: tc.Path[len(tc.Path)-1].Key, path: tc.Path, obj: tc}
 			if len(tc.Path) == 4 {
@@ -154,7 +185,12 @@ func readEntries(path, toolID string) ([]byte, []*entry, error) {
 		}
 	})
 	if err != nil {
-		return nil, nil, invalid
+		return nil, invalid
+	}
+	for _, e := range order {
+		if k, ok := keys[jsonraw.PathString(e.path)]; ok {
+			e.key = &k
+		}
 	}
 	for _, t := range toks {
 		for n := len(t.Path); n >= 2; n-- {
@@ -171,7 +207,7 @@ func readEntries(path, toolID string) ([]byte, []*entry, error) {
 			e.decoded = rawEntry{}
 		}
 	}
-	return raw, order, nil
+	return order, nil
 }
 
 // attach records a token of server e that install or uninstall edits. rel is the token's path
@@ -327,13 +363,23 @@ func edit(opt Options, fn func(raw []byte, e *entry, edits *[]jsonraw.Edit) (act
 	var res Result
 	var edits []jsonraw.Edit
 	found := false
+	var changed []*entry
 	for _, e := range entries {
 		if !opt.All && e.name != opt.Server {
 			continue
 		}
+		if opt.OnlyProject && !sameProject(e.project, opt.Project) {
+			continue
+		}
 		found = true
+		n := len(edits)
 		action, reason := fn(raw, e, &edits)
 		res.Changes = append(res.Changes, Change{ToolID: opt.ToolID, ConfigPath: path, Project: e.project, Server: e.name, Action: action, Reason: reason})
+		if len(edits) > n {
+			changed = append(changed, e)
+		} else {
+			changed = append(changed, nil)
+		}
 	}
 	if !found && !opt.All {
 		return res, fmt.Errorf("no server named %q in %s", opt.Server, path)
@@ -344,6 +390,16 @@ func edit(opt Options, fn func(raw []byte, e *entry, edits *[]jsonraw.Edit) (act
 	out := jsonraw.Splice(raw, edits)
 	if !json.Valid(out) {
 		return Result{}, fmt.Errorf("%s: the rewritten config would not be valid JSON; not changed", path)
+	}
+	after := entryTexts(out, path, opt.ToolID)
+	for i, e := range changed {
+		if e != nil {
+			res.Changes[i].Before = string(raw[e.obj.Start:e.obj.End])
+			res.Changes[i].After = after[jsonraw.PathString(e.path)]
+		}
+	}
+	if opt.DryRun {
+		return res, nil
 	}
 	now := time.Now
 	if opt.Now != nil {
