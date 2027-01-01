@@ -499,7 +499,8 @@ def test_query_count_does_not_grow_with_data(client, org, agent, app_engine):
     for _ in range(3):
         enroll(client, owner, org_id, name="extra")
     assert (measure(detail), measure(summary)) == small
-    assert small[0] <= 10 and small[1] <= 10
+    # 11: one constant query for the fix states (remediation_state) on each row.
+    assert small[0] <= 11 and small[1] <= 11
 
 
 def test_local_only_tool_has_no_egress(client, org, agent):
