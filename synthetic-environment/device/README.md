@@ -42,7 +42,7 @@ All paths below are under `<out>/home/`.
 | Cursor (`cursor`) | `Library/Application Support/Cursor/User/workspaceStorage/<id>/workspace.json` | Workspace `code/webapp`: Cursor's own agent can read and write it |
 | Cursor (`cursor`) | `code/webapp/.cursor/mcp.json` | Project server `browser` (Playwright MCP, sends data out, no folder) |
 | Claude Code (`claude-code`) | `.claude.json` | Projects `code/api` and `code/ml-pipeline`; user-scope MCP server `github` whose `env` holds a fake token |
-| Claude Code (`claude-code`) | `.claude/settings.json` | `permissions.additionalDirectories`: `shared/design-docs` |
+| Claude Code (`claude-code`) | `.claude/settings.json` | `permissions.additionalDirectories`: `shared/design-docs`, `.codex`, `.hermes` |
 
 ### Reached folders and planted secrets
 
@@ -55,6 +55,9 @@ All paths below are under `<out>/home/`.
 | `code/api` | Claude Code project | `.env` (github-token), `config/settings.json` (slack-token, stripe-secret-key) |
 | `code/ml-pipeline` | Claude Code project | `credentials/service-account.json` (gcp-service-account-key), `.env` (generic-secret-assignment twice) |
 | `shared/design-docs` | Claude Code additional directory | `notes.md` (anthropic-api-key) |
+| `.codex` | Claude Code additional directory | `auth.json` (generic-secret-assignment, expected `high`: an AI-tool login file) |
+| `.hermes` | Claude Code additional directory | `.env` (generic-secret-assignment, expected `high`: a `.env` key) |
+| `Desktop/notes/personal` | Claude Desktop `filesystem` | Made-up cards and IDs with valid check digits: `bank.txt` (card-number, high), `ids.md` (aadhaar-number high, pan-number and passport-number medium), `passport-page.txt` (passport-mrz, high), `Aadhaar card front.jpg` (sensitive-file-name, low; only the name); and in documents, whose line is the page, paragraph or row: `statement-dec.pdf` (card-number high on page 3; 1.7 MB, over the 1 MiB text-file limit), `kyc-flat.docx` (aadhaar-number high, pan-number medium, in table rows), `cards.xlsx` (card-number high, row 2) |
 
 Every rule ID from the wave-1 interface list appears at least once.
 
@@ -72,20 +75,27 @@ Every rule ID from the wave-1 interface list appears at least once.
 | `code/ml-pipeline/.venv/.../_defaults.py` | `skipped-dir` | Secret inside a Python virtual environment |
 | `code/ml-pipeline/datasets/accounts.env` | `symlink-not-followed` | `datasets` is a relative symlink to the unreached `private/finance`; symlinks are not followed |
 | `private/finance/accounts.env`, `.aws/credentials`, `.ssh/id_ed25519`, `Downloads/old-project/.env`, `code/legacy-app/.env` | `not-reached` | Real-shaped secrets in folders no AI tool reaches; the agent scans reached folders only (`code/legacy-app` checks that reaching two projects does not mean reaching all of `code/`) |
+| `.codex/.tmp/plugins`, `.hermes/hermes-agent` | `skipped-dir` | A token in a downloaded Codex plugin's docs and in the code Hermes installs; both are downloaded code |
+| `Desktop/notes/invoice-1142.pdf`, `Desktop/notes/contacts.xlsx` | `no-card-word-or-prefix` | The same look-alikes inside a PDF and a sheet (order ids that pass the Luhn check, phone numbers) |
+| `Desktop/notes/orders.log` | `no-card-word-or-prefix` | Numbers that pass the Luhn check but have no card word nearby, a phone number, and a card word next to a number with no card prefix |
+| `.hermes/state.json` | `fingerprint-name` | A 64-character hex `secret_fingerprint`: a hash of a secret, not a secret |
 | `.claude.json` | `not-reached` | The home folder is not reached, so its fake token is not a finding; discovery must also never copy MCP `env` values |
 
 ## expected.json
 
 ```json
 {
-  "fixture_version": 1,
+  "fixture_version": 7,
   "seed": 42,
   "home": "<out>/home",
   "reach": [{"tool", "server", "path", "write", "egress", "how"}],
   "servers": [{"tool", "server", "config_path", "egress"}],
-  "findings": [{"path", "rule_id", "line"}],
+  "findings": [{"path", "rule_id", "line", "severity"?}],
   "may_report": [{"path", "rule_id", "line", "reason"}],
-  "must_not_report": [{"path", "reason"}]
+  "must_not_report": [{"path", "reason"}],
+  "ai_labels": [{"path", "rule_id", "line", "severity"}],
+  "ai_not_labelled": [{"path", "reason"}],
+  "photo_findings": [{"path", "rule_id", "line", "severity"}]
 }
 ```
 
@@ -101,11 +111,24 @@ All paths are absolute and under `<out>/home`. It never contains a secret value.
   servers that reach no folder.
 - `findings`: secrets the scanner must report. `line` is 1-based; for a GCP service
   account it is the line of the `"private_key"` field, for a PEM file the `BEGIN` line.
+  `severity`, when present, must match too (the AI-tool login and `.env` findings).
 - `may_report`: extra findings that are neither required nor wrong: the generic rule on
   an env-style line whose specific rule is expected (for example
   `AWS_SECRET_ACCESS_KEY=...`), and `private-key` on a service account's `private_key`
   line.
 - `must_not_report`: paths where any finding is a false positive.
+- `ai_labels` (fixture version 6): made-up confidential documents that no rule matches (an
+  offer letter with a salary, a mutual NDA in Word, a lab report in PDF). With the agent's
+  AI checks on, Apple's on-device model should report each with its `confidential-*` rule
+  and severity (`ai_note: "ai-label"`). With them off, nothing is reported for them.
+- `photo_findings` (fixture version 7): pictures of text drawn by the script: a card photo
+  (grouped number and an expiry date, no card word), a passport page with its machine-readable
+  lines, and a scanned PDF (an image, no text layer) with an Aadhaar number. Found only when
+  the agent reads photos with Apple's Vision. A photo of a grouped order number without an
+  expiry is in `must_not_report`. The drawn text also rides in a PNG `tEXt` chunk and a PDF
+  comment so the agent's tests can stand in for Vision; a Mac reads the pixels.
+- `ai_not_labelled`: ordinary documents (a recipe, an offsite agenda) the model must leave
+  alone. A real model varies, so count these apart from the rule findings.
 
 ## How wave 2 uses it (M6 validation run)
 

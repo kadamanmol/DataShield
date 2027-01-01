@@ -53,6 +53,16 @@ export function setToken(token: string, expiresInSeconds: number, now: number = 
   notify();
 }
 
+/**
+ * Whether a token that has not expired is stored. Reads only: it never clears an expired
+ * token or notifies listeners, so it is safe as a useSyncExternalStore snapshot, which React
+ * calls while rendering (getToken would clear the token and update RequireAuth mid-render).
+ */
+export function hasValidToken(now: number = Date.now()): boolean {
+  const session = current ?? load();
+  return session !== null && session.expiresAt - EXPIRY_MARGIN_MS > now;
+}
+
 export function getToken(now: number = Date.now()): string | null {
   const session = current ?? load();
   if (!session) return null;

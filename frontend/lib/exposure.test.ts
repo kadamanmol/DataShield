@@ -1,10 +1,42 @@
 import { describe, expect, it } from "vitest";
 
-import { deviceExposureHref, howLabel, isWorstCase, ruleName, serverLabel, toolName } from "./exposure";
+import {
+  aiChecksOffReason,
+  aiNoteLabel,
+  deviceExposureHref,
+  howLabel,
+  isNameOnly,
+  lineLabel,
+  isPersonalDocument,
+  isWorstCase,
+  ruleName,
+  serverLabel,
+  toolName,
+} from "./exposure";
 import type { ExposureFinding } from "./types";
 
+describe("personal documents", () => {
+  it("marks card and ID rules, and file-name hints as name only", () => {
+    expect(isPersonalDocument("card-number")).toBe(true);
+    expect(isPersonalDocument("sensitive-file-name")).toBe(true);
+    expect(isPersonalDocument("github-token")).toBe(false);
+    expect(isNameOnly("sensitive-file-name")).toBe(true);
+    expect(isNameOnly("card-number")).toBe(false);
+  });
+
+  it("says page, paragraph or row for PDF, Word and Excel files", () => {
+    const at = (path: string, line: number | null, rule_id = "card-number") => lineLabel({ path, line, rule_id });
+    expect(at("/Users/a/Documents/statement.PDF", 2)).toBe("page 2");
+    expect(at("/Users/a/kyc.docx", 3)).toBe("paragraph 3");
+    expect(at("/Users/a/cards.xlsx", 5)).toBe("row 5");
+    expect(at("/Users/a/.env", 7)).toBe("7");
+    expect(at("/Users/a/notes", null)).toBe("—");
+    expect(at("/Users/a/Aadhaar.pdf", 1, "sensitive-file-name")).toBe("name only");
+  });
+});
+
 describe("exposure labels", () => {
-  it("names all ten scanner rules in plain language", () => {
+  it("names all sixteen scanner rules in plain language", () => {
     const ids = [
       "aws-access-key-id",
       "aws-secret-access-key",
@@ -16,6 +48,12 @@ describe("exposure labels", () => {
       "private-key",
       "gcp-service-account-key",
       "generic-secret-assignment",
+      "card-number",
+      "aadhaar-number",
+      "passport-mrz",
+      "pan-number",
+      "passport-number",
+      "sensitive-file-name",
     ];
     const names = ids.map(ruleName);
     expect(names).toEqual([
@@ -29,6 +67,12 @@ describe("exposure labels", () => {
       "Private key (PEM)",
       "Google Cloud service account key",
       "Password, token or secret in a settings file",
+      "Payment card number",
+      "Aadhaar number",
+      "Passport page (machine-readable lines)",
+      "PAN number",
+      "Passport number",
+      "File named like an ID or card document",
     ]);
   });
 
@@ -70,5 +114,23 @@ describe("exposure labels", () => {
 
   it("builds encoded device exposure links", () => {
     expect(deviceExposureHref("o 1", "d/2")).toBe("/orgs/o%201/devices/d%2F2/exposure");
+  });
+
+  it("labels the on-device AI's notes and its status", () => {
+    expect(aiNoteLabel("ai-label")).toBe("Found by AI");
+    expect(aiNoteLabel("likely-example")).toBe("AI: likely an example");
+    expect(aiNoteLabel(null)).toBeNull();
+    expect(aiNoteLabel("something-new")).toBeNull();
+    expect(aiChecksOffReason("on")).toBeNull();
+    expect(aiChecksOffReason(null)).toBeNull();
+    expect(aiChecksOffReason(undefined)).toBeNull();
+    expect(aiChecksOffReason("off-settings")).toContain('"ai": false');
+    expect(aiChecksOffReason("off-something-new")).toContain("rules alone");
+    expect(ruleName("confidential-hr")).toBe("HR document");
+  });
+
+  it("says a finding in a photo is in the photo", () => {
+    expect(lineLabel({ rule_id: "card-number", path: "/Users/a/Desktop/IMG_2041.HEIC", line: 1 })).toBe("photo");
+    expect(lineLabel({ rule_id: "aadhaar-number", path: "/Users/a/scan.pdf", line: 1 })).toBe("page 1");
   });
 });

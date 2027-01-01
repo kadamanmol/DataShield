@@ -58,6 +58,14 @@ jobs:
         run: go test -count=1 -timeout 5m ./...
         env: {DATASHIELD_KEYCHAIN_TEST: "1"}
       - run: make build-macos
+      - name: Photo reader (Swift helper) builds
+        run: swift build -c release --package-path vision
+      # Apple's Vision reading the fake home's drawn card, passport page and scanned PDF.
+      # Informational for now: a miss shows in the log without failing the job.
+      - name: Photo reader reads the fake home's pictures
+        continue-on-error: true
+        run: go test -count=1 -v -run TestRealVisionFixture ./internal/secrets
+        env: {DATASHIELD_VISION_HELPER: "${{ github.workspace }}/data-plane/agent/vision/.build/release/datashield-vision"}
       - run: sh -n packaging/macos/install.sh && plutil -lint packaging/macos/dev.datashield.agent.plist
 
   frontend:

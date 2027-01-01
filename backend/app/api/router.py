@@ -4,6 +4,7 @@ from app.auth.router import router as auth_router
 from app.devices.findings_router import router as device_findings_router
 from app.devices.router import admin_router as device_admin_router
 from app.devices.router import agent_router as device_agent_router
+from app.explain.router import router as explain_router
 from app.exposure.router import router as exposure_router
 from app.organizations.router import router as organizations_router
 
@@ -14,3 +15,4 @@ api_router.include_router(device_admin_router)
 api_router.include_router(device_agent_router)
 api_router.include_router(device_findings_router)
 api_router.include_router(exposure_router)
+api_router.include_router(explain_router)

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"datashield/agent/internal/client"
+	"datashield/agent/internal/config"
 	"datashield/agent/internal/discovery"
 	"datashield/agent/internal/keystore"
 	"datashield/agent/internal/secrets"
@@ -319,5 +320,46 @@ func TestRealDiscoveryAndScanMatchContract(t *testing.T) {
 	_, _, bodies, _ := st.srv.Snapshot()
 	if bytes.Contains(bodies[0], []byte(fake)) || bytes.Contains(bodies[0], []byte("Z7qZ7q")) {
 		t.Fatal("the secret value was uploaded")
+	}
+}
+
+func TestScanPassesHomeAndSkipSettings(t *testing.T) {
+	st := newScanSetup(t)
+	var got secrets.Options
+	st.s.Settings = config.ScanSettings{SkipDirs: []string{"vendor"}}
+	st.s.ScanFiles = func(_ context.Context, _ []string, opt secrets.Options) ([]secrets.Finding, error) {
+		got = opt
+		opt.OnSkip("/h/.cache/uv", secrets.SkipDownloaded)
+		opt.OnSkip("/h/projects/.git", secrets.SkipHousekeeping)
+		opt.OnSkip("/h/projects/vendor", secrets.SkipCustom)
+		return nil, nil
+	}
+	out, err := st.s.Once(context.Background(), ScanOptions{DryRun: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Home != "/h" || got.SkipDirs != nil || len(got.ExtraSkipDirs) != 1 || got.ExtraSkipDirs[0] != "vendor" {
+		t.Fatalf("options %+v", got)
+	}
+	if len(out.Skipped) != 3 || out.SkippedCount(secrets.SkipDownloaded) != 1 || out.SkippedCount(secrets.SkipCustom) != 1 {
+		t.Fatalf("skipped %+v", out.Skipped)
+	}
+
+	st.s.Settings.NoDefaultSkips = true
+	if _, err := st.s.Once(context.Background(), ScanOptions{DryRun: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got.SkipDirs == nil || len(got.SkipDirs) != 0 {
+		t.Fatalf("no_default_skips: SkipDirs %v, want empty and not nil", got.SkipDirs)
+	}
+	if got.SkipDocuments {
+		t.Fatal("documents skipped without skip_documents")
+	}
+	st.s.Settings.SkipDocuments = true
+	if _, err := st.s.Once(context.Background(), ScanOptions{DryRun: true}); err != nil {
+		t.Fatal(err)
+	}
+	if !got.SkipDocuments {
+		t.Fatal("skip_documents not passed to the scan")
 	}
 }

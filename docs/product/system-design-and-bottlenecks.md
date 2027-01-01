@@ -540,7 +540,7 @@ EOF
 python3 /tmp/ds-compare.py /tmp/ds-scan.json /tmp/ds-fixture/expected.json
 ```
 
-It should print “Secrets found: 17 of 17” and “Folders found: 7 of 7”, with no misses or false alarms. Build the fake folder into a new path each time: the script refuses a folder that isn’t empty.
+It should print “Secrets found: 30 of 30” and “Folders found: 9 of 9” (the fake home gained made-up cards and IDs on Dec 30, and PDF, Word and Excel files holding them on Jan 1), with no misses or false alarms. Build the fake folder into a new path each time: the script refuses a folder that isn’t empty.
 
 ### 8. Enroll your Mac
 

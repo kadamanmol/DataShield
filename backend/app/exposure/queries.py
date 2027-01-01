@@ -298,6 +298,7 @@ def load_device_model(
             Finding.first_seen_at.label("first_seen_at"),
             Finding.last_seen_at.label("last_seen_at"),
             Finding.details["line"].astext.cast(Integer).label("line"),
+            Finding.details["ai_note"].astext.label("ai_note"),
             case((risk, Finding.details), else_=None).label("risk_details"),
             Finding.accessor_id.label("accessor_id"),
             Asset.id.label("asset_id"),
@@ -398,7 +399,16 @@ def device_exposure(
     # Open ones always (for the counts), plus whatever the filter asks for.
     wanted = set(STATUS_FILTER[status]) | {"open"}
     model = load_device_model(db, org_id, device.id, wanted, cutoff)
-    return _assemble(device, last_upload, model, status)
+    out = _assemble(device, last_upload, model, status)
+    out.ai_checks = db.execute(
+        select(DeviceUploadBatch.counts["ai_checks"].astext)
+        .where(
+            DeviceUploadBatch.organization_id == org_id, DeviceUploadBatch.device_id == device.id
+        )
+        .order_by(DeviceUploadBatch.received_at.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+    return out
 
 
 def _risk_out(row: Any, graph: DeviceGraph) -> RiskOut:
@@ -470,6 +480,7 @@ def _assemble(
                 if row.parent_id is None
                 else shown(row.parent_path, row.parent_key),
                 status=row.status,
+                ai_note=row.ai_note if row.ai_note in ("likely-example", "ai-label") else None,
                 first_seen_at=row.first_seen_at,
                 last_seen_at=row.last_seen_at,
                 reachable_by=graph.reachable_by(over),

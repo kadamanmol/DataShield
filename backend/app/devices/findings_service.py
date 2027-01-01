@@ -304,7 +304,11 @@ def ingest(
                 "severity": f.severity,
                 "status": "open",
                 "asset_key": fkey,
-                "details": {"fingerprint": f.fingerprint, "line": f.line},
+                "details": {
+                    "fingerprint": f.fingerprint,
+                    "line": f.line,
+                    **({"ai_note": f.ai_note} if f.ai_note else {}),
+                },
                 "dedup_key": dkey,
             },
         )
@@ -375,7 +379,11 @@ def ingest(
             scan_started_at=body.scan_started_at,
             scan_finished_at=body.scan_finished_at,
             complete=body.complete,
-            counts=counts.model_dump(),
+            # ai_checks rides along with the counts; the response model ignores it.
+            counts={
+                **counts.model_dump(),
+                **({"ai_checks": body.ai_checks} if body.ai_checks else {}),
+            },
         )
         .on_conflict_do_nothing(constraint="uq_device_upload_batches_device_batch")
         .returning(DeviceUploadBatch.id)

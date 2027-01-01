@@ -9,9 +9,11 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -90,14 +92,16 @@ class BuildFixtureTest(unittest.TestCase):
 
     def test_expected_json_shape(self) -> None:
         exp = json.loads(self.expected_text)
-        self.assertEqual(exp["fixture_version"], 1)
+        self.assertEqual(exp["fixture_version"], 7)
         for key in ("reach", "servers", "findings", "may_report", "must_not_report"):
             self.assertIsInstance(exp[key], list, key)
         for r in exp["reach"]:
             self.assertEqual(set(r), {"tool", "server", "path", "write", "egress", "how"}, r)
             self.assertIn(r["tool"], build_fixture.TOOL_IDS)
         for f in exp["findings"]:
-            self.assertEqual(set(f), {"path", "rule_id", "line"})
+            self.assertLessEqual({"path", "rule_id", "line"}, set(f))
+            self.assertLessEqual(set(f), {"path", "rule_id", "line", "severity"})
+            self.assertIn(f.get("severity", "high"), ("high", "medium", "low"))
             self.assertIn(f["rule_id"], build_fixture.RULE_IDS)
             self.assertGreaterEqual(f["line"], 1)
         self.assertEqual({r["tool"] for r in exp["reach"]}, set(build_fixture.TOOL_IDS))
@@ -127,8 +131,16 @@ class BuildFixtureTest(unittest.TestCase):
 
     def test_finding_lines_hold_a_generated_secret(self) -> None:
         for f in self.expected["findings"]:
-            lines = Path(f["path"]).read_text(encoding="utf-8").split("\n")
+            if f["rule_id"] == "sensitive-file-name":  # only the file name is read
+                self.assertRegex(Path(f["path"]).name.lower(), "aadhaar|passport|pan card")
+                continue
+            if f["path"].endswith((".pdf", ".docx", ".xlsx")):  # page, paragraph or row
+                lines = build_fixture.document_units(f["path"])
+            else:
+                lines = Path(f["path"]).read_text(encoding="utf-8").split("\n")
             line = lines[f["line"] - 1]
+            if f["rule_id"] in ("card-number", "aadhaar-number"):  # printed in groups
+                line = line.replace(" ", "")
             if f["rule_id"] == "private-key":
                 self.assertRegex(line, r"^-----BEGIN [A-Z ]*PRIVATE" + " KEY-----$")
             else:
@@ -192,6 +204,32 @@ class BuildFixtureTest(unittest.TestCase):
         reached = [r["path"] + os.sep for r in self.expected["reach"]]
         for path in by_reason["not-reached"]:
             self.assertFalse(any(path.startswith(r) for r in reached), path)
+
+
+class DocumentsTest(unittest.TestCase):
+    """The PDF, Word and Excel helpers write files that read back as written."""
+
+    def test_round_trip(self) -> None:
+        tmp = Path(tempfile.mkdtemp(prefix="ds-docs-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        pdf, docx, xlsx = tmp / "a.pdf", tmp / "b.docx", tmp / "c.xlsx"
+        pdf.write_bytes(build_fixture.pdf_bytes([["one (a)", "two"], ["back\\slash"]]))
+        docx.write_bytes(build_fixture.docx_bytes(["Title & more", ["Cell", "<1>"]]))
+        xlsx.write_bytes(build_fixture.xlsx_bytes([["Head", "Other"], ["x", "Head"]]))
+        self.assertEqual(build_fixture.document_units(str(pdf)), ["one (a) two", "back\\slash"])
+        self.assertEqual(build_fixture.document_units(str(docx)), ["Title &amp; more", "Cell | &lt;1&gt;"])
+        self.assertEqual(build_fixture.document_units(str(xlsx)), ["Head | Other", "x | Head"])
+        self.assertTrue(pdf.read_bytes().startswith(b"%PDF-1.4"))
+        with zipfile.ZipFile(docx) as z:
+            self.assertIsNone(z.testzip())
+
+    def test_large_statement_is_over_the_text_limit(self) -> None:
+        tmp = Path(tempfile.mkdtemp(prefix="ds-fx-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        exp, _ = build_fixture.build(tmp, seed=3)
+        docs = [f for f in exp["findings"] if f["path"].endswith(".pdf")]
+        self.assertTrue(docs)
+        self.assertTrue(any(os.path.getsize(f["path"]) > build_fixture.MAX_FILE_BYTES for f in docs))
 
 
 class CommittedFilesTest(unittest.TestCase):

@@ -19,6 +19,49 @@ type Config struct {
 	DeviceID       string `json:"device_id"`
 	CredentialID   string `json:"credential_id"`
 	OrganizationID string `json:"organization_id"`
+	// Scan changes which folders a scan skips. It is optional and set by hand.
+	Scan *ScanSettings `json:"scan,omitempty"`
+	// AI, when false, turns off the on-device AI checks (confidential documents and the
+	// review of unclear secrets). They are on when the Mac can run Apple's model.
+	AI *bool `json:"ai,omitempty"`
+}
+
+// ScanSettings is the optional "scan" section of the settings file.
+type ScanSettings struct {
+	// SkipDirs are skipped as well as the default folders: a folder name ("vendor") or the
+	// end of a path ("Library/Containers/com.example.app").
+	SkipDirs []string `json:"skip_dirs,omitempty"`
+	// NoDefaultSkips scans the default folders too (downloaded code, .git and so on).
+	NoDefaultSkips bool `json:"no_default_skips,omitempty"`
+	// SkipDocuments stops reading the text of PDF, Word and Excel files.
+	SkipDocuments bool `json:"skip_documents,omitempty"`
+	// SkipPhotos stops reading the text in photos and scanned PDFs (their names are still
+	// checked).
+	SkipPhotos bool `json:"skip_photos,omitempty"`
+	// AIOff is copied from the top-level "ai": false.
+	AIOff bool `json:"-"`
+}
+
+// LoadScanSettings reads only the "scan" section, so a dry run works on a device that is not
+// enrolled. A missing file gives empty settings.
+func LoadScanSettings(path string) (ScanSettings, error) {
+	raw, err := os.ReadFile(path) // #nosec G304 -- path is the agent's own settings file
+	if errors.Is(err, os.ErrNotExist) {
+		return ScanSettings{}, nil
+	}
+	if err != nil {
+		return ScanSettings{}, err
+	}
+	var c Config
+	if err := json.Unmarshal(raw, &c); err != nil {
+		return ScanSettings{}, fmt.Errorf("settings file %s is not valid: %w", path, err)
+	}
+	var out ScanSettings
+	if c.Scan != nil {
+		out = *c.Scan
+	}
+	out.AIOff = c.AI != nil && !*c.AI
+	return out, nil
 }
 
 // ErrNotEnrolled means there is no settings file yet.

@@ -1,6 +1,7 @@
 """Application settings. Fails closed on weak configuration outside development."""
 
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -32,6 +33,13 @@ class Settings(BaseSettings):
     device_token_leeway_seconds: int = 30
     device_enroll_rate_limit_per_minute: int = 10
 
+    # Plain-language explanations of findings (app.explain). "none" uses built-in wording;
+    # "anthropic" has a hosted model rewrite it from finding details only (never file text).
+    explain_provider: Literal["none", "anthropic"] = "none"
+    explain_api_key: SecretStr | None = None
+    explain_model: str = "claude-opus-5-6"
+    explain_timeout_seconds: float = 20.0
+
     allow_self_registration: bool = True
     cors_origins: str = "http://localhost:3000"  # comma-separated
 
@@ -45,6 +53,10 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _reject_weak_production_config(self) -> "Settings":
+        if self.explain_provider == "anthropic" and not (
+            self.explain_api_key and self.explain_api_key.get_secret_value()
+        ):
+            raise ValueError("EXPLAIN_API_KEY is required when EXPLAIN_PROVIDER is anthropic")
         if self.is_production:
             secret = self.jwt_secret.get_secret_value()
             if len(secret) < 32 or secret.startswith("change-me"):

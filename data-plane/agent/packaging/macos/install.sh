@@ -22,7 +22,7 @@ stop_agent() {
 
 if [ "${1:-}" = "--uninstall" ]; then
   stop_agent
-  rm -f -- "$PLIST" "$AGENT"
+  rm -f -- "$PLIST" "$AGENT" "$BIN_DIR/datashield-vision" "$BIN_DIR/datashield-ml"
   echo "DataShield agent removed."
   exit 0
 fi
@@ -36,6 +36,14 @@ cp "$SRC" "$AGENT"
 chmod 755 "$AGENT"
 # Unsigned builds: clear the download quarantine flag on this copy only.
 xattr -d com.apple.quarantine "$AGENT" 2>/dev/null || true
+# The optional helpers (photo text reader, on-device model), when built next to the agent.
+for helper in datashield-vision datashield-ml; do
+  if [ -x "$(dirname "$SRC")/$helper" ]; then
+    cp "$(dirname "$SRC")/$helper" "$BIN_DIR/$helper"
+    chmod 755 "$BIN_DIR/$helper"
+    xattr -d com.apple.quarantine "$BIN_DIR/$helper" 2>/dev/null || true
+  fi
+done
 
 if ! "$AGENT" status | grep -q "^Device:"; then
   echo "This Mac is not enrolled yet. Run: \"$AGENT\" enroll --server URL --token TOKEN" >&2

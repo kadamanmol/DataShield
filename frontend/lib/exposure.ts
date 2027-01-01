@@ -22,7 +22,105 @@ const RULE_NAMES: Record<string, string> = {
   "private-key": "Private key (PEM)",
   "gcp-service-account-key": "Google Cloud service account key",
   "generic-secret-assignment": "Password, token or secret in a settings file",
+  "card-number": "Payment card number",
+  "aadhaar-number": "Aadhaar number",
+  "passport-mrz": "Passport page (machine-readable lines)",
+  "pan-number": "PAN number",
+  "passport-number": "Passport number",
+  "sensitive-file-name": "File named like an ID or card document",
+  "confidential-payroll": "Payroll document",
+  "confidential-medical": "Medical document",
+  "confidential-personal-data": "List of people's personal details",
+  "confidential-legal": "Legal document",
+  "confidential-hr": "HR document",
+  "confidential-financial": "Financial document",
+  "confidential-business": "Confidential business document",
 };
+
+/** Rules that find personal documents (cards and IDs) rather than credentials. */
+const PERSONAL_DOCUMENT_RULES = new Set([
+  "card-number",
+  "aadhaar-number",
+  "passport-mrz",
+  "pan-number",
+  "passport-number",
+  "sensitive-file-name",
+]);
+
+export function isPersonalDocument(ruleId: string): boolean {
+  return PERSONAL_DOCUMENT_RULES.has(ruleId);
+}
+
+/** Confidential documents found by the on-device AI, which judges a whole file. */
+export function isWholeDocument(ruleId: string): boolean {
+  return ruleId.startsWith("confidential-");
+}
+
+/** The badge for a finding the on-device AI found or lowered, or null. */
+export function aiNoteLabel(note: string | null | undefined): string | null {
+  if (note === "ai-label") return "Found by AI";
+  if (note === "likely-example") return "AI: likely an example";
+  return null;
+}
+
+/** Why the on-device AI checks did not run on the last scan, or null when they ran or weren't reported. */
+export function aiChecksOffReason(status: string | null | undefined): string | null {
+  switch (status) {
+    case null:
+    case undefined:
+    case "on":
+      return null;
+    case "off-settings":
+      return 'they are turned off in the agent\'s settings file ("ai": false).';
+    case "off-helper-missing":
+      return "the datashield-ml helper is not installed next to the agent.";
+    case "off-not-supported":
+      return "this Mac can't run Apple's on-device model (it needs Apple silicon and macOS 26 or later).";
+    case "off-apple-intelligence":
+      return "Apple Intelligence is turned off in System Settings.";
+    case "off-model-not-ready":
+      return "Apple's on-device model was still downloading.";
+    default:
+      return "the helper failed, so the scan used its rules alone.";
+  }
+}
+
+/** File-name hints are about the file's name only; they have no meaningful line. */
+export function isNameOnly(ruleId: string): boolean {
+  return ruleId === "sensitive-file-name";
+}
+
+/**
+ * Where in the file a finding is. The agent reads the text of PDF, Word and Excel files, and
+ * for those the line is a page, a paragraph or a row.
+ */
+export function lineLabel(f: { rule_id: string; path: string; line: number | null }): string {
+  if (isNameOnly(f.rule_id)) return "name only";
+  if (isWholeDocument(f.rule_id)) return "whole file";
+  if (f.line == null) return "—";
+  const ext = f.path.toLowerCase().match(/\.([a-z]+)$/)?.[1];
+  switch (ext) {
+    case "pdf":
+      return `page ${f.line}`;
+    case "docx":
+    case "docm":
+      return `paragraph ${f.line}`;
+    case "xlsx":
+    case "xlsm":
+      return `row ${f.line}`;
+    case "jpg":
+    case "jpeg":
+    case "png":
+    case "heic":
+    case "heif":
+    case "webp":
+    case "tif":
+    case "tiff":
+      return "photo";
+    default:
+      return String(f.line);
+  }
+}
 
 /** A readable name for a scanner rule; unknown IDs are shown as they are. */
 export function ruleName(ruleId: string): string {

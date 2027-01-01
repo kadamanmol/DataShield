@@ -117,6 +117,8 @@ export interface ExposureFinding {
   first_seen_at: string;
   last_seen_at: string;
   reachable_by: ExposureAccess[];
+  /** Set when the on-device AI found the finding ("ai-label") or lowered it ("likely-example"). */
+  ai_note?: "ai-label" | "likely-example" | string | null;
 }
 
 export interface DeviceExposure {
@@ -140,6 +142,8 @@ export interface DeviceExposure {
   findings: ExposureFinding[]; // secrets only
   /** AI rule risks, filtered by the same status. Absent from an older backend. */
   risks?: ExposureRisk[];
+  /** Whether the on-device AI checks ran on the last scan: "on", "off-...", or null (not reported). */
+  ai_checks?: string | null;
 }
 
 // ------------------------------------------------ AI rules (risks)
@@ -187,4 +191,25 @@ export interface ExposureRisk {
   last_seen_at: string;
   subject: RiskSubject;
   evidence: FileRiskEvidence | FolderRiskEvidence;
+}
+
+/** Plain-language explanations of a device's open findings (GET .../explanations). */
+export interface FindingExplanation {
+  finding_id: string;
+  why: string;
+  fixes: string[];
+  source: "ai" | "standard";
+}
+
+export interface FixFirstItem {
+  finding_id: string;
+  title: string;
+  action: string;
+  severity: Severity | string;
+}
+
+export interface DeviceExplanations {
+  ai_enabled: boolean;
+  fix_first: FixFirstItem[];
+  findings: FindingExplanation[];
 }

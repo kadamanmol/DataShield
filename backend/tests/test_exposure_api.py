@@ -94,7 +94,8 @@ def test_device_exposure_shape_and_sorting(client, org, agent):
     assert r.status_code == 200, r.text
     j = r.json()
 
-    assert set(j) == {"device", "summary", "tools", "findings", "risks"}
+    assert set(j) == {"device", "summary", "tools", "findings", "risks", "ai_checks"}
+    assert j["ai_checks"] is None  # a version 1 upload says nothing about AI checks
     dev = j["device"]
     assert set(dev) == {"id", "name", "platform", "status", "last_seen_at", "last_upload_at"}
     assert (dev["id"], dev["name"], dev["platform"], dev["status"]) == (
@@ -112,15 +113,15 @@ def test_device_exposure_shape_and_sorting(client, org, agent):
         "folders": 3,
         "open_findings": 4,
         "by_severity": {"high": 2, "medium": 1, "low": 1},
-        "open_risks": 5,
-        "risks_by_severity": {"high": 4, "medium": 1, "low": 0},
+        "open_risks": 4,
+        "risks_by_severity": {"high": 4, "medium": 0, "low": 0},
     }
+    # The low finding in ~/Documents/old.txt raises no risk: only medium and high ones do.
     assert [(x["rule_id"], x["severity"], x["subject"]["path"]) for x in j["risks"]] == [
         ("AI-003", "high", f"{HOME}/projects"),
         ("AI-003", "high", f"{HOME}/projects/app"),
         ("AI-004", "high", f"{HOME}/projects/app/.env"),
         ("AI-004", "high", f"{HOME}/projects/notes/keys.txt"),
-        ("AI-004", "medium", f"{HOME}/Documents/old.txt"),
     ]
 
     assert j["tools"] == [
@@ -200,6 +201,7 @@ def test_device_exposure_shape_and_sorting(client, org, agent):
         "line",
         "folder_path",
         "status",
+        "ai_note",
         "first_seen_at",
         "last_seen_at",
         "reachable_by",
@@ -378,8 +380,8 @@ def test_device_list_counts_and_sorting(client, org, agent):
     assert (top["name"], top["platform"], top["status"]) == ("test-mac", "macos", "active")
     # Both have 4 open high risks; the tie goes to open high secret findings (2 vs 1).
     assert (top["open_risks"], top["risks_by_severity"]) == (
-        5,
-        {"high": 4, "medium": 1, "low": 0},
+        4,
+        {"high": 4, "medium": 0, "low": 0},
     )
     assert rows[1]["risks_by_severity"] == {"high": 4, "medium": 0, "low": 0}
     assert rows[2]["open_risks"] == 0
@@ -525,3 +527,53 @@ def test_server_egress_follows_the_latest_upload(client, org, agent):
         "filesystem": False,
     }
     assert desktop["egress"] is False
+
+
+def test_ai_notes_and_status_from_a_version_2_upload(client, org, agent, admin_engine):
+    """Schema version 2 carries the on-device AI's notes and whether its checks ran."""
+    owner, org_id = org
+    body = batch(
+        complete=True,
+        findings=[
+            {
+                **finding(f"{HOME}/projects/app/offer.pdf", 1, "confidential-payroll", "p", "high"),
+                "ai_note": "ai-label",
+            },
+            {
+                **finding(
+                    f"{HOME}/projects/app/a.yaml", 4, "generic-secret-assignment", "g", "low"
+                ),
+                "ai_note": "likely-example",
+            },
+            finding(f"{HOME}/projects/app/.env", 2, "aws-access-key-id", "k", "medium"),
+        ],
+    )
+    body["schema_version"] = 2
+    body["ai_checks"] = "on"
+    r = upload(client, agent, body)
+    assert r.status_code == 200, r.text
+    assert "ai_checks" not in r.json()["counts"]
+
+    j = exposure(client, owner, org_id, agent.device_id).json()
+    assert j["ai_checks"] == "on"
+    notes = {f["rule_id"]: f["ai_note"] for f in j["findings"]}
+    assert notes == {
+        "confidential-payroll": "ai-label",
+        "generic-secret-assignment": "likely-example",
+        "aws-access-key-id": None,
+    }
+
+    # The next scan had the checks off: the status follows the latest upload.
+    body2 = batch(complete=True, findings=body["findings"][2:])
+    body2["schema_version"] = 2
+    body2["ai_checks"] = "off-apple-intelligence"
+    assert upload(client, agent, body2).status_code == 200
+    j = exposure(client, owner, org_id, agent.device_id).json()
+    assert j["ai_checks"] == "off-apple-intelligence"
+    assert [f["rule_id"] for f in j["findings"]] == ["aws-access-key-id"]
+
+
+def test_version_1_upload_with_ai_fields_is_rejected(client, org, agent):
+    body = batch()
+    body["ai_checks"] = "on"
+    assert upload(client, agent, body).status_code == 422

@@ -9,14 +9,18 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"strings"
 	"text/tabwriter"
 	"time"
 
+	"datashield/agent/internal/ai"
 	"datashield/agent/internal/client"
+	"datashield/agent/internal/config"
 	"datashield/agent/internal/discovery"
 	"datashield/agent/internal/keystore"
 	"datashield/agent/internal/runner"
+	"datashield/agent/internal/secrets"
 	"datashield/agent/internal/upload"
 )
 
@@ -49,7 +53,13 @@ func envFlags(fs *flag.FlagSet) func() (discovery.Env, error) {
 				return discovery.Env{}, err
 			}
 		}
-		return discovery.Env{Home: h, ProjectDirs: projects}, nil
+		// An absolute home folder, so a relative --home matches the absolute paths that
+		// discovery reports (the scanner's home-relative skips and severities rely on it).
+		abs, err := filepath.Abs(h)
+		if err != nil {
+			return discovery.Env{}, err
+		}
+		return discovery.Env{Home: abs, ProjectDirs: projects}, nil
 	}
 }
 
@@ -92,6 +102,7 @@ type scanJSON struct {
 	Summary      upload.Summary           `json:"summary"`
 	Upload       *client.FindingsResponse `json:"upload,omitempty"`
 	Batch        *upload.Batch            `json:"batch,omitempty"`
+	Skipped      []runner.SkippedDir      `json:"skipped_dirs,omitempty"`
 }
 
 func cmdScan(ctx context.Context, args []string, stdout, stderr io.Writer) error {
@@ -110,7 +121,11 @@ func cmdScan(ctx context.Context, args []string, stdout, stderr io.Writer) error
 		return err
 	}
 	log := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
-	s := &runner.Scanner{Env: e, Keys: fingerprintKeys(), Log: log}
+	settings, err := scanSettings()
+	if err != nil {
+		return err
+	}
+	s := &runner.Scanner{Env: e, Keys: fingerprintKeys(), Log: log, Settings: settings, AICachePath: aiCachePath(), PhotoCachePath: cacheFile("photo-cache.json")}
 	if !*dryRun {
 		cfg, ks, err := load()
 		if err != nil {
@@ -134,7 +149,7 @@ func cmdScan(ctx context.Context, args []string, stdout, stderr io.Writer) error
 		return err
 	}
 	if *asJSON {
-		j := scanJSON{DryRun: *dryRun, TemporaryKey: out.TemporaryKey, Summary: out.Prepared.Summary}
+		j := scanJSON{DryRun: *dryRun, TemporaryKey: out.TemporaryKey, Summary: out.Prepared.Summary, Skipped: out.Skipped}
 		if out.Result != nil {
 			j.Upload = &out.Result.Response
 		}
@@ -147,6 +162,22 @@ func cmdScan(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	}
 	printSummary(stdout, out, *dryRun)
 	return nil
+}
+
+func folders(n int) string {
+	if n == 1 {
+		return "1 folder"
+	}
+	return fmt.Sprintf("%d folders", n)
+}
+
+// scanSettings reads the optional "scan" section of the settings file.
+func scanSettings() (config.ScanSettings, error) {
+	path, err := config.DefaultPath()
+	if err != nil {
+		return config.ScanSettings{}, nil
+	}
+	return config.LoadScanSettings(path)
 }
 
 // printSummary writes counts only: never a secret value, a fingerprint or a path.
@@ -167,6 +198,17 @@ func printSummary(w io.Writer, out runner.ScanOutcome, dryRun bool) {
 		_ = tw.Flush()
 		fmt.Fprintln(w)
 	}
+	fmt.Fprintln(w, aiLine(out))
+	fmt.Fprintln(w, photoLine(out))
+	if n := out.PhotoLibraryCount(); n > 0 {
+		fmt.Fprintf(w, "Skipped the Photos library: %d photos there were not checked.\n", n)
+	}
+	if n := out.SkippedCount(secrets.SkipDownloaded); n > 0 {
+		fmt.Fprintf(w, "Skipped %s of downloaded code (packages, caches, editor extensions, SDKs).\n", folders(n))
+	}
+	if n := out.SkippedCount(secrets.SkipCustom); n > 0 {
+		fmt.Fprintf(w, "Skipped %s listed in the settings file.\n", folders(n))
+	}
 	if s.Dropped > 0 {
 		fmt.Fprintf(w, "Left out %d entries the server cannot accept (for example relative paths).\n", s.Dropped)
 	}
@@ -185,5 +227,55 @@ func printSummary(w io.Writer, out runner.ScanOutcome, dryRun bool) {
 		r := out.Result.Response
 		fmt.Fprintf(w, "Upload: %s (batch %s): %d findings, %d resolved since the last scan.\n",
 			r.Status, r.BatchID, r.Counts.Findings, r.Counts.ResolvedFindings)
+	}
+}
+
+// aiCachePath is ai-cache.json next to the settings file; "" when there is no such folder.
+func aiCachePath() string { return cacheFile("ai-cache.json") }
+
+// cacheFile is a file next to the settings file; "" when there is no such folder.
+func cacheFile(name string) string {
+	p, err := config.DefaultPath()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(p), name)
+}
+
+// photoLine says whether photos and scanned PDFs were read, in counts only.
+func photoLine(out runner.ScanOutcome) string {
+	switch out.Photos {
+	case runner.PhotosOn:
+		if out.PhotosLeft > 0 {
+			return fmt.Sprintf("Photos: read; %d more are left for the next scan.", out.PhotosLeft)
+		}
+		return "Photos: read (text in photos and scanned PDFs checked)."
+	case runner.PhotosOffConfig:
+		return `Photos: not read ("skip_photos": true in the settings file).`
+	case runner.PhotosNoHelper:
+		return "Photos: not read (datashield-vision is not installed next to the agent)."
+	default:
+		return "Photos: not read (the photo reader failed to start)."
+	}
+}
+
+// aiLine says whether the on-device AI checks ran, in counts only.
+func aiLine(out runner.ScanOutcome) string {
+	switch out.AIChecks {
+	case ai.StatusOn:
+		return fmt.Sprintf("AI checks: on (%d confidential documents found, %d unclear secrets judged likely examples).",
+			out.AILabelled, out.AILowered)
+	case ai.StatusOffSettings:
+		return `AI checks: off ("ai": false in the settings file).`
+	case ai.StatusOffNoHelper:
+		return "AI checks: off (datashield-ml is not installed next to the agent)."
+	case ai.StatusOffDevice:
+		return "AI checks: off (this Mac can't run Apple's on-device model: it needs Apple silicon and macOS 26)."
+	case ai.StatusOffAppleIntel:
+		return "AI checks: off (turn on Apple Intelligence in System Settings to use them)."
+	case ai.StatusOffNotReady:
+		return "AI checks: off (Apple's model is still downloading; try again later)."
+	default:
+		return "AI checks: off (the helper failed; the scan used its rules alone)."
 	}
 }

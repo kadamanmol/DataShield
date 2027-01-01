@@ -225,7 +225,7 @@ describe("DeviceExposureView risks (AI rules)", () => {
 
     fireEvent.change(filter, { target: { value: "all" } });
     expect(await within(section).findByText("No risks yet.")).toBeInTheDocument();
-    expect(requestedPaths()).toEqual([devicePath("open"), devicePath("resolved"), devicePath("all")]);
+    expect(requestedPaths().filter((p) => p.includes("/exposure"))).toEqual([devicePath("open"), devicePath("resolved"), devicePath("all")]);
   });
 
   it("still renders an older backend's payload without risks", async () => {

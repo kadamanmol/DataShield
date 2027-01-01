@@ -90,11 +90,15 @@ def _worst(severities: list[str]) -> str:
 
 
 def compute_risks(model: Any, graph: DeviceGraph) -> list[RiskRow]:
-    """Every risk that holds on the device model (open secret findings only)."""
-    # Open secrets grouped by file.
+    """Every risk that holds on the device model (open secret findings only).
+
+    Only medium and high findings count: low ones are test values, examples the on-device AI
+    judged likely fake, or hints such as a file's name, and shouldn't raise a risk.
+    """
+    # Open medium and high secrets grouped by file.
     files: dict[uuid.UUID, dict[str, Any]] = {}
     for row in model.findings:
-        if row.status != "open" or is_risk(row.rule_id):
+        if row.status != "open" or is_risk(row.rule_id) or severity_of(row.severity) == "low":
             continue
         f = files.setdefault(
             row.asset_id, {"path": row.path, "parent_id": row.parent_id, "secrets": []}

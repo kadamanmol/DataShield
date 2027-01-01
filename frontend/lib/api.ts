@@ -6,6 +6,7 @@
 
 import { clearToken, getToken, setToken } from "./auth";
 import type {
+  DeviceExplanations,
   Device,
   DeviceExposure,
   EnrollmentToken,
@@ -190,6 +191,19 @@ export function getDeviceExposure(
   const query = new URLSearchParams({ status }).toString();
   return apiFetch<DeviceExposure>(
     `/v1/organizations/${seg(orgId)}/devices/${seg(deviceId)}/exposure?${query}`,
+    { signal },
+  );
+}
+
+/** Why each open finding matters and how to fix it, plus the few to fix first. Loaded after the
+ * exposure so the page never waits on it. */
+export function getDeviceExplanations(
+  orgId: string,
+  deviceId: string,
+  signal?: AbortSignal,
+): Promise<DeviceExplanations> {
+  return apiFetch<DeviceExplanations>(
+    `/v1/organizations/${seg(orgId)}/devices/${seg(deviceId)}/explanations`,
     { signal },
   );
 }

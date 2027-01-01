@@ -90,6 +90,8 @@ class FindingOut(BaseModel):
     line: int | None
     folder_path: str | None
     status: Literal["open", "resolved"]
+    # Set when the on-device AI lowered the finding (likely-example) or found it (ai-label).
+    ai_note: Literal["likely-example", "ai-label"] | None = None
     first_seen_at: datetime
     last_seen_at: datetime
     reachable_by: list[ReachableBy] = Field(default_factory=list)
@@ -149,3 +151,6 @@ class DeviceExposure(BaseModel):
     tools: list[ToolOut]
     findings: list[FindingOut]  # secrets only
     risks: list[RiskOut] = Field(default_factory=list)
+    # Whether the on-device AI checks ran on the last scan ("on", "off-...", or None when the
+    # agent didn't say: older agents and scans before the AI layer).
+    ai_checks: str | None = None

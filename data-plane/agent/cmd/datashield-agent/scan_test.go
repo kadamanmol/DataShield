@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"encoding/json"
+	"io"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -210,5 +211,32 @@ func TestScanUploads(t *testing.T) {
 	}
 	if fp(bodies[0]) != fp(bodies[1]) {
 		t.Fatal("the same secret got a different fingerprint on the second scan")
+	}
+}
+
+func TestRelativeHomeIsMadeAbsolute(t *testing.T) {
+	dir := t.TempDir()
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(wd) })
+	if err := os.MkdirAll(filepath.Join(dir, "home"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	fs := newFlagSet("scan", io.Discard)
+	env := envFlags(fs)
+	if err := fs.Parse([]string{"--home", "home"}); err != nil {
+		t.Fatal(err)
+	}
+	e, err := env()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !filepath.IsAbs(e.Home) || filepath.Base(e.Home) != "home" {
+		t.Errorf("Home = %q, want an absolute path ending in home", e.Home)
 	}
 }

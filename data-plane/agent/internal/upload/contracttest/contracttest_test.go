@@ -29,10 +29,36 @@ func TestValidateIsStrict(t *testing.T) {
 		"null tools":        strings.Replace(good, `"tools":[`, `"tools":null,"x":[`, 1),
 		"bad severity":      strings.Replace(good, `"severity":"high"`, `"severity":"critical"`, 1),
 		"finished first":    strings.Replace(good, `11:01:30+01:00`, `09:01:30+00:00`, 1),
+		"ai note in v1":     strings.Replace(good, `"severity":"high"`, `"severity":"high","ai_note":"ai-label"`, 1),
+		"ai checks in v1":   strings.Replace(good, `"complete":true`, `"complete":true,"ai_checks":"on"`, 1),
+		"version 3":         strings.Replace(good, `"schema_version":1`, `"schema_version":3`, 1),
 	}
 	for name, body := range bad {
 		if _, err := Validate([]byte(body)); err == nil {
 			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+func TestSchemaVersion2(t *testing.T) {
+	v2 := strings.Replace(good, `"schema_version":1`, `"schema_version":2`, 1)
+	ok := []string{
+		v2,
+		strings.Replace(v2, `"severity":"high"`, `"severity":"low","ai_note":"likely-example"`, 1),
+		strings.Replace(v2, `"complete":true`, `"complete":true,"ai_checks":"off-apple-intelligence"`, 1),
+	}
+	for _, b := range ok {
+		if _, err := Validate([]byte(b)); err != nil {
+			t.Errorf("rejected: %v", err)
+		}
+	}
+	bad := []string{
+		strings.Replace(v2, `"severity":"high"`, `"severity":"high","ai_note":"secret is hunter2"`, 1),
+		strings.Replace(v2, `"complete":true`, `"complete":true,"ai_checks":"maybe"`, 1),
+	}
+	for _, b := range bad {
+		if _, err := Validate([]byte(b)); err == nil {
+			t.Errorf("accepted: %s", b)
 		}
 	}
 }

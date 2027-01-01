@@ -488,7 +488,7 @@ def _finding(**over) -> dict:
         pytest.param(
             lambda: batch(tools=[{**DEFAULT_TOOLS[1], "servers": []}] * 201), id="201-tools"
         ),
-        pytest.param(lambda: {**batch(), "schema_version": 2}, id="schema-version"),
+        pytest.param(lambda: {**batch(), "schema_version": 3}, id="schema-version"),
         pytest.param(lambda: {**batch(), "batch_id": "not-a-uuid"}, id="batch-id"),
         pytest.param(lambda: {**batch(), "complete": "yes"}, id="complete-string"),
         pytest.param(

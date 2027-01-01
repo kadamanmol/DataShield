@@ -173,9 +173,17 @@ func cmdRun(ctx context.Context, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	var settings config.ScanSettings
+	if cfg.Scan != nil {
+		settings = *cfg.Scan
+	}
+	settings.AIOff = cfg.AI != nil && !*cfg.AI
 	s := &runner.Scanner{
-		Env:  discovery.Env{Home: home},
-		Keys: fingerprintKeys(),
+		Settings:       settings,
+		AICachePath:    aiCachePath(),
+		PhotoCachePath: cacheFile("photo-cache.json"),
+		Env:            discovery.Env{Home: home},
+		Keys:           fingerprintKeys(),
 		Uploader: &upload.Uploader{
 			Client: c, Key: key, CredentialID: cfg.CredentialID, DeviceID: cfg.DeviceID,
 			Retry: upload.DefaultRetry, Log: log,

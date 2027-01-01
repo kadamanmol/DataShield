@@ -9,7 +9,11 @@
 package secrets
 
 import (
+	"bytes"
 	"context"
+	"datashield/agent/internal/ai"
+	"datashield/agent/internal/doctext"
+	"datashield/agent/internal/vision"
 	"errors"
 	"io"
 	"io/fs"
@@ -22,8 +26,10 @@ import (
 // DefaultMaxFileBytes is the largest file scanned when Options.MaxFileBytes is 0.
 const DefaultMaxFileBytes int64 = 1 << 20
 
-// DefaultSkipDirs are skipped when Options.SkipDirs is nil.
-var DefaultSkipDirs = []string{".git", "node_modules", ".venv", "venv", "__pycache__", "Library/Caches"}
+// DefaultSkipDirs are the folder names skipped wherever they appear when Options.SkipDirs is
+// nil. With Options.Home set, the downloaded-code folders under the home folder are skipped
+// too (skip.go).
+var DefaultSkipDirs = defaultSkipNames
 
 // Options control a scan.
 type Options struct {
@@ -32,18 +38,43 @@ type Options struct {
 	// FingerprintKey keys the HMAC fingerprints. Required; one per device.
 	FingerprintKey []byte
 	// SkipDirs: directories not descended into. An entry matches a directory whose path
-	// ends with it ("node_modules", "Library/Caches"). nil means DefaultSkipDirs; an
-	// empty non-nil slice skips nothing. Roots themselves are never skipped.
+	// ends with it ("node_modules", "Library/Caches"). nil means the defaults: DefaultSkipDirs
+	// and, when Home is set, the downloaded-code folders under it (skip.go); an empty non-nil
+	// slice skips nothing. Roots themselves are never skipped.
 	SkipDirs []string
+	// ExtraSkipDirs are skipped as well as SkipDirs (or the defaults).
+	ExtraSkipDirs []string
+	// Home is the home folder. It places the default downloaded-code folders and bounds the
+	// search for a code project above a test or docs file. "" turns both off.
+	Home string
+	// SkipDocuments turns off reading the text of PDF, Word and Excel files (their names are
+	// still checked). By default they are read, up to doctext.MaxFileBytes each.
+	SkipDocuments bool
+	// AI, when set, runs the on-device model checks: it reviews unclear broad-rule findings
+	// (may lower them to low, AINote "likely-example") and labels confidential documents
+	// (AINote "ai-label"). See aicheck.go. nil scans with the rules alone.
+	AI ai.Model
+	// AICachePath keeps AI answers between scans so unchanged files aren't asked again.
+	AICachePath string
+	// Vision, when set, reads the text in photos and in scanned PDFs (photos.go). nil skips
+	// photos apart from their names.
+	Vision vision.Reader
+	// PhotoCachePath keeps each photo's findings (never its text) between scans.
+	PhotoCachePath string
+	// OnPhotosDeferred, when set, gets the number of photos left for a later scan by the limits.
+	OnPhotosDeferred func(n int)
+	// OnSkip, when set, is called once for each folder the scan does not walk into.
+	OnSkip func(dir string, reason SkipReason)
 }
 
 // Finding is one secret found in a file. It never holds the secret value.
 type Finding struct {
-	Path        string `json:"path"`        // absolute file path
-	Line        int    `json:"line"`        // 1-based
-	RuleID      string `json:"rule_id"`     // rule that matched
-	Fingerprint string `json:"fingerprint"` // hex HMAC-SHA256(FingerprintKey, rule_id + ":" + value)
-	Severity    string `json:"severity"`    // "high" | "medium" | "low"
+	Path        string `json:"path"`              // absolute file path
+	Line        int    `json:"line"`              // 1-based
+	RuleID      string `json:"rule_id"`           // rule that matched
+	Fingerprint string `json:"fingerprint"`       // hex HMAC-SHA256(FingerprintKey, rule_id + ":" + value)
+	Severity    string `json:"severity"`          // "high" | "medium" | "low"
+	AINote      string `json:"ai_note,omitempty"` // set when the on-device AI changed or found it
 }
 
 // ErrNoFingerprintKey is returned when Options.FingerprintKey is empty.
@@ -64,17 +95,26 @@ func Scan(ctx context.Context, roots []string, opt Options) ([]Finding, error) {
 	if opt.MaxFileBytes <= 0 {
 		opt.MaxFileBytes = DefaultMaxFileBytes
 	}
-	skip := opt.SkipDirs
-	if skip == nil {
-		skip = DefaultSkipDirs
-	}
 	s := &scanner{
 		ctx:       ctx,
 		opt:       opt,
-		skipDirs:  normalizeSkipDirs(skip),
+		skipper:   newSkipper(opt),
+		projects:  projectCache{},
 		seenDirs:  map[fileID]bool{},
 		seenFiles: map[fileID]bool{},
 		seen:      map[dedupeKey]bool{},
+	}
+	s.places = newPlaceSeverity(s.skipper.home)
+	s.ai = newAIState(opt)
+	if s.ai != nil {
+		defer s.ai.cache.save()
+	}
+	s.photos = newPhotoState(opt)
+	if s.photos != nil {
+		defer s.photos.cache.save()
+		if opt.OnPhotosDeferred != nil {
+			defer func() { opt.OnPhotosDeferred(s.photos.Deferred) }()
+		}
 	}
 	var err error
 	for _, root := range roots {
@@ -106,11 +146,15 @@ type dedupeKey struct{ path, rule, fp string }
 type scanner struct {
 	ctx       context.Context
 	opt       Options
-	skipDirs  []string
+	skipper   *skipper
+	projects  projectCache
+	places    placeSeverity
 	seenDirs  map[fileID]bool
 	seenFiles map[fileID]bool
 	seen      map[dedupeKey]bool
 	findings  []Finding
+	ai        *aiState    // nil without Options.AI
+	photos    *photoState // nil without Options.Vision
 }
 
 func normalizeSkipDirs(in []string) []string {
@@ -125,12 +169,11 @@ func normalizeSkipDirs(in []string) []string {
 }
 
 func (s *scanner) skipDir(path string) bool {
-	for _, d := range s.skipDirs {
-		if path == d || strings.HasSuffix(path, string(filepath.Separator)+d) {
-			return true
-		}
+	skip, why := s.skipper.skip(path)
+	if skip && s.opt.OnSkip != nil {
+		s.opt.OnSkip(path, why)
 	}
-	return false
+	return skip
 }
 
 func (s *scanner) walkRoot(root string) error {
@@ -187,7 +230,7 @@ func (s *scanner) scanFile(path string) error {
 	}
 	defer f.Close()
 	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Size() > s.opt.MaxFileBytes {
+	if err != nil || !info.Mode().IsRegular() {
 		return nil
 	}
 	id := idOf(path, info)
@@ -195,8 +238,27 @@ func (s *scanner) scanFile(path string) error {
 		return nil // same file reached from another root (or a hard link)
 	}
 	s.seenFiles[id] = true
+	s.fileNameHints(path)
+	if s.photos != nil && isPhoto(path) {
+		return s.scanPhoto(path, info)
+	}
+	if !s.opt.SkipDocuments && doctext.Kind(path) != "" {
+		return s.scanDocument(path)
+	}
+	if info.Size() > s.opt.MaxFileBytes {
+		return nil
+	}
+	if s.ai != nil && wantsLabel(path, false) && !s.inCodeProject(path) {
+		head := make([]byte, labelTextChars)
+		n, _ := f.ReadAt(head, 0)
+		if n > 0 && bytes.IndexByte(head[:n], 0) < 0 {
+			s.addAIFinding(s.ai.label(s.ctx, s.opt.FingerprintKey, path, info, string(head[:n])))
+		}
+	}
 
 	m := newFileMatcher(s.opt.FingerprintKey, compiledRules)
+	m.codeFile = isCodeFile(path)
+	m.capture = s.ai != nil
 	matches, err := m.scanReader(s.ctx, io.LimitReader(f, s.opt.MaxFileBytes))
 	if err != nil {
 		if errors.Is(err, errBinary) {
@@ -204,7 +266,72 @@ func (s *scanner) scanFile(path string) error {
 		}
 		return err // context cancelled
 	}
+	s.add(path, matches)
+	return nil
+}
+
+// scanDocument runs the rules over the text of a PDF, Word or Excel file. A finding's line is
+// the page (PDF), paragraph (Word) or row (Excel). Files that can't be read (encrypted,
+// damaged, too large) are skipped like binary files.
+func (s *scanner) scanDocument(path string) error {
+	doc, err := doctext.Extract(path)
+	if len(doc.Lines) == 0 && s.photos != nil && doctext.Kind(path) == "pdf" &&
+		!errors.Is(err, doctext.ErrEncrypted) && !errors.Is(err, doctext.ErrTooLarge) {
+		return s.scanScannedPDF(path) // no text layer: a scan
+	}
+	if err != nil && len(doc.Lines) == 0 {
+		return nil
+	}
+	if s.ai != nil && !s.inCodeProject(path) {
+		if info, err := os.Stat(path); err == nil {
+			var b strings.Builder
+			for _, l := range doc.Lines {
+				if b.Len() >= labelTextChars {
+					break
+				}
+				b.WriteString(l.Text)
+				b.WriteByte('\n')
+			}
+			s.addAIFinding(s.ai.label(s.ctx, s.opt.FingerprintKey, path, info, b.String()))
+		}
+	}
+	m := newFileMatcher(s.opt.FingerprintKey, compiledRules)
+	m.capture = s.ai != nil
+	matches, err := m.scanLines(s.ctx, doc.Lines)
+	if err != nil {
+		return err // context cancelled
+	}
+	s.add(path, matches)
+	return nil
+}
+
+// add turns a file's matches into findings, setting each one's severity by where the file is.
+func (s *scanner) add(path string, matches []match) {
+	testDoc := testDocPath(path) && s.projects.inProject(filepath.Dir(path), s.skipper.home)
+	allLow := s.places.allLow(path)
+	broadHigh := !testDoc && s.places.broadRuleHigh(path)
 	for _, mt := range matches {
+		severity := mt.rule.Severity
+		if mt.severity != "" {
+			severity = mt.severity
+		}
+		switch {
+		case testDoc:
+			if mt.rule.Fallback {
+				continue // the broad rule is off in project tests and docs
+			}
+			if !keepSeverityInTests[mt.rule.ID] {
+				severity = "low"
+			}
+		case allLow:
+			severity = "low" // tokens for a local server that stop working when it closes
+		case broadHigh && mt.rule.Fallback:
+			severity = "high" // an AI-tool login file or a .env file holds live keys
+		}
+		note := ""
+		if s.ai != nil && mt.rule.Fallback && severity == "medium" && s.ai.review(s.ctx, path, mt) {
+			severity, note = "low", AINoteLikelyExample
+		}
 		k := dedupeKey{path, mt.rule.ID, mt.fp}
 		if s.seen[k] {
 			continue
@@ -215,8 +342,46 @@ func (s *scanner) scanFile(path string) error {
 			Line:        mt.line,
 			RuleID:      mt.rule.ID,
 			Fingerprint: mt.fp,
-			Severity:    mt.rule.Severity,
+			Severity:    severity,
+			AINote:      note,
 		})
 	}
-	return nil
+}
+
+// inCodeProject reports whether a file is inside a code project (A1 leaves those alone).
+func (s *scanner) inCodeProject(path string) bool {
+	return s.projects.inProject(filepath.Dir(path), s.skipper.home)
+}
+
+func (s *scanner) addAIFinding(f *Finding) {
+	if f == nil {
+		return
+	}
+	k := dedupeKey{f.Path, f.RuleID, f.Fingerprint}
+	if s.seen[k] {
+		return
+	}
+	s.seen[k] = true
+	s.findings = append(s.findings, *f)
+}
+
+// fileNameHints reports image, PDF and office files whose name says they hold an ID document
+// or a card (rules of kind "file_name"). Only the name is read. The finding is on line 1.
+func (s *scanner) fileNameHints(path string) {
+	if !isDocumentFile(path) {
+		return
+	}
+	name := []byte(strings.ToLower(filepath.Base(path)))
+	for _, r := range compiledRules {
+		if r.Kind != "file_name" || !r.re.Match(name) {
+			continue
+		}
+		fp := fingerprint(s.opt.FingerprintKey, r.ID, name)
+		k := dedupeKey{path, r.ID, fp}
+		if s.seen[k] {
+			continue
+		}
+		s.seen[k] = true
+		s.findings = append(s.findings, Finding{Path: path, Line: 1, RuleID: r.ID, Fingerprint: fp, Severity: r.Severity})
+	}
 }

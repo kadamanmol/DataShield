@@ -277,9 +277,9 @@ def test_local_only_tool_gives_ai001_not_ai004(client, org, agent):
     assert got[0]["title"] == "Secret reachable by an AI tool"
     assert got[0]["fix"] == RULES["AI-001"].fix
     assert got[0]["evidence"] == {
+        # The low private-key finding doesn't count (only medium and high raise risks).
         "secrets": [
             {"rule_id": "generic-secret-assignment", "line": 2, "severity": "medium"},
-            {"rule_id": "private-key", "line": 9, "severity": "low"},
         ],
         "reachable_by": [
             {
@@ -293,7 +293,9 @@ def test_local_only_tool_gives_ai001_not_ai004(client, org, agent):
     }
 
 
-def test_ai004_severity_high_and_medium_when_every_secret_is_low(client, org, agent):
+def test_low_findings_raise_no_risk(client, org, agent):
+    """Only medium and high findings raise risks: a file with only low ones gives none, and a
+    low finding beside a high one isn't listed as evidence."""
     low_only = f"{HOME}/projects/low.txt"
     send(
         client,
@@ -306,9 +308,10 @@ def test_ai004_severity_high_and_medium_when_every_secret_is_low(client, org, ag
             secret(low_only, "low", line=5, label="d"),
         ],
     )
-    assert brief(risks(client, org, agent)) == [
-        ("AI-004", "high", "open", ENV),
-        ("AI-004", "medium", "open", low_only),
+    got = risks(client, org, agent)
+    assert brief(got) == [("AI-004", "high", "open", ENV)]
+    assert got[0]["evidence"]["secrets"] == [
+        {"rule_id": "generic-secret-assignment", "line": 2, "severity": "high"}
     ]
 
 
@@ -381,7 +384,8 @@ def test_ai002_is_high_when_the_tool_can_send_out(client, org, agent):
         findings=[secret(f"{HOME}/notes.txt", "low")],
     )
     got = {(r["rule_id"], r["subject"]["tool_id"]): r for r in risks(client, org, agent)}
-    assert set(got) == {("AI-002", "claude-desktop"), ("AI-002", "claude-code"), ("AI-004", None)}
+    # The low secret in the home folder raises no AI-004 and isn't counted.
+    assert set(got) == {("AI-002", "claude-desktop"), ("AI-002", "claude-code")}
     assert got[("AI-002", "claude-desktop")]["severity"] == "medium"
     assert got[("AI-002", "claude-code")]["severity"] == "high"
     assert got[("AI-002", "claude-code")]["evidence"] == {
@@ -391,10 +395,8 @@ def test_ai002_is_high_when_the_tool_can_send_out(client, org, agent):
         "write": False,
         "egress": True,
         "how": "claude-code-project",
-        "open_secrets": 1,
+        "open_secrets": 0,
     }
-    # The local Desktop server still reaches the file, but Claude Code can send it out.
-    assert got[("AI-004", None)]["severity"] == "medium"  # only a low secret
 
     # Same tool, now with fetch: the Desktop AI-002 goes up to high on the next upload.
     send(client, agent, tools=[tool([home_fs, FETCH]), code], findings=[])

@@ -3,14 +3,18 @@
 import Link from "next/link";
 import { type ReactNode, useCallback, useEffect, useId, useState } from "react";
 
-import { ApiError, getDeviceExposure } from "@/lib/api";
+import { ApiError, getDeviceExplanations, getDeviceExposure } from "@/lib/api";
 import {
+  aiChecksOffReason,
+  aiNoteLabel,
   canSendOut,
   fixFirstRisks,
   howLabel,
   isFileEvidence,
   isFolderEvidence,
+  isPersonalDocument,
   isWorstCase,
+  lineLabel,
   pluralize,
   ruleName,
   serverLabel,
@@ -19,12 +23,14 @@ import {
 } from "@/lib/exposure";
 import { formatDateTime, formatRelative, platformLabel } from "@/lib/format";
 import type {
+  DeviceExplanations,
   DeviceExposure,
   ExposureAccess,
   ExposureFinding,
   ExposureRisk,
   ExposureTool,
   FileRiskEvidence,
+  FindingExplanation,
   FindingStatusFilter,
   FolderRiskEvidence,
 } from "@/lib/types";
@@ -94,6 +100,21 @@ export function DeviceExposureView({ orgId, deviceId }: { orgId: string; deviceI
 
   const reload = useCallback(() => setReloadKey((k) => k + 1), []);
 
+  // Explanations load after the exposure and never block the page: on any error they are
+  // simply not shown.
+  const [explained, setExplained] = useState<{ key: string; data: DeviceExplanations } | null>(null);
+  const explainKey = `${orgId}|${deviceId}|${reloadKey}|${data?.device.last_upload_at ?? ""}`;
+  const scannedOnce = data?.device.id === deviceId && data.device.last_upload_at !== null;
+  useEffect(() => {
+    if (!scannedOnce) return;
+    const controller = new AbortController();
+    getDeviceExplanations(orgId, deviceId, controller.signal)
+      .then((e) => setExplained({ key: explainKey, data: e }))
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [orgId, deviceId, explainKey, scannedOnce]);
+  const explanations = explained?.key === explainKey ? explained.data : null;
+
   const state: LoadState = result?.key === requestKey ? result.outcome : { kind: "loading" };
   const busy = state.kind === "loading";
 
@@ -158,6 +179,12 @@ export function DeviceExposureView({ orgId, deviceId }: { orgId: string; deviceI
         <Time iso={device.last_seen_at} relative /> · Last scan uploaded{" "}
         {scanned ? <Time iso={device.last_upload_at} relative /> : "never"}
       </p>
+      {aiChecksOffReason(data.ai_checks) && (
+        <p className="muted small ai-off" role="note">
+          AI checks were off on this Mac for the last scan: {aiChecksOffReason(data.ai_checks)} Confidential
+          documents were not looked for, and unclear passwords were not double-checked.
+        </p>
+      )}
 
       <p className="lead">
         This page lists the AI tools on this device, the folders each one can open (by itself or through the MCP
@@ -173,8 +200,14 @@ export function DeviceExposureView({ orgId, deviceId }: { orgId: string; deviceI
         </section>
       ) : (
         <>
-          {fixFirst && fixFirst.length > 0 && <FixFirstRisks risks={fixFirst} tools={tools} />}
-          {worst.length > 0 && <WorstCase findings={worst} tools={tools} />}
+          {fixFirst && fixFirst.length > 0 ? (
+            <FixFirstRisks risks={fixFirst} tools={tools} />
+          ) : worst.length > 0 ? (
+            <WorstCase findings={worst} tools={tools} explanations={explanations} />
+          ) : (
+            explanations &&
+            explanations.fix_first.length > 0 && <FixFirst explanations={explanations} findings={findings} />
+          )}
           <SummaryCards summary={summary} />
         </>
       )}
@@ -191,13 +224,77 @@ export function DeviceExposureView({ orgId, deviceId }: { orgId: string; deviceI
         busy={busy}
         scanned={scanned}
         isFlagged={isFlagged}
+        explanations={explanations}
       />
     </div>
   );
 }
 
-function WorstCase({ findings, tools }: { findings: ExposureFinding[]; tools: ExposureTool[] }) {
+/** The few findings to fix first, with one step each (shown when none is in the worst case). */
+function FixFirst({ explanations, findings }: { explanations: DeviceExplanations; findings: ExposureFinding[] }) {
+  const byId = new Map(findings.map((f) => [f.id, f]));
+  return (
+    <section className="panel" aria-labelledby="fix-first-heading">
+      <h2 id="fix-first-heading">Fix these first</h2>
+      <ol className="fix-first">
+        {explanations.fix_first.map((item) => {
+          const f = byId.get(item.finding_id);
+          return (
+            <li key={item.finding_id}>
+              <SeverityBadge severity={item.severity} /> <strong>{item.title}</strong>
+              {f && (
+                <>
+                  {" "}
+                  in <code className="path">{f.path}</code>
+                </>
+              )}
+              : {item.action}.
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
+
+/** Why a finding matters and how to fix it, folded under the finding's name. */
+function WhyItMatters({ explanation }: { explanation: FindingExplanation }) {
+  return (
+    <details className="why">
+      <summary>
+        Why it matters
+        {explanation.source === "ai" && (
+          <>
+            {" "}
+            <span className="badge" title="Written by an AI model from this finding's details">
+              AI
+            </span>
+          </>
+        )}
+      </summary>
+      <p>{explanation.why}</p>
+      {explanation.fixes.length > 0 && (
+        <ul>
+          {explanation.fixes.map((fix) => (
+            <li key={fix}>{fix}</li>
+          ))}
+        </ul>
+      )}
+    </details>
+  );
+}
+
+function WorstCase({
+  findings,
+  tools,
+  explanations = null,
+}: {
+  findings: ExposureFinding[];
+  tools: ExposureTool[];
+  explanations?: DeviceExplanations | null;
+}) {
   const shown = findings.slice(0, 5);
+  const firstStep = new Map((explanations?.findings ?? []).map((e) => [e.finding_id, e.fixes[0]]));
   return (
     <section className="panel panel-danger" aria-labelledby="worst-case-heading">
       <h2 id="worst-case-heading">Fix these first</h2>
@@ -220,6 +317,7 @@ function WorstCase({ findings, tools }: { findings: ExposureFinding[]; tools: Ex
                   })`,
               )
               .join(", ")}
+            {firstStep.get(f.id) && <>. First step: {firstStep.get(f.id)}.</>}
           </li>
         ))}
       </ul>
@@ -473,7 +571,9 @@ function FolderEvidence({ evidence }: { evidence: FolderRiskEvidence }) {
 }
 
 function location(f: ExposureFinding): string {
-  return f.line != null ? `${f.path}:${f.line}` : f.path;
+  const where = lineLabel(f);
+  if (f.line == null || where === "name only") return f.path;
+  return /^\d+$/.test(where) ? `${f.path}:${where}` : `${f.path}, ${where}`;
 }
 
 function SummaryCards({ summary }: { summary: DeviceExposure["summary"] }) {
@@ -586,6 +686,7 @@ function FindingsSection({
   busy,
   scanned,
   isFlagged,
+  explanations = null,
 }: {
   findings: ExposureFinding[];
   tools: ExposureTool[];
@@ -594,7 +695,9 @@ function FindingsSection({
   busy: boolean;
   scanned: boolean;
   isFlagged: (f: ExposureFinding) => boolean;
+  explanations?: DeviceExplanations | null;
 }) {
+  const explainById = new Map((explanations?.findings ?? []).map((e) => [e.finding_id, e]));
   return (
     <section aria-labelledby="findings-heading" className="section" aria-busy={busy}>
       <div className="section-header">
@@ -619,7 +722,7 @@ function FindingsSection({
                 <th scope="col">Severity</th>
                 <th scope="col">Secret</th>
                 <th scope="col">File</th>
-                <th scope="col">Line</th>
+                <th scope="col">Where in file</th>
                 <th scope="col">Reachable by</th>
                 {status !== "open" && <th scope="col">Status</th>}
                 <th scope="col">First seen</th>
@@ -637,11 +740,26 @@ function FindingsSection({
                         {worst && <span className="badge badge-high-solid">Fix first</span>}
                       </span>
                     </td>
-                    <th scope="row">{ruleName(f.rule_id)}</th>
+                    <th scope="row">
+                      {ruleName(f.rule_id)}
+                      {isPersonalDocument(f.rule_id) && (
+                        <>
+                          {" "}
+                          <span className="badge">Personal document</span>
+                        </>
+                      )}
+                      {aiNoteLabel(f.ai_note) && (
+                        <>
+                          {" "}
+                          <span className="badge badge-ai">{aiNoteLabel(f.ai_note)}</span>
+                        </>
+                      )}
+                      {explainById.has(f.id) && <WhyItMatters explanation={explainById.get(f.id)!} />}
+                    </th>
                     <td className="wrap">
                       <code className="path">{f.path}</code>
                     </td>
-                    <td>{f.line ?? "—"}</td>
+                    <td>{lineLabel(f)}</td>
                     <td className="wrap">
                       {f.reachable_by.length === 0 ? (
                         <span className="muted">No AI tool now</span>
