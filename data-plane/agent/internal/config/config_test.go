@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestSaveLoadRoundTripAndPermissions(t *testing.T) {
@@ -128,5 +129,40 @@ func TestLoadMCPProxySettings(t *testing.T) {
 		if got != c.want || (err != nil) != c.wantErr {
 			t.Errorf("%s: got %+v, %v", c.body, got, err)
 		}
+	}
+}
+
+func TestScanInterval(t *testing.T) {
+	cases := []struct {
+		hours    int
+		want     time.Duration
+		adjusted bool
+	}{
+		{0, 6 * time.Hour, false},
+		{1, time.Hour, false},
+		{12, 12 * time.Hour, false},
+		{-3, time.Hour, true},
+		{MaxScanIntervalHours + 1, MaxScanIntervalHours * time.Hour, true},
+		{1 << 40, MaxScanIntervalHours * time.Hour, true},
+	}
+	for _, c := range cases {
+		got, adjusted := ScanSettings{IntervalHours: c.hours}.ScanInterval()
+		if got != c.want || adjusted != c.adjusted {
+			t.Errorf("%d hours: got %v %v", c.hours, got, adjusted)
+		}
+	}
+}
+
+func TestLoadScanSettingsReadsInterval(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "agent.json")
+	if err := os.WriteFile(path, []byte(`{"scan":{"interval_hours":2}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := LoadScanSettings(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.ScanInterval(); got != 2*time.Hour {
+		t.Fatalf("interval %v", got)
 	}
 }

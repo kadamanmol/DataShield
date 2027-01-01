@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -211,6 +212,66 @@ func TestRunScansAtStartAndEverySixHours(t *testing.T) {
 	}
 	if _, _, _, accepted := st.srv.Snapshot(); accepted != 4 {
 		t.Fatalf("want 4 uploads, got %d", accepted)
+	}
+}
+
+// "interval_hours" sets the schedule, and the MCP proxy's events are sent after every scheduled
+// scan, right after its upload.
+func TestRunUsesIntervalHoursAndSendsEventsAfterEachScan(t *testing.T) {
+	st := newScanSetup(t)
+	st.s.Settings.IntervalHours = 1
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var order []string
+	scan := st.s.ScanFiles
+	st.s.ScanFiles = func(ctx context.Context, roots []string, opt secrets.Options) ([]secrets.Finding, error) {
+		order = append(order, "scan")
+		return scan(ctx, roots, opt)
+	}
+	st.s.AfterUpload = func(context.Context, discovery.Report) (string, error) {
+		_, _, _, accepted := st.srv.Snapshot()
+		order = append(order, fmt.Sprintf("events after upload %d", accepted))
+		return "", nil
+	}
+	st.s.Sleep = func(_ context.Context, d time.Duration) error {
+		*st.waits = append(*st.waits, d)
+		st.clock.Advance(d)
+		if len(*st.waits) == 3 {
+			cancel()
+			return context.Canceled
+		}
+		return nil
+	}
+	if err := st.s.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range *st.waits {
+		if w != time.Hour-10*time.Minute {
+			t.Fatalf("waits %v", *st.waits)
+		}
+	}
+	want := "scan,events after upload 1,scan,events after upload 2,scan,events after upload 3"
+	if got := strings.Join(order, ","); got != want {
+		t.Fatalf("order %s", got)
+	}
+}
+
+// An interval below one hour is raised to one hour.
+func TestRunKeepsAtLeastOneHourBetweenScans(t *testing.T) {
+	st := newScanSetup(t)
+	st.s.Settings.IntervalHours = -5
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	st.s.Sleep = func(_ context.Context, d time.Duration) error {
+		*st.waits = append(*st.waits, d)
+		cancel()
+		return context.Canceled
+	}
+	if err := st.s.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := (*st.waits)[0]; got != 50*time.Minute {
+		t.Fatalf("wait %v", got)
 	}
 }
 

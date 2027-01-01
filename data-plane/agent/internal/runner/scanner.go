@@ -20,9 +20,9 @@ import (
 	"datashield/agent/internal/vision"
 )
 
-// ScanInterval is the time between the starts of two scans in `run`. It is a constant on purpose
-// (no setting) for this release.
-const ScanInterval = 6 * time.Hour
+// ScanInterval is the default time between the starts of two scans in `run`; the settings
+// file's "scan": {"interval_hours": N} changes it (see config.ScanSettings.ScanInterval).
+const ScanInterval = config.DefaultScanIntervalHours * time.Hour
 
 // ErrScanInProgress means another scan is still running in this process.
 var ErrScanInProgress = errors.New("a scan is already running")
@@ -276,8 +276,10 @@ func (s *Scanner) fingerprintKey(opt ScanOptions, out *ScanOutcome) ([]byte, err
 	return key, nil
 }
 
-// Run scans now and then every ScanInterval (measured from the start of the previous scan; a
-// scan that overruns is followed at once by the next) until ctx ends. Upload errors are retried
+// Run scans now and then every interval_hours from the settings (6 hours by default; measured
+// from the start of the previous scan; a scan that overruns is followed at once by the next, so
+// two never run at the same time) until ctx ends. After each accepted upload, AfterUpload sends
+// the MCP proxy's events. Upload errors are retried
 // by the uploader with growing waits; if it still fails, the next scheduled scan makes a new
 // batch. Two 401 answers in a row return ErrRevoked.
 func (s *Scanner) Run(ctx context.Context) error {
@@ -286,6 +288,12 @@ func (s *Scanner) Run(ctx context.Context) error {
 		sleep = sleepCtx
 	}
 	log := s.log()
+	interval, adjusted := s.Settings.ScanInterval()
+	if adjusted {
+		log.Warn("scan.interval_hours is out of range; using the nearest allowed value",
+			"set", s.Settings.IntervalHours, "using_hours", int(interval/time.Hour))
+	}
+	log.Info("scan schedule", "every", interval.String())
 	for {
 		start := s.now()
 		out, err := s.Once(ctx, ScanOptions{})
@@ -301,7 +309,7 @@ func (s *Scanner) Run(ctx context.Context) error {
 			log.Info("scan uploaded", "status", out.Result.Response.Status,
 				"summary", out.Prepared.Summary.String(), "took", out.Took.Round(time.Second).String())
 		}
-		wait := max(start.Add(ScanInterval).Sub(s.now()), 0)
+		wait := max(start.Add(interval).Sub(s.now()), 0)
 		if err := sleep(ctx, wait); err != nil {
 			return nil
 		}
