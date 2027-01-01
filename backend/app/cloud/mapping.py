@@ -301,8 +301,8 @@ def role_attributes(role: Mapping[str, Any], policies: Mapping[str, Any]) -> dic
         "arn": role.get("arn"),
         "created_at": role.get("created_at"),
         "mfa_active": None,
-        "password_enabled": None,
-        "password_last_used_at": None,
+        "password_enabled": None,  # nosec B105 - a flag, not a password
+        "password_last_used_at": None,  # nosec B105 - a date, not a password
         "access_keys": [],
         "last_used_at": role.get("last_used_at"),
         "service_linked": role.get("service_linked"),

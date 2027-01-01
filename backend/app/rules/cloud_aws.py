@@ -524,7 +524,7 @@ def _users(inv: Mapping[str, Any], now: datetime, out: _Collector) -> None:
                 "medium",
                 arn,
                 "user",
-                {"password_enabled": True, "mfa_active": False},
+                {"password_enabled": True, "mfa_active": False},  # nosec B105 - flags, not a password
             )
         elif no_mfa_console is None:
             out.unknown("AWS-IAM-005", arn, "user", "password or MFA status not read")
