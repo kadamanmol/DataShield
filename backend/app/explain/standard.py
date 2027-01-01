@@ -12,7 +12,7 @@ _WHAT = {
     "payment-key": "This is a live Stripe key. Anyone who gets it can see payments and issue refunds.",
     "ai-api-key": "This is an AI service API key. Anyone who gets it can spend on that account.",
     "private-key": "This is a private key. Anyone who gets it can log in to the servers or sign as its owner.",
-    "secret": "This is a password, token or secret in a settings file. Anyone who gets it may be able to log in to the service it belongs to.",
+    "secret": "This is a password, token or secret in a settings file. Anyone who gets it may be able to log in to the service it belongs to.",  # nosec B105 -- wording, not a password
     "card": "This is a payment card number. With it, someone can attempt online payments or fraud.",
     "national-id": "This is an Aadhaar number, a government ID that can be misused for identity fraud.",
     "tax-id": "This is a PAN number, a tax ID that can be misused for identity or financial fraud.",
@@ -100,7 +100,7 @@ def fix_first_title(f: Facts) -> str:
         "payment-key": "Stripe key",
         "ai-api-key": "AI service key",
         "private-key": "Private key",
-        "secret": "Password or token",
+        "secret": "Password or token",  # nosec B105 -- a label, not a password
         "card": "Payment card number",
         "national-id": "Aadhaar number",
         "tax-id": "PAN number",
