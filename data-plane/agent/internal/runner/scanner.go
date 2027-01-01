@@ -51,6 +51,10 @@ type Scanner struct {
 	StartVision func(ctx context.Context) (vision.Reader, PhotoStatus, func())
 	// PhotoCachePath keeps each photo's findings (never its text) between scans.
 	PhotoCachePath string
+	// AfterUpload, when set, runs after each accepted findings upload (the MCP proxy's events
+	// are sent then). It returns a line for the summary ("" for none). Its error is logged and
+	// never fails the scan.
+	AfterUpload func(ctx context.Context, report discovery.Report) (string, error)
 
 	running atomic.Bool
 }
@@ -77,6 +81,7 @@ type ScanOutcome struct {
 	AILowered    int          // unclear secrets the AI judged likely examples
 	Photos       PhotoStatus  // whether photos and scanned PDFs were read
 	PhotosLeft   int          // photos left for the next scan by the per-scan limits
+	AfterUpload  string       // AfterUpload's summary line
 }
 
 // PhotoStatus says whether a scan read the text in photos, and if not, why.
@@ -202,6 +207,13 @@ func (s *Scanner) Once(ctx context.Context, opt ScanOptions) (ScanOutcome, error
 		return out, err
 	}
 	out.Result = &res
+	if s.AfterUpload != nil {
+		line, err := s.AfterUpload(ctx, report)
+		if err != nil {
+			s.log().Warn("sending after the findings upload failed; the scan itself succeeded", "error", err.Error())
+		}
+		out.AfterUpload = line
+	}
 	return out, nil
 }
 

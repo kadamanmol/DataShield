@@ -71,6 +71,9 @@ type Server struct {
 	Command string  `json:"command"` // the program only (or scheme://host for a remote server); never args, env or URL paths
 	Reaches []Reach `json:"reaches"`
 	Egress  bool    `json:"egress"`
+	// Wrapped: the server runs through the DataShield MCP proxy (`datashield-agent mcp run`).
+	// Command, Reaches and Egress then describe the real server behind the proxy.
+	Wrapped bool `json:"wrapped,omitempty"`
 }
 
 // Reach is one folder a server can read (and maybe write).
@@ -184,7 +187,7 @@ func normalizeServers(in []Server) []Server {
 // depends on map iteration or file order.
 func serverKey(s Server) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s\x00%s\x00%t", s.Name, s.Command, s.Egress)
+	fmt.Fprintf(&b, "%s\x00%s\x00%t\x00%t", s.Name, s.Command, s.Egress, s.Wrapped)
 	for _, r := range s.Reaches {
 		fmt.Fprintf(&b, "\x00%s\x00%s\x00%t", r.Path, r.How, r.Write)
 	}
@@ -252,4 +255,17 @@ func (d *discoverer) addProject(p string) {
 	}
 	d.projectSeen[p] = true
 	d.projects = append(d.projects, p)
+}
+
+// DescribeServer describes one stdio MCP server from its command line, as discovery would if it
+// found it in a config: the program, the folders it reaches and whether it can send data off the
+// device. cwd resolves relative paths ("" refuses them). Warnings are dropped. The MCP proxy uses
+// it to decide egress for the server it runs.
+func DescribeServer(home, name, command string, args []string, cwd string) Server {
+	d := &discoverer{home: filepath.Clean(home)}
+	s, ok := d.buildServerArgs(name, rawServer{Command: command}, args, serverSource{file: "(command line)", ctx: pathCtx{cwd: cwd}})
+	if !ok {
+		return Server{Name: name, Egress: true}
+	}
+	return s
 }

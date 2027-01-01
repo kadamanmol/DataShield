@@ -18,6 +18,7 @@ var RulesVersion int
 // Rule describes one detection rule, for docs and the dashboard.
 type Rule struct {
 	ID          string `json:"id"`
+	Title       string `json:"title"` // a short name for messages ("GitHub token")
 	Description string `json:"description"`
 	Severity    string `json:"severity"`
 }
@@ -25,6 +26,7 @@ type Rule struct {
 // ruleSpec is one entry of rules.json.
 type ruleSpec struct {
 	ID          string   `json:"id"`
+	Title       string   `json:"title"`
 	Description string   `json:"description"`
 	Severity    string   `json:"severity"`
 	Regex       string   `json:"regex"`
@@ -81,6 +83,8 @@ type rule struct {
 	requiresRe *regexp.Regexp
 	reqKw      [][]byte
 	contextKw  [][]byte
+	ctxWords   wordSet // contextKw, for a one-pass search
+	idx        int     // position in the rule file (a bit in fileMatcher's context cache)
 	prevRe     *regexp.Regexp
 }
 
@@ -110,6 +114,9 @@ func loadRules(raw []byte) ([]*rule, int, error) {
 	for _, s := range f.Rules {
 		if s.ID == "" || len(s.ID) > 64 {
 			return nil, 0, fmt.Errorf("rule id %q must be 1..64 characters", s.ID)
+		}
+		if s.Title == "" {
+			s.Title = s.ID
 		}
 		if seen[s.ID] {
 			return nil, 0, fmt.Errorf("duplicate rule id %q", s.ID)
@@ -151,10 +158,14 @@ func loadRules(raw []byte) ([]*rule, int, error) {
 		if s.ContextLines < 0 || s.ContextLines > maxContextLines {
 			return nil, 0, fmt.Errorf("rule %s: context_lines must be 0..%d", s.ID, maxContextLines)
 		}
-		r := &rule{ruleSpec: s, re: re}
+		if len(out) == 64 {
+			return nil, 0, fmt.Errorf("at most 64 rules")
+		}
+		r := &rule{ruleSpec: s, re: re, idx: len(out)}
 		for _, k := range s.ContextKeywords {
 			r.contextKw = append(r.contextKw, bytes.ToLower([]byte(k)))
 		}
+		r.ctxWords = newWordSet(r.contextKw)
 		if s.PreviousLine != "" {
 			if r.prevRe, err = regexp.Compile(s.PreviousLine); err != nil {
 				return nil, 0, fmt.Errorf("rule %s previous_line: %w", s.ID, err)
@@ -187,7 +198,7 @@ func loadRules(raw []byte) ([]*rule, int, error) {
 func Rules() []Rule {
 	out := make([]Rule, 0, len(compiledRules))
 	for _, r := range compiledRules {
-		out = append(out, Rule{ID: r.ID, Description: r.Description, Severity: r.Severity})
+		out = append(out, Rule{ID: r.ID, Title: r.Title, Description: r.Description, Severity: r.Severity})
 	}
 	return out
 }
@@ -205,3 +216,54 @@ func hasKeyword(lower []byte, kws [][]byte) bool {
 	}
 	return false
 }
+
+// keywordIndex finds, in one pass over a line, which rules have a keyword in it (the same answer
+// as hasKeyword for each rule, as a bit per rule.idx). Keywords are looked up only at bytes that
+// start one of them.
+type keywordIndex struct {
+	first [256][]keywordEntry
+}
+
+type keywordEntry struct {
+	word  []byte
+	rules uint64
+}
+
+func newKeywordIndex(rules []*rule) *keywordIndex {
+	k := &keywordIndex{}
+	for _, r := range rules {
+		for _, w := range r.keywords {
+			if len(w) == 0 {
+				continue
+			}
+			list := k.first[w[0]]
+			found := false
+			for i := range list {
+				if bytes.Equal(list[i].word, w) {
+					list[i].rules |= 1 << r.idx
+					found = true
+				}
+			}
+			if !found {
+				list = append(list, keywordEntry{word: w, rules: 1 << r.idx})
+			}
+			k.first[w[0]] = list
+		}
+	}
+	return k
+}
+
+// rulesIn returns the bits of the rules with a keyword in the lower-cased line.
+func (k *keywordIndex) rulesIn(lower []byte) uint64 {
+	var mask uint64
+	for i, c := range lower {
+		for _, e := range k.first[c] {
+			if mask&e.rules != e.rules && bytes.HasPrefix(lower[i:], e.word) {
+				mask |= e.rules
+			}
+		}
+	}
+	return mask
+}
+
+var compiledKeywords = newKeywordIndex(compiledRules)

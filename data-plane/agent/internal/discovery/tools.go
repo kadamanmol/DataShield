@@ -245,3 +245,21 @@ func (d *discoverer) additionalDirs(obj map[string]json.RawMessage, file string,
 	}
 	return out
 }
+
+// MCPConfigPath is the user-level MCP config file of a tool under home, the file `mcp install`
+// rewrites: Claude Desktop's claude_desktop_config.json, Cursor's ~/.cursor/mcp.json and Claude
+// Code's ~/.claude.json. "" for an unknown tool id.
+func MCPConfigPath(home, toolID string) string {
+	switch toolID {
+	case ToolClaudeDesktop:
+		return filepath.Join(home, claudeDesktopConfig)
+	case ToolCursor:
+		return filepath.Join(home, cursorGlobalConfig)
+	case ToolClaudeCode:
+		return filepath.Join(home, claudeCodeState)
+	}
+	return ""
+}
+
+// ToolIDs lists the tools discovery knows, in a fixed order.
+func ToolIDs() []string { return []string{ToolClaudeDesktop, ToolCursor, ToolClaudeCode} }

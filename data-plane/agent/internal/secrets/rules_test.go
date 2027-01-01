@@ -22,6 +22,9 @@ func TestRulesMatchInterface(t *testing.T) {
 		if r.Description == "" {
 			t.Errorf("%s: empty description", r.ID)
 		}
+		if r.Title == "" || r.Title == r.ID || len(r.Title) > 64 {
+			t.Errorf("%s: title %q must be a short name of its own", r.ID, r.Title)
+		}
 		switch r.Severity {
 		case "high", "medium", "low":
 		default:

@@ -13,7 +13,7 @@ No third-party Go dependencies: only the standard library.
 
 | Path | What it does |
 | --- | --- |
-| `cmd/datashield-agent` | The command: `enroll`, `run`, `discover`, `scan`, `status`, `version` |
+| `cmd/datashield-agent` | The command: `enroll`, `run`, `discover`, `scan`, `status`, `mcp`, `version` |
 | `internal/devicetoken` | Signs short-lived EdDSA device tokens (2 min lifetime; the server allows 5) |
 | `internal/keystore` | Keeps the Ed25519 device key and the fingerprint key in the macOS login Keychain (`dev.datashield.agent`) |
 | `internal/config` | Settings file `~/Library/Application Support/DataShield/agent.json` (no secrets, mode 0600) |
@@ -25,7 +25,11 @@ No third-party Go dependencies: only the standard library.
 | `internal/vision` | Talks to the photo text reader `datashield-vision` (photos, below) |
 | `vision` | The photo text reader, in Swift: Apple's Vision framework |
 | `internal/upload` | Builds the findings batch (contract `docs/contracts/device-findings-v1.md`) and sends it with retries |
-| `internal/upload/contracttest` | Test helper: a strict stand-in for the findings endpoint |
+| `internal/upload/contracttest` | Test helper: a strict stand-in for the findings and MCP events endpoints |
+| `internal/mcpproxy` | The local MCP proxy (`mcp run`): checks tool calls for secrets, the event queue and its upload |
+| `internal/mcpinstall` | `mcp install`/`uninstall`/`status`: rewrites AI tools' MCP configs in place |
+| `internal/mcpwrap` | Builds and reads the `mcp run` command line (discovery sees through it) |
+| `internal/jsonraw` | Walks JSON with byte offsets, for edits that keep every other byte |
 | `internal/runner` | Enrollment, the heartbeat loop and the scan schedule |
 | `packaging/macos` | Per-user LaunchAgent and `install.sh` |
 | `testdata/device_token_vector.json` | Token test vector shared with the backend test `test_device_token_contract.py` (a public RFC 8032 test key, never used for anything real) |
@@ -66,6 +70,59 @@ datashield-agent scan --dry-run --json   # also prints the batch it would send
 `--home DIR` looks in another home folder (useful with the M6 fixture) and `--project DIR` adds a
 project folder to check for per-project AI tool settings. The summary printed by `scan` holds
 counts only: no secret values, fingerprints or paths.
+
+## MCP proxy (AI tool calls)
+
+`datashield-agent mcp install` makes an AI tool start its local (stdio) MCP servers through the
+agent, which then sees every tool call and its result (wave 2 contract, track 3,
+`docs/product/features/wave-2-contract.md`):
+
+```sh
+datashield-agent mcp status                              # servers in each tool's config, wrapped or not
+datashield-agent mcp install --tool claude-desktop --all # or --server NAME; then restart the tool
+datashield-agent mcp uninstall --tool claude-desktop --all
+datashield-agent mcp upload                              # send queued events now (also after every scan)
+```
+
+- **Configs:** Claude Desktop's `claude_desktop_config.json`, Cursor's `~/.cursor/mcp.json`
+  and Claude Code's `~/.claude.json` (user servers and each project's local servers). A
+  server's `command` becomes the agent's absolute path and its args become
+  `mcp run --tool T --server S -- <command> <args...>`; nothing else in the file changes, byte
+  for byte, and a backup (`<config>.datashield-backup-<UTC time>`, owner-only) is written
+  first. Remote (`url`) servers and servers already wrapped are skipped. `uninstall` takes the
+  original command and args back out of the wrapper's own args, so later edits to the file
+  stay. Project files shared through git (`.mcp.json`, a project's `.cursor/mcp.json`) are not
+  rewritten: the agent's path on this Mac means nothing on a teammate's.
+- **Discovery** sees through a wrapped server: it reports the real server's command, folders
+  and egress, with `"wrapped": true`.
+- **What the proxy checks:** every JSON-RPC line passes through unchanged, except `tools/call`
+  requests (the text of their `params`) and the `text` items of their results, which run
+  through the same secret rules as the file scan. Lines over 16 MB pass unchecked (event
+  `too_large`). It adds about 2.5 ms to a 62 KB tool call (`TestProxyAddsUnder5msPerMessage`,
+  budget 5 ms).
+- **Policy** (settings file, default `log`):
+
+  ```json
+  { "mcp_proxy": { "mode": "block", "block_min_severity": "high" } }
+  ```
+
+  `log` forwards unchanged and records an event; `redact` replaces each matched value with
+  `[REDACTED:<rule_id>]` in both directions; `block` refuses a request that holds a secret at
+  or above `block_min_severity` when the server can send data off the device (the tool gets
+  JSON-RPC error `-32001` "Blocked by DataShield: GitHub token found in the request"); other
+  hits in block mode, and all results, are forwarded and logged. Results are never blocked.
+  An unreadable setting falls back to `log`, and the proxy says so on stderr (the tool's MCP
+  log); a problem on DataShield's side never stops the server.
+- **Events** hold the server, the tool name, the direction, what the proxy did and each rule
+  with its count: never the value, the argument or the result text. They wait in
+  `mcp-events.jsonl` next to the settings file (0600; rotated at 5 MB, one older file kept)
+  and go to `POST /v1/devices/mcp-events` (device token, like findings) in batches of at most
+  1,000, with the list of wrapped servers. After a scan, events are sent only when some are
+  waiting or servers are wrapped (or were at the last upload); a failure leaves them queued
+  and never fails the scan.
+- **The child process:** stderr passes straight through, SIGINT/SIGTERM/SIGHUP/SIGQUIT are
+  forwarded, and the proxy exits with the server's code (128 + the signal's number when a
+  signal ended it; 127 when it could not start).
 
 ## What is sent, and what is not
 

@@ -100,3 +100,33 @@ func TestAISwitch(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadMCPProxySettings(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "agent.json")
+	if got, err := LoadMCPProxySettings(path); err != nil || got != DefaultMCPProxySettings {
+		t.Fatalf("missing file: %+v %v", got, err)
+	}
+	cases := []struct {
+		body    string
+		want    MCPProxySettings
+		wantErr bool
+	}{
+		{`{"server_url":"https://x"}`, DefaultMCPProxySettings, false},
+		{`{"mcp_proxy":{}}`, DefaultMCPProxySettings, false},
+		{`{"mcp_proxy":{"mode":"redact"}}`, MCPProxySettings{Mode: "redact", BlockMinSeverity: "high"}, false},
+		{`{"mcp_proxy":{"mode":"block","block_min_severity":"medium"}}`, MCPProxySettings{Mode: "block", BlockMinSeverity: "medium"}, false},
+		{`{"mcp_proxy":{"mode":"panic"}}`, DefaultMCPProxySettings, true},
+		{`{"mcp_proxy":{"mode":"block","block_min_severity":"urgent"}}`, DefaultMCPProxySettings, true},
+		{`not json`, DefaultMCPProxySettings, true},
+	}
+	for _, c := range cases {
+		if err := os.WriteFile(path, []byte(c.body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got, err := LoadMCPProxySettings(path)
+		if got != c.want || (err != nil) != c.wantErr {
+			t.Errorf("%s: got %+v, %v", c.body, got, err)
+		}
+	}
+}

@@ -253,12 +253,21 @@ type Server struct {
 	Statuses []int    // every status answered, in order
 	Batches  map[string]Parsed
 	Accepted int
+
+	// POST /v1/devices/mcp-events (mcpevents.go).
+	MCPFailNext  []int      // like FailNext, for the events endpoint
+	MCPBodies    [][]byte   // every events body received, in order
+	MCPStatuses  []int      // every status the events endpoint answered, in order
+	MCPEventIDs  []string   // every event id stored (replays are not stored twice)
+	MCPLast      *MCPParsed // the last accepted events batch
+	mcpEventSeen map[string]bool
 }
 
-// Handler serves POST /v1/devices/findings.
+// Handler serves POST /v1/devices/findings and POST /v1/devices/mcp-events.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/devices/findings", s.serve)
+	mux.HandleFunc("POST /v1/devices/mcp-events", s.serveMCP)
 	return mux
 }
 

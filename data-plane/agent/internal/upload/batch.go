@@ -305,6 +305,10 @@ func buildFindings(in []secrets.Finding, sum *Summary) []Finding {
 
 // cleanText makes s valid for a name or command field: valid UTF-8, control characters replaced,
 // at most max characters. An empty result becomes fallback.
+// CleanServerName is a server name as the findings upload sends it, so other uploads (MCP proxy
+// events) name the same server the same way.
+func CleanServerName(s string) string { return cleanText(s, MaxServerNameChars, "(unnamed)") }
+
 func cleanText(s string, max int, fallback string) string {
 	s = replaceControl(strings.ToValidUTF8(s, "\uFFFD"))
 	if utf8.RuneCountInString(s) > max {

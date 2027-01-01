@@ -24,6 +24,70 @@ type Config struct {
 	// AI, when false, turns off the on-device AI checks (confidential documents and the
 	// review of unclear secrets). They are on when the Mac can run Apple's model.
 	AI *bool `json:"ai,omitempty"`
+	// MCPProxy is the policy of the local MCP proxy (`datashield-agent mcp run`). Optional.
+	MCPProxy *MCPProxySettings `json:"mcp_proxy,omitempty"`
+}
+
+// MCP proxy modes.
+const (
+	MCPModeLog    = "log"    // forward unchanged, record an event
+	MCPModeRedact = "redact" // replace each matched value with [REDACTED:<rule_id>]
+	MCPModeBlock  = "block"  // refuse requests with a serious secret to servers that can send data out
+)
+
+// MCPProxySettings is the optional "mcp_proxy" section of the settings file.
+type MCPProxySettings struct {
+	Mode             string `json:"mode,omitempty"`               // log (default), redact or block
+	BlockMinSeverity string `json:"block_min_severity,omitempty"` // high (default), medium or low
+}
+
+// DefaultMCPProxySettings is the policy when the settings file has none.
+var DefaultMCPProxySettings = MCPProxySettings{Mode: MCPModeLog, BlockMinSeverity: "high"}
+
+// Normalized fills in defaults and checks the values. An unknown mode or severity is an
+// error; the caller decides whether to fall back to the defaults.
+func (m MCPProxySettings) Normalized() (MCPProxySettings, error) {
+	out := m
+	if out.Mode == "" {
+		out.Mode = DefaultMCPProxySettings.Mode
+	}
+	if out.BlockMinSeverity == "" {
+		out.BlockMinSeverity = DefaultMCPProxySettings.BlockMinSeverity
+	}
+	switch out.Mode {
+	case MCPModeLog, MCPModeRedact, MCPModeBlock:
+	default:
+		return DefaultMCPProxySettings, fmt.Errorf("mcp_proxy.mode %q is not log, redact or block", m.Mode)
+	}
+	switch out.BlockMinSeverity {
+	case "high", "medium", "low":
+	default:
+		return DefaultMCPProxySettings, fmt.Errorf("mcp_proxy.block_min_severity %q is not high, medium or low", m.BlockMinSeverity)
+	}
+	return out, nil
+}
+
+// LoadMCPProxySettings reads only the "mcp_proxy" section, normalized. A missing file or section
+// gives the defaults. A file that can't be read or parsed, or values that aren't known, give the
+// defaults and an error, so the proxy keeps working (in log mode) and can say why.
+func LoadMCPProxySettings(path string) (MCPProxySettings, error) {
+	raw, err := os.ReadFile(path) // #nosec G304 -- path is the agent's own settings file
+	if errors.Is(err, os.ErrNotExist) {
+		return DefaultMCPProxySettings, nil
+	}
+	if err != nil {
+		return DefaultMCPProxySettings, err
+	}
+	var c struct {
+		MCPProxy *MCPProxySettings `json:"mcp_proxy"`
+	}
+	if err := json.Unmarshal(raw, &c); err != nil {
+		return DefaultMCPProxySettings, fmt.Errorf("settings file %s is not valid JSON", path)
+	}
+	if c.MCPProxy == nil {
+		return DefaultMCPProxySettings, nil
+	}
+	return c.MCPProxy.Normalized()
 }
 
 // ScanSettings is the optional "scan" section of the settings file.

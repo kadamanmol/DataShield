@@ -30,16 +30,20 @@ type match struct {
 	line     int
 	rule     *rule
 	fp       string
-	severity string         // overrides the rule's severity when set (a published test card is low)
-	review   *reviewContext // broad-rule matches when AI checks are on: nearby lines, values hidden
+	severity string // overrides the rule's severity when set (a published test card is low)
+	// start and end are the byte offsets of the matched text (for ScanText's redaction);
+	// they count from lineOff, which only ScanText sets.
+	start, end int
+	review     *reviewContext // broad-rule matches when AI checks are on: nearby lines, values hidden
 }
 
 // fileMatcher runs the rules over the lines of one file.
 type fileMatcher struct {
 	key       []byte
 	rules     []*rule
-	codeFile  bool // a source file: see rejectCodeValue
-	capture   bool // keep masked nearby lines of broad-rule matches for the AI review (A2)
+	keywords  *keywordIndex // finds the rules whose keywords are on a line
+	codeFile  bool          // a source file: see rejectCodeValue
+	capture   bool          // keep masked nearby lines of broad-rule matches for the AI review (A2)
 	rawRing   [reviewContextLines][]byte
 	pending   []*reviewContext // contexts still collecting lines after their match
 	matches   []match
@@ -49,16 +53,31 @@ type fileMatcher struct {
 	// rules that look at the line before (a passport's first MRZ line)
 	prevLower [maxContextLines][]byte
 	prevRaw   []byte
+	curLower  []byte // this line, lower-cased, once processLine has made it
+
+	// Which rules have a context word on this line and on the lines before (bit = rule.idx),
+	// and which of those bits are known yet: each line is searched once per rule.
+	ctxCur, ctxCurKnown   uint64
+	ctxPrev, ctxPrevKnown [maxContextLines]uint64
 
 	// state of a multi-line PEM block being read
 	pemRule  *rule
 	pemLine  int
 	pemBody  []byte
 	pemLines int
+	// offsets of the block being read: from its BEGIN line to the end of what belongs to it
+	pemStart, pemEnd int
+
+	// lineOff is the offset of the current line in the whole text (ScanText only).
+	lineOff int
 }
 
 func newFileMatcher(key []byte, rules []*rule) *fileMatcher {
-	return &fileMatcher{key: key, rules: rules, satisfied: map[*rule]bool{}}
+	kw := compiledKeywords
+	if len(rules) != len(compiledRules) || (len(rules) > 0 && rules[0] != compiledRules[0]) {
+		kw = newKeywordIndex(rules)
+	}
+	return &fileMatcher{key: key, rules: rules, keywords: kw, satisfied: map[*rule]bool{}}
 }
 
 // fingerprint is hex(HMAC-SHA256(key, ruleID + ":" + value)).
@@ -123,17 +142,39 @@ func (m *fileMatcher) remember(line []byte) {
 	}
 	last := m.prevLower[maxContextLines-1][:0]
 	copy(m.prevLower[1:], m.prevLower[:maxContextLines-1])
-	m.prevLower[0] = append(last, bytes.ToLower(line)...)
+	lower := m.curLower
+	if lower == nil {
+		lower = bytes.ToLower(line)
+	}
+	m.prevLower[0] = append(last, lower...)
 	m.prevRaw = append(m.prevRaw[:0], line...)
+	m.curLower = nil
+	copy(m.ctxPrev[1:], m.ctxPrev[:maxContextLines-1])
+	copy(m.ctxPrevKnown[1:], m.ctxPrevKnown[:maxContextLines-1])
+	m.ctxPrev[0], m.ctxPrevKnown[0] = m.ctxCur, m.ctxCurKnown
+	m.ctxCur, m.ctxCurKnown = 0, 0
 }
 
 // hasContext reports whether a context word of r is on this line or one of the lines before.
 func (m *fileMatcher) hasContext(r *rule, lower []byte) bool {
-	if hasContextWord(lower, r.contextKw) {
+	bit := uint64(1) << r.idx
+	if m.ctxCurKnown&bit == 0 {
+		m.ctxCurKnown |= bit
+		if r.ctxWords.in(lower) {
+			m.ctxCur |= bit
+		}
+	}
+	if m.ctxCur&bit != 0 {
 		return true
 	}
 	for i := 0; i < r.ContextLines && i < maxContextLines; i++ {
-		if hasContextWord(m.prevLower[i], r.contextKw) {
+		if m.ctxPrevKnown[i]&bit == 0 {
+			m.ctxPrevKnown[i] |= bit
+			if r.ctxWords.in(m.prevLower[i]) {
+				m.ctxPrev[i] |= bit
+			}
+		}
+		if m.ctxPrev[i]&bit != 0 {
 			return true
 		}
 	}
@@ -155,12 +196,14 @@ func (m *fileMatcher) processLine(lineNo int, line []byte) {
 	if m.pemRule != nil {
 		if i := bytes.Index(line, pemEnd); i >= 0 {
 			m.pemBody = append(m.pemBody, line[:i]...)
+			m.pemEnd = m.lineOff + pemMarkerEnd(line, i)
 			m.finishPEM()
 			return
 		}
 		if isPEMBodyLine(line) && len(m.pemBody)+len(line) <= maxPEMBodyBytes && m.pemLines < maxPEMLines {
 			m.pemBody = append(m.pemBody, line...)
 			m.pemLines++
+			m.pemEnd = m.lineOff + len(line)
 			return
 		}
 		// The block ended without an END marker; this line is ordinary text.
@@ -168,6 +211,7 @@ func (m *fileMatcher) processLine(lineNo int, line []byte) {
 	}
 
 	lower := bytes.ToLower(line)
+	m.curLower = lower
 	for _, r := range m.rules {
 		if r.requiresRe != nil && !m.satisfied[r] && hasKeyword(lower, r.reqKw) && r.requiresRe.Match(line) {
 			m.satisfied[r] = true
@@ -177,10 +221,11 @@ func (m *fileMatcher) processLine(lineNo int, line []byte) {
 	// Spans that specific rules matched (accepted or rejected as placeholders);
 	// fallback rules do not look inside them.
 	var spans [][2]int
+	withKeyword := m.keywords.rulesIn(lower)
 	for pass := 0; pass < 2; pass++ {
 		fallback := pass == 1
 		for _, r := range m.rules {
-			if r.Fallback != fallback || r.Kind == "file_name" || !hasKeyword(lower, r.keywords) {
+			if r.Fallback != fallback || r.Kind == "file_name" || (len(r.keywords) > 0 && withKeyword&(1<<r.idx) == 0) {
 				continue
 			}
 			if len(r.contextKw) > 0 && !m.hasContext(r, lower) {
@@ -205,9 +250,11 @@ func (m *fileMatcher) processLine(lineNo int, line []byte) {
 				if r.Kind == "pem_block" {
 					rest := line[e:]
 					if i := bytes.Index(rest, pemEnd); i >= 0 {
-						m.emit(r, lineNo, rest[:i]) // whole block on one line (e.g. a JSON string)
+						// whole block on one line (e.g. a JSON string)
+						m.emit(r, lineNo, rest[:i], m.lineOff+s, m.lineOff+pemMarkerEnd(line, e+i))
 					} else if m.pemRule == nil {
 						m.pemRule, m.pemLine, m.pemLines = r, lineNo, 0
+						m.pemStart, m.pemEnd = m.lineOff+s, m.lineOff+len(line)
 						m.pemBody = append(m.pemBody[:0], rest...)
 					}
 					continue
@@ -224,7 +271,7 @@ func (m *fileMatcher) processLine(lineNo int, line []byte) {
 					continue
 				}
 				before := len(m.matches)
-				m.emit(r, lineNo, line[s:e])
+				m.emit(r, lineNo, line[s:e], m.lineOff+s, m.lineOff+e)
 				if m.capture && r.Fallback && len(m.matches) > before {
 					m.matches[len(m.matches)-1].review = m.contextFor(r, loc, line, s, e)
 				}
@@ -273,7 +320,7 @@ func overlaps(spans [][2]int, s, e int) bool {
 }
 
 // emit filters a candidate value and records its fingerprint. The value is not kept.
-func (m *fileMatcher) emit(r *rule, lineNo int, value []byte) {
+func (m *fileMatcher) emit(r *rule, lineNo int, value []byte, start, end int) {
 	if r.Normalize == "pem" {
 		body := normalizePEM(value)
 		defer wipe(body)
@@ -306,14 +353,24 @@ func (m *fileMatcher) emit(r *rule, lineNo int, value []byte) {
 	if r.MinEntropy > 0 && shannonEntropy(value) < r.MinEntropy {
 		return
 	}
-	m.matches = append(m.matches, match{line: lineNo, rule: r, fp: fingerprint(m.key, r.ID, value), severity: severity})
+	m.matches = append(m.matches, match{line: lineNo, rule: r, fp: fingerprint(m.key, r.ID, value), severity: severity, start: start, end: end})
 }
 
 func (m *fileMatcher) finishPEM() {
 	if m.pemRule != nil {
-		m.emit(m.pemRule, m.pemLine, m.pemBody)
+		m.emit(m.pemRule, m.pemLine, m.pemBody, m.pemStart, m.pemEnd)
 	}
 	m.resetPEM()
+}
+
+// pemMarkerEnd is the offset just past the END marker that starts at i: its closing dashes
+// ("-----END RSA PRIVATE KEY-----"), or the end of the line when they are missing.
+func pemMarkerEnd(line []byte, i int) int {
+	from := i + len(pemEnd)
+	if j := bytes.Index(line[from:], []byte("-----")); j >= 0 {
+		return from + j + len("-----")
+	}
+	return len(line)
 }
 
 func (m *fileMatcher) resetPEM() {
