@@ -6,7 +6,9 @@
   server reaches folder-> access edge (server accessor -> folder asset)
   finding's file       -> asset (asset_type "file"), parent = deepest reached folder above it
   finding              -> finding row (fingerprint and line in details, never a secret value)
-  then                 -> risk findings (AI-*) from app.rules.ai_device on the stored model
+  then                 -> risk findings (AI-*) from app.rules.ai_device on the stored model,
+                          and the MCP proxy risks (AI-005 / AI-006) from app.rules.ai_mcp_engine
+  server's "wrapped"   -> accessors.attributes.wrapped, when the agent reports it
 
 Every row is upserted on the unique keys of migration 0002, so a rescan moves last_seen_at
 instead of adding rows. Keys are built by the server from the device id that the credential
@@ -21,7 +23,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import case, func, select, update
+from sqlalchemy import case, false, func, literal_column, select, true, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -30,7 +32,7 @@ from app.devices.findings_schemas import FindingsUpload, UploadCounts
 from app.devices.models import Device
 from app.devices.upload_models import DeviceUploadBatch
 from app.exposure.models import AccessEdge, Accessor, Asset, Finding
-from app.rules import ai_device
+from app.rules import ai_device, ai_mcp_engine
 from app.rules.catalog import RISK_PREFIX
 
 SOURCE_KIND = "device"
@@ -162,6 +164,26 @@ def _upsert_findings(db: Session, rows: list[dict[str, Any]]) -> list[uuid.UUID]
     return ids
 
 
+def _set_wrapped(db: Session, accessor_ids: dict[str, uuid.UUID], wrapped: dict[str, bool]) -> None:
+    """attributes.wrapped for the servers whose wrapping the agent reported (other keys kept)."""
+    for flag in (True, False):
+        ids = sorted(accessor_ids[k] for k, v in wrapped.items() if v is flag and k in accessor_ids)
+        if not ids:
+            continue
+        db.execute(
+            update(Accessor)
+            .where(Accessor.id.in_(ids))
+            .values(
+                attributes=func.coalesce(Accessor.attributes, func.jsonb_build_object()).op("||")(
+                    func.jsonb_build_object(
+                        literal_column("'wrapped'"), true() if flag else false()
+                    )
+                )
+            )
+            .execution_options(synchronize_session=False)
+        )
+
+
 # ---------------------------------------------------------------- ingest
 
 
@@ -190,6 +212,7 @@ def ingest(
     # (server key, folder path, how) -> edge facts
     reach_facts: dict[tuple[str, str, str], dict[str, Any]] = {}
     folders: set[str] = set()
+    wrapped: dict[str, bool] = {}  # server key -> runs through the MCP proxy (when reported)
     for tool in body.tools:
         tool_out = accessor_rows.get(tool_key(dev, tool.id), {}).get("can_send_out", False)
         accessor_rows[tool_key(dev, tool.id)] = {
@@ -211,6 +234,8 @@ def ingest(
                 "external_key": skey,
                 "can_send_out": bool(earlier or server.egress),
             }
+            if server.wrapped is not None:
+                wrapped[skey] = wrapped.get(skey, False) or server.wrapped
             for reach in server.reaches:
                 path = normalize_path(reach.path)
                 folders.add(path)
@@ -232,6 +257,7 @@ def ingest(
                 fact["egress"] = fact["egress"] or server.egress
 
     accessor_ids = _upsert_accessors(db, [accessor_rows[k] for k in sorted(accessor_rows)])
+    _set_wrapped(db, accessor_ids, wrapped)
     counts.tools = len({t.id for t in body.tools})
     counts.mcp_servers = len(accessor_rows) - counts.tools
 
@@ -399,4 +425,8 @@ def ingest(
     # 7. Risk rules on the stored model, in the same transaction (after the receipt, so a
     # complete upload already counts as the latest one when deciding which tools are current).
     risks = ai_device.evaluate(db, organization_id, dev, complete=body.complete)
+    # MCP proxy risks (AI-005 / AI-006) depend on whether a server can send data out, which a
+    # scan may change, and a risk with no event for 30 days resolves here when the proxy is quiet.
+    # Its counts stay out of this upload's receipt and audit, which describe the scan's rules.
+    ai_mcp_engine.evaluate(db, organization_id, dev)
     return IngestResult("accepted", counts, risks)
