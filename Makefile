@@ -1,4 +1,4 @@
-.PHONY: help up down logs migrate seed test lint fmt backend-dev
+.PHONY: help up down logs migrate seed test lint fmt backend-dev cloud-worker
 help:           ## List targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed 's/:.*##/\t/'
 up:             ## Start the full local stack (postgres, redis, backend)
@@ -19,3 +19,5 @@ fmt:            ## Auto-format
 	cd backend && ruff format . && ruff check . --fix
 backend-dev:    ## Run the API on the host with autoreload (uses .env)
 	cd backend && alembic upgrade head && uvicorn app.main:app --reload
+cloud-worker:   ## Run the AWS scan worker on the host (uses .env and the AWS credential chain)
+	cd backend && python -m app.cloud.worker
