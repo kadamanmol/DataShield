@@ -922,3 +922,24 @@ def test_confidence(decision, unknown, confidence):
     inv = Inv().user("u", d, boundary="arn:x:missing" if unknown else None).bucket()
     r = one(inv, uarn("u"))
     assert (r.decision, r.confidence) == (decision, confidence)
+
+
+def test_external_account_is_reported_only_where_a_policy_names_it():
+    named = doc(
+        {
+            "Effect": "Allow",
+            "Principal": {"AWS": B},
+            "Action": "s3:GetObject",
+            "Resource": "arn:aws:s3:::shared/*",
+        }
+    )
+    public = doc(
+        {
+            "Effect": "Allow",
+            "Principal": "*",
+            "Action": "s3:GetObject",
+            "Resource": "arn:aws:s3:::site/*",
+        }
+    )
+    got = rows(Inv().bucket("shared", policy=named).bucket("site", policy=public))
+    assert sorted(got) == [("*", barn("site")), (f"arn:aws:iam::{B}:root", barn("shared"))]

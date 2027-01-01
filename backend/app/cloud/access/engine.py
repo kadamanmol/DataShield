@@ -9,7 +9,9 @@ objects) and write (s3:PutObject), and returns one ReachRow per pair that can do
 
 Principals: the account's IAM users (own policies plus their groups') and roles (own
 policies), and the principals that bucket policies name: "*" (anyone), other accounts (as
-arn:aws:iam::<id>:root) and AWS services.
+arn:aws:iam::<id>:root) and AWS services, each evaluated on the buckets whose policy
+names it in an Allow. "*" in a bucket policy also names the account's own users and roles,
+so they get a row for a public bucket (via "bucket_policy").
 
 One request (principal, action, resource) is decided like this:
 
@@ -555,32 +557,35 @@ def _identity_rows(ctx: _Context, ident: _Identity, buckets: list[_Bucket]) -> l
     return rows
 
 
-def _policy_principals(buckets: list[_Bucket], own: str | None, partition: str) -> list[Principal]:
-    """Anyone, other accounts and services that bucket policies allow."""
+def _policy_principals(bucket: _Bucket, own: str | None, partition: str) -> list[Principal]:
+    """Anyone, other accounts and services that one bucket's policy allows.
+
+    Each is evaluated on that bucket only: another account is reported where a bucket
+    policy names it, not on every public bucket ("*" shows as the anyone row there).
+    """
     found: dict[str, Principal] = {}
-    for b in buckets:
-        for st in statements(b.policy):
-            if st.get("Effect") != "Allow":
+    for st in statements(bucket.policy):
+        if st.get("Effect") != "Allow":
+            continue
+        if "NotPrincipal" in st or st.get("Principal") == "*":
+            found["*"] = Principal("*", "anyone")
+            continue
+        block = st.get("Principal")
+        if not isinstance(block, Mapping):
+            continue
+        for value in as_list(block.get("AWS")):
+            if not isinstance(value, str):
                 continue
-            if "NotPrincipal" in st or st.get("Principal") == "*":
+            if value == "*":
                 found["*"] = Principal("*", "anyone")
                 continue
-            block = st.get("Principal")
-            if not isinstance(block, Mapping):
-                continue
-            for value in as_list(block.get("AWS")):
-                if not isinstance(value, str):
-                    continue
-                if value == "*":
-                    found["*"] = Principal("*", "anyone")
-                    continue
-                account = principal_account(value)
-                if account and account != own:
-                    arn = f"arn:{partition}:iam::{account}:root"
-                    found[arn] = Principal(arn, "external_account", account)
-            for value in as_list(block.get("Service")):
-                if isinstance(value, str) and value:
-                    found[value] = Principal(value, "aws_service", service=value)
+            account = principal_account(value)
+            if account and account != own:
+                arn = f"arn:{partition}:iam::{account}:root"
+                found[arn] = Principal(arn, "external_account", account)
+        for value in as_list(block.get("Service")):
+            if isinstance(value, str) and value:
+                found[value] = Principal(value, "aws_service", service=value)
     return [found[k] for k in sorted(found)]
 
 
@@ -605,8 +610,8 @@ def effective_reach(inventory: Mapping[str, Any]) -> list[ReachRow]:
     rows: list[ReachRow] = []
     for arn in sorted(identities):
         rows += _identity_rows(ctx, identities[arn], buckets)
-    for p in _policy_principals(buckets, own, partition):
-        for bucket in buckets:
+    for bucket in buckets:
+        for p in _policy_principals(bucket, own, partition):
             read = _access(ctx, p, bucket, READ_ACTION)
             write = _access(ctx, p, bucket, WRITE_ACTION)
             r = _Access(read.level, read.sources, read.keys, ()) if read.level else None
