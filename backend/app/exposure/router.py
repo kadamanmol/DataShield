@@ -7,6 +7,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
+from app.common.pagination import Page
 from app.exposure.queries import device_exposure, list_device_exposure
 from app.exposure.schemas import DeviceExposure, DeviceExposureRow
 from app.organizations.dependencies import TenantContext, get_tenant
@@ -15,9 +16,13 @@ router = APIRouter(prefix="/organizations/{org_id}", tags=["exposure"])
 
 
 @router.get("/exposure/devices", response_model=list[DeviceExposureRow])
-def list_devices_exposure(ctx: TenantContext = Depends(get_tenant)) -> list[DeviceExposureRow]:
-    """Every device of the organization with its counts, most open high findings first."""
-    return list_device_exposure(ctx.db, ctx.organization_id)
+def list_devices_exposure(
+    page: Page = Depends(), ctx: TenantContext = Depends(get_tenant)
+) -> list[DeviceExposureRow]:
+    """The organization's devices with their counts, most open high risks first, then most
+    open high findings, one page at a time. The order is live: a device whose counts change
+    while someone pages can move to a page already read, so start again for a fresh order."""
+    return list_device_exposure(ctx.db, ctx.organization_id, page)
 
 
 @router.get("/devices/{device_id}/exposure", response_model=DeviceExposure)

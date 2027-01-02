@@ -7,6 +7,7 @@ import {
   getBucketAccess,
   getDeviceExposure,
   getDeviceMcpActivity,
+  listAllMembers,
   listDevices,
   listExposureDevices,
   login,
@@ -113,6 +114,25 @@ describe("authenticated requests", () => {
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe("/api/v1/organizations/org-1/devices");
     expect((init?.headers as Record<string, string>).Authorization).toBe("Bearer jwt-1");
+  });
+
+  it("pages through lists with the X-Next-Cursor header", async () => {
+    setToken("jwt-1", 900);
+    fetchMock.mockResolvedValueOnce(new Response('[{"id":"d1"}]', { headers: { "X-Next-Cursor": "a.b" } }));
+    expect(await listDevices("org-1")).toEqual({ items: [{ id: "d1" }], nextCursor: "a.b" });
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, []));
+    expect(await listDevices("org-1", undefined, "a+b.c")).toEqual({ items: [], nextCursor: null });
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/v1/organizations/org-1/devices?cursor=a%2Bb.c");
+  });
+
+  it("stops at a cap when the member list never ends", async () => {
+    setToken("jwt-1", 900);
+    let n = 0;
+    fetchMock.mockImplementation(
+      async () => new Response(JSON.stringify([{ user_id: `u${n++}` }]), { headers: { "X-Next-Cursor": "again" } }),
+    );
+    const { members, complete } = await listAllMembers("org-1");
+    expect([members.length, complete, fetchMock.mock.calls.length]).toEqual([20, false, 20]);
   });
 
   it("uses the device admin endpoints", async () => {

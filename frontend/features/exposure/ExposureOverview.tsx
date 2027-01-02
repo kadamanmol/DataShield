@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
 
+import { LoadMore } from "@/components/LoadMore";
+import { usePagedList } from "@/hooks/usePagedList";
 import { ApiError, listExposureDevices } from "@/lib/api";
 import { deviceExposureHref, pluralize } from "@/lib/exposure";
 import { formatDateTime, formatRelative, platformLabel } from "@/lib/format";
@@ -19,33 +20,12 @@ export function messageFor(err: unknown): string {
   return "Something went wrong. Please try again.";
 }
 
+const deviceId = (d: ExposureDeviceSummary) => d.device_id;
+
 /** Organization overview: every device with what its AI tools can reach. */
 export function ExposureOverview({ orgId }: { orgId: string }) {
-  const [devices, setDevices] = useState<ExposureDeviceSummary[] | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [reloadKey, setReloadKey] = useState(0);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    listExposureDevices(orgId, controller.signal)
-      .then((list) => {
-        setDevices(list);
-        setLoadError(null);
-      })
-      .catch((err: unknown) => {
-        if (controller.signal.aborted) return;
-        if (err instanceof ApiError && err.status === 401) return; // RequireAuth redirects
-        setLoadError(messageFor(err));
-      });
-    return () => controller.abort();
-  }, [orgId, reloadKey]);
-
-  const reload = useCallback(() => {
-    setLoadError(null);
-    setDevices(null);
-    setReloadKey((k) => k + 1);
-  }, []);
-
+  const list = usePagedList(orgId, listExposureDevices, deviceId, messageFor);
+  const { items: devices, loadError, reload } = list;
   const scanned = devices?.filter((d) => d.last_upload_at !== null) ?? [];
 
   return (
@@ -60,21 +40,34 @@ export function ExposureOverview({ orgId }: { orgId: string }) {
         device: only where they are.
       </p>
 
-      {loadError ? (
+      {loadError && (
         <div className="alert alert-error" role="alert">
           <p>Couldn&apos;t load exposure: {loadError}</p>
           <button type="button" className="button button-small" onClick={reload}>
             Try again
           </button>
         </div>
-      ) : devices === null ? (
-        <p className="muted" role="status">
-          Loading…
-        </p>
-      ) : scanned.length === 0 ? (
+      )}
+      {devices === null ? (
+        !loadError && (
+          <p className="muted" role="status">
+            Loading…
+          </p>
+        )
+      ) : scanned.length === 0 && !list.hasMore ? (
         <EmptyState orgId={orgId} waiting={devices.length} />
       ) : (
-        <ExposureTable orgId={orgId} devices={devices} />
+        <>
+          <ExposureTable orgId={orgId} devices={devices} />
+          <LoadMore
+            noun="devices"
+            count={devices.length}
+            hasMore={list.hasMore}
+            loading={list.loadingMore}
+            error={list.moreError}
+            onLoadMore={list.loadMore}
+          />
+        </>
       )}
     </div>
   );

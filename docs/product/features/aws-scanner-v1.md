@@ -193,7 +193,7 @@ All under `/v1/organizations/{org_id}`:
 | Method | Path | Body / result |
 |---|---|---|
 | POST | `/cloud-accounts` | `{provider:"aws", account_id, name}` -> `CloudAccountOut` with `external_id`, `setup` (trust policy, permissions policy, CloudFormation template URL-free text, role name) |
-| GET | `/cloud-accounts` | list of `CloudAccountOut` (with `last_scan` summary) |
+| GET | `/cloud-accounts` | list of `CloudAccountOut` (with `last_scan` summary), oldest first; `limit` (default 100, at most 200) and `cursor`, with the next page's cursor in the `X-Next-Cursor` response header |
 | GET | `/cloud-accounts/{id}` | one `CloudAccountOut` |
 | PATCH | `/cloud-accounts/{id}` | `{role_arn?, name?, regions?}` |
 | POST | `/cloud-accounts/{id}/verify` | runs verify now (short timeout) -> `CloudAccountOut` with status and coverage |

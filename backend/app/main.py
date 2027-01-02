@@ -7,6 +7,7 @@ from app.api.health import VERSION
 from app.api.health import router as health_router
 from app.api.router import api_router
 from app.common.errors import install_error_handling
+from app.common.pagination import NEXT_CURSOR_HEADER
 from app.config import get_settings
 
 log = logging.getLogger("datashield")
@@ -29,6 +30,7 @@ def create_app() -> FastAPI:
         allow_origins=settings.cors_origin_list,
         allow_methods=["GET", "POST", "PATCH", "DELETE"],
         allow_headers=["Authorization", "Content-Type", "X-Organization-ID", "X-Request-ID"],
+        expose_headers=[NEXT_CURSOR_HEADER],
     )
     install_error_handling(app)
     app.include_router(health_router)

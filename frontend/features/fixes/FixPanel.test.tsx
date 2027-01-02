@@ -56,6 +56,9 @@ afterEach(() => {
   setUnauthorizedHandler(null);
 });
 
+const page = (rows: unknown, next: string | null) =>
+  new Response(JSON.stringify(rows), { status: 200, headers: next ? { "X-Next-Cursor": next } : {} });
+
 function renderPanel(target: FixTarget = deviceTarget, role: Role | null = null) {
   const onClose = vi.fn();
   const onStateChange = vi.fn();
@@ -291,6 +294,33 @@ describe("FixPanel", () => {
       expect(within(assignee).getAllByRole("option").map((o) => o.textContent)).toEqual(["Nobody", "Me"]),
     );
     expect(within(panel).getByText("Couldn't load the member list.")).toBeInTheDocument();
+  });
+
+  it("lists the members of every page in the assignee picker", async () => {
+    on("GET", fixPath("r-2"), () => json(200, deviceFix));
+    const late = { ...members[0], user_id: "u-late", email: "late@example.com", full_name: null };
+    on("GET", membersPath, () => page(members, "c1"));
+    on("GET", `${membersPath}?cursor=c1`, () => page([members[0], late], null)); // one again
+    renderPanel();
+
+    const assignee = await within(await dialog()).findByRole("combobox", { name: "Assigned to" });
+    expect(await within(assignee).findByRole("option", { name: "late@example.com" })).toBeInTheDocument();
+    expect(within(assignee).getAllByRole("option")).toHaveLength(1 + members.length + 1);
+    expect(screen.queryByText(/not everyone/)).not.toBeInTheDocument();
+  });
+
+  it("says so when the picker can't list everyone", async () => {
+    on("GET", fixPath("r-2"), () => json(200, deviceFix));
+    on("GET", membersPath, () => page(members, "c1"));
+    on("GET", `${membersPath}?cursor=c1`, () => apiError(500, "internal", "Server error"));
+    renderPanel();
+
+    const panel = await dialog();
+    expect(
+      await within(panel).findByText(`Only the first ${members.length} members are listed here, not everyone.`),
+    ).toBeInTheDocument();
+    const assignee = within(panel).getByRole("combobox", { name: "Assigned to" });
+    expect(within(assignee).getAllByRole("option")).toHaveLength(1 + members.length);
   });
 
   it("closes with the Close button and with Escape", async () => {
