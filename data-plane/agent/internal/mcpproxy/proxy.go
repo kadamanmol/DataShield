@@ -69,6 +69,9 @@ type Proxy struct {
 	Record func(Event)
 	// MaxMessage overrides MaxMessageBytes (tests).
 	MaxMessage int
+	// AllowOversized keeps the old behaviour of forwarding messages too large to scan even on a
+	// blocking egress server. Default false: such messages are blocked (default-safe).
+	AllowOversized bool
 	// Now and NewID are replaceable in tests.
 	Now   func() time.Time
 	NewID func() string
@@ -117,23 +120,27 @@ func (p *Proxy) Upstream(clientIn io.Reader, serverIn io.Writer, clientOut *line
 		}
 		_, err := serverIn.Write(out)
 		return err
-	}, func() (io.Writer, func()) { return serverIn, func() {} })
+	}, func(br *bufio.Reader, buf []byte, lastErr error) error {
+		return p.oversizedToServer(br, buf, lastErr, serverIn, clientOut)
+	})
 }
 
 // Downstream copies server messages to the client, checking the results of tools/call.
 func (p *Proxy) Downstream(serverOut io.Reader, clientOut *lineWriter) error {
 	return p.forEachLine(serverOut, FromServer, func(line []byte) error {
 		return clientOut.writeLine(p.response(line))
-	}, func() (io.Writer, func()) {
+	}, func(br *bufio.Reader, buf []byte, lastErr error) error {
+		// Server results are never blocked; pass an over-long one through under the client lock.
 		clientOut.mu.Lock()
-		return clientOut.w, clientOut.mu.Unlock
+		defer clientOut.mu.Unlock()
+		return p.passTooLarge(br, buf, lastErr, clientOut.w, FromServer)
 	})
 }
 
 // forEachLine reads newline-ended messages and hands each (with its line ending) to fn. A line
-// longer than the limit is copied to the writer that stream returns as it is read, unchecked,
-// and recorded as too_large.
-func (p *Proxy) forEachLine(r io.Reader, dir string, fn func([]byte) error, stream func() (io.Writer, func())) error {
+// longer than the limit is handed to tooLarge, which either streams it through unchecked
+// (recording too_large) or, on an egress server in block mode, drains and blocks it.
+func (p *Proxy) forEachLine(r io.Reader, dir string, fn func([]byte) error, tooLarge func(*bufio.Reader, []byte, error) error) error {
 	limit := p.MaxMessage
 	if limit <= 0 {
 		limit = MaxMessageBytes
@@ -161,7 +168,7 @@ func (p *Proxy) forEachLine(r io.Reader, dir string, fn func([]byte) error, stre
 			return err
 		}
 		if len(buf) > limit {
-			if serr := p.streamTooLarge(br, buf, err, dir, stream); serr != nil {
+			if serr := tooLarge(br, buf, err); serr != nil {
 				return serr
 			}
 			buf = buf[:0]
@@ -183,12 +190,11 @@ func (p *Proxy) forEachLine(r io.Reader, dir string, fn func([]byte) error, stre
 	}
 }
 
-// streamTooLarge writes what was read of an over-long line and the rest of it as it comes.
-// lastErr is the error of the read that made buf too long (ErrBufferFull: the line goes on).
-func (p *Proxy) streamTooLarge(br *bufio.Reader, buf []byte, lastErr error, dir string, stream func() (io.Writer, func())) error {
+// passTooLarge writes what was read of an over-long line to w and the rest of it as it comes, and
+// records too_large. lastErr is the error of the read that made buf too long (ErrBufferFull: the
+// line goes on).
+func (p *Proxy) passTooLarge(br *bufio.Reader, buf []byte, lastErr error, w io.Writer, dir string) error {
 	sniff := append([]byte(nil), buf[:min(len(buf), 4096)]...)
-	w, done := stream()
-	defer done()
 	if _, err := w.Write(buf); err != nil {
 		return err
 	}
@@ -205,6 +211,65 @@ func (p *Proxy) streamTooLarge(br *bufio.Reader, buf []byte, lastErr error, dir 
 		return err
 	}
 	return nil
+}
+
+// oversizedToServer handles an over-long client message. Normally it is streamed through
+// unchecked (too_large), but a message too large to scan can smuggle a secret past a blocking
+// egress server, so on such a server it is drained (not forwarded), recorded as blocked, and a
+// JSON-RPC error is returned to the client.
+func (p *Proxy) oversizedToServer(br *bufio.Reader, buf []byte, lastErr error, serverIn io.Writer, clientOut *lineWriter) error {
+	sniff := append([]byte(nil), buf[:min(len(buf), 4096)]...)
+	method := sniffMethod(sniff)
+	if !p.blockOversized(method) {
+		return p.passTooLarge(br, buf, lastErr, serverIn, ToServer)
+	}
+	drainErr := drainLine(br, lastErr)
+	p.record(Event{Direction: ToServer, Method: method, Action: ActionBlocked})
+	if id := sniffID(sniff); len(id) > 0 {
+		if werr := clientOut.writeLine(append(p.oversizedBlockReply(id), '\n')); werr != nil {
+			return werr
+		}
+	}
+	return drainErr
+}
+
+// blockOversized decides whether an over-long client message is blocked rather than forwarded. On
+// an egress server in block mode a tools/call (or a message whose method can't be read) could
+// carry a secret the proxy can't scan, so it is blocked by default; AllowOversized restores the
+// old pass-through behaviour.
+func (p *Proxy) blockOversized(method string) bool {
+	if p.AllowOversized || p.Policy.Mode != config.MCPModeBlock || !p.Egress {
+		return false
+	}
+	return method == methodToolsCall || method == ""
+}
+
+// drainLine reads and discards the rest of an over-long line, so the next message stays aligned.
+func drainLine(br *bufio.Reader, lastErr error) error {
+	err := lastErr
+	for errors.Is(err, bufio.ErrBufferFull) {
+		_, err = br.ReadSlice('\n')
+	}
+	if err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	return nil
+}
+
+var idRe = regexp.MustCompile(`"id"\s*:\s*(-?\d+|"[^"\\]{0,128}")`)
+
+// sniffID finds a JSON-RPC id near the start of a message too large to parse, so a blocked
+// oversized request can still be answered. "" (nil) when none is found in the prefix.
+func sniffID(prefix []byte) json.RawMessage {
+	m := idRe.FindSubmatch(prefix)
+	if m == nil {
+		return nil
+	}
+	return json.RawMessage(m[1])
+}
+
+func (p *Proxy) oversizedBlockReply(id json.RawMessage) []byte {
+	return errorReply(id, "Blocked by DataShield: request too large to scan for secrets")
 }
 
 var (
@@ -403,36 +468,45 @@ func (p *Proxy) responseOne(body []byte) []byte {
 	if !ok || len(msg.Result) == 0 {
 		return nil
 	}
-	var texts []jsonraw.Token
+	cp := func(t jsonraw.Token) jsonraw.Token {
+		t.Path = append([]jsonraw.PathElem(nil), t.Path...)
+		return t
+	}
+	var toks, contentText []jsonraw.Token
 	types := map[int]string{}
 	if jsonraw.Walk(body, func(t jsonraw.Token) {
-		if t.IsKey || !t.IsString() || !jsonraw.PathIs(t.Path, "result", "content", nil, nil) ||
-			t.Path[2].Obj || !t.Path[3].Obj {
+		p := t.Path
+		// result.content[i].type records the content block's kind, to gate its .text below.
+		if !t.IsKey && t.IsString() && jsonraw.PathIs(p, "result", "content", nil, "type") {
+			if s, err := jsonraw.DecodeString(body[t.Start:t.End]); err == nil {
+				types[p[2].Index] = s
+			}
 			return
 		}
-		switch t.Path[3].Key {
-		case "text":
-			tc := t
-			tc.Path = append([]jsonraw.PathElem(nil), t.Path...)
-			texts = append(texts, tc)
-		case "type":
-			if s, err := jsonraw.DecodeString(body[t.Start:t.End]); err == nil {
-				types[t.Path[2].Index] = s
-			}
+		if !t.IsString() && t.Kind != jsonraw.Number {
+			return
+		}
+		switch {
+		case !t.IsKey && t.IsString() && jsonraw.PathIs(p, "result", "content", nil, "text"):
+			contentText = append(contentText, cp(t)) // kept only for type == "text"
+		case !t.IsKey && t.IsString() && jsonraw.PathIs(p, "result", "content", nil, "resource", "text"):
+			toks = append(toks, cp(t)) // embedded resource text
+		case underResultKey(p, "structuredContent"):
+			toks = append(toks, cp(t)) // structured tool output, keys and values at any depth
 		}
 	}) != nil {
 		return nil
 	}
-	kept := texts[:0]
-	for _, t := range texts {
+	for _, t := range contentText {
 		if types[t.Path[2].Index] == "text" {
-			kept = append(kept, t)
+			toks = append(toks, t)
 		}
 	}
-	if len(kept) == 0 {
+	if len(toks) == 0 {
 		return nil
 	}
-	st, err := buildScanText(body, kept)
+	sort.Slice(toks, func(i, j int) bool { return toks[i].Start < toks[j].Start }) // document order
+	st, err := buildScanText(body, toks)
 	if err != nil {
 		return nil
 	}
@@ -448,6 +522,12 @@ func (p *Proxy) responseOne(body []byte) []byte {
 	}
 	p.record(ev)
 	return out
+}
+
+// underResultKey reports that a token sits at or below result.<key> (e.g. result.structuredContent),
+// so every string and number nested there is scanned, whatever its shape.
+func underResultKey(p []jsonraw.PathElem, key string) bool {
+	return len(p) >= 2 && p[0].Obj && p[0].Key == "result" && p[1].Obj && p[1].Key == key
 }
 
 // blocking lists the rules at or above the block threshold.

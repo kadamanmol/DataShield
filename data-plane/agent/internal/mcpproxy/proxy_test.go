@@ -283,9 +283,15 @@ func TestResultsAreNeverBlocked(t *testing.T) {
 
 func TestTooLargePassesUnchecked(t *testing.T) {
 	f := newFakes(7)
+	// In redact/log mode, and in block mode with AllowOversized, a message too large to scan is
+	// forwarded unchanged and recorded as too_large. (Block mode's default-safe behaviour is in
+	// TestTooLargeBlockedOnEgress.)
 	for _, mode := range []string{"redact", "block"} {
 		h := newHarness(mode, "low", true)
 		h.p.MaxMessage = 1000
+		if mode == "block" {
+			h.p.AllowOversized = true
+		}
 		big := call(9, "fetch", map[string]any{"body": strings.Repeat("a", 5000) + " " + f.github})
 		small := call(10, "fetch", map[string]any{"q": "ok"})
 		in := big + small + `{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"x":"` + strings.Repeat("b", 3000) + `"}}` // no newline
@@ -309,6 +315,102 @@ func TestTooLargePassesUnchecked(t *testing.T) {
 		if len(h.events) != 1 || h.events[0].Direction != FromServer || h.events[0].Method != "" {
 			t.Fatalf("%s: result events %+v", mode, h.events)
 		}
+	}
+}
+
+// TestTooLargeBlockedOnEgress: a tools/call too large to scan must not reach a blocking egress
+// server; it is dropped and the client gets a JSON-RPC block error with the request's id. A
+// clean message between two over-long ones is still forwarded.
+func TestTooLargeBlockedOnEgress(t *testing.T) {
+	f := newFakes(7)
+	h := newHarness("block", "low", true)
+	h.p.MaxMessage = 1000
+	big := call(9, "fetch", map[string]any{"body": strings.Repeat("a", 5000) + " " + f.github})
+	small := call(10, "fetch", map[string]any{"q": "ok"})
+	trailing := `{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"x":"` + strings.Repeat("b", 3000) + `"}}` // no newline
+	server, client := h.up(t, big+small+trailing)
+
+	if strings.Contains(server, f.github) || strings.Contains(server, strings.Repeat("a", 5000)) || strings.Contains(server, strings.Repeat("b", 3000)) {
+		t.Fatalf("an over-long message reached the egress server: %q", server)
+	}
+	if server != small {
+		t.Fatalf("the clean message must still be forwarded, got %q", server)
+	}
+	if len(h.events) != 2 {
+		t.Fatalf("events %+v", h.events)
+	}
+	for _, e := range h.events {
+		if e.Action != ActionBlocked || e.Direction != ToServer {
+			t.Fatalf("event %+v", e)
+		}
+	}
+	// The client gets two block errors, for ids 9 and 11, each a valid JSON-RPC error.
+	var ids []string
+	for _, lineStr := range strings.Split(strings.TrimSpace(client), "\n") {
+		var reply struct {
+			JSONRPC string          `json:"jsonrpc"`
+			ID      json.RawMessage `json:"id"`
+			Error   struct {
+				Code    int    `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal([]byte(lineStr), &reply); err != nil {
+			t.Fatalf("reply %q: %v", lineStr, err)
+		}
+		if reply.JSONRPC != "2.0" || reply.Error.Code != BlockCode || !strings.Contains(reply.Error.Message, "too large") {
+			t.Fatalf("reply %+v", reply)
+		}
+		ids = append(ids, string(reply.ID))
+	}
+	if len(ids) != 2 || ids[0] != "9" || ids[1] != "11" {
+		t.Fatalf("block replies for ids %v, want [9 11]", ids)
+	}
+}
+
+// TestTooLargeNotBlockedForLocalServer: a local-only server never blocks, so an over-long
+// message passes through even in block mode.
+func TestTooLargeNotBlockedForLocalServer(t *testing.T) {
+	f := newFakes(7)
+	h := newHarness("block", "low", false) // not egress
+	h.p.MaxMessage = 1000
+	big := call(9, "fetch", map[string]any{"body": strings.Repeat("a", 5000) + " " + f.github})
+	server, client := h.up(t, big)
+	if server != big || client != "" {
+		t.Fatalf("local-only server must pass the message: server=%q client=%q", server, client)
+	}
+	if len(h.events) != 1 || h.events[0].Action != ActionTooLarge {
+		t.Fatalf("events %+v", h.events)
+	}
+}
+
+// TestResponseScansStructuredAndResource: secrets in structuredContent and in an embedded
+// resource's text are scanned and redacted, not only result.content[i].text.
+func TestResponseScansStructuredAndResource(t *testing.T) {
+	f := newFakes(12)
+	h := newHarness("redact", "high", true)
+	h.up(t, call("r1", "fetch", map[string]any{"q": "ok"})) // remember id r1
+	res := `{"jsonrpc":"2.0","id":"r1","result":{` +
+		`"content":[` +
+		`{"type":"text","text":"clean text"},` +
+		`{"type":"resource","resource":{"uri":"file:///x","mimeType":"text/plain","text":"leak ` + f.github + `"}}` +
+		`],` +
+		`"structuredContent":{"apiKey":"` + f.awsID + `","nested":{"token":"` + f.github + `"}}` +
+		`}}` + "\n"
+	got := h.down(t, res)
+	for _, v := range []string{f.github, f.awsID} {
+		if strings.Contains(got, v) {
+			t.Fatalf("response still shows secret %q:\n%s", v, got)
+		}
+	}
+	if !strings.Contains(got, "clean text") {
+		t.Fatalf("clean text must be preserved: %s", got)
+	}
+	if !strings.Contains(got, "[REDACTED:github-token]") || !strings.Contains(got, "[REDACTED:aws-access-key-id]") {
+		t.Fatalf("expected redaction labels in: %s", got)
+	}
+	if len(h.events) == 0 || h.events[len(h.events)-1].Action != ActionRedacted || h.events[len(h.events)-1].Direction != FromServer {
+		t.Fatalf("expected a redacted FromServer event, got %+v", h.events)
 	}
 }
 
