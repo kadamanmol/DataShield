@@ -76,14 +76,22 @@ if [ "$docker_running" = yes ]; then
   running=$(${COMPOSE:-docker compose} ps --status running --services 2>/dev/null || true)
 fi
 
+# Some netcat builds (notably busybox) have no -z; calling `nc -z` there exits non-zero and
+# would look like "port free", so only trust nc when its own help lists -z.
+nc_has_z() {
+  command -v nc >/dev/null 2>&1 && nc -h 2>&1 | grep -q -- '-z'
+}
+
 # Returns 0 when something on this computer listens on the port, 1 when free, 2 when unknown.
+# Prefer tools that check for a LISTEN socket directly (lsof on macOS/Linux, ss on Linux);
+# fall back to `nc -z` only when that nc actually supports it.
 port_in_use() {
-  if command -v nc >/dev/null 2>&1; then
-    nc -z -w 1 127.0.0.1 "$1" >/dev/null 2>&1 && return 0 || return 1
+  if command -v lsof >/dev/null 2>&1; then
+    lsof -nP -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1 && return 0 || return 1
   elif command -v ss >/dev/null 2>&1; then
     ss -ltn "sport = :$1" 2>/dev/null | tail -n +2 | grep -q . && return 0 || return 1
-  elif command -v lsof >/dev/null 2>&1; then
-    lsof -nP -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1 && return 0 || return 1
+  elif nc_has_z; then
+    nc -z -w 1 127.0.0.1 "$1" >/dev/null 2>&1 && return 0 || return 1
   fi
   return 2
 }
@@ -101,7 +109,7 @@ for pair in 3000:frontend:dashboard 8000:backend:API 5432:postgres:PostgreSQL 63
   case $? in
     0) fix "port $port ($label) is taken by another program. Stop it (see: lsof -nP -iTCP:$port -sTCP:LISTEN), or stop a local $label." ;;
     1) ok "port $port ($label) is free" ;;
-    *) note "port $port ($label): could not check (no nc, ss or lsof)" ;;
+    *) note "port $port ($label): could not check (no lsof, ss, or nc with -z)" ;;
   esac
 done
 
