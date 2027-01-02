@@ -6,7 +6,7 @@ Description=DataShield device agent
 [Service]
 Type=simple
 ExecStart="/opt/DataShield Agent/datashield-agent" run
-Restart=on-failure
+Restart=always
 RestartSec=60
 Nice=10
 NoNewPrivileges=true

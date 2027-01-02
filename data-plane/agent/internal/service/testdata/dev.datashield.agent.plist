@@ -14,12 +14,12 @@
   </array>
   <key>RunAtLoad</key>
   <true/>
-  <!-- Restart after a crash, but not after a clean stop (for example a revoked device). -->
+  <!-- Always restart the agent if it exits, whatever the exit code. The agent is meant to run
+       continuously and retries transient failures (including refused credentials) on its own
+       instead of exiting, so any exit is unexpected and should recover. ThrottleInterval keeps a
+       crash loop from spinning. `launchctl bootout` (service uninstall) still stops it. -->
   <key>KeepAlive</key>
-  <dict>
-    <key>SuccessfulExit</key>
-    <false/>
-  </dict>
+  <true/>
   <key>ThrottleInterval</key>
   <integer>60</integer>
   <key>ProcessType</key>

@@ -24,8 +24,10 @@ func (s *Systemd) UnitPath() string {
 }
 
 // Unit is the user unit that runs `binary run` when the user's session starts. Like the
-// LaunchAgent it restarts the agent after a crash but not after a clean stop (a revoked device
-// exits 0).
+// LaunchAgent it always restarts the agent if it exits (Restart=always): the agent is meant to run
+// continuously and retries transient failures, including refused credentials, on its own rather
+// than exiting, so any exit should recover. RestartSec throttles a crash loop; `systemctl --user
+// stop` (service uninstall) still stops it.
 func Unit(binary string) []byte {
 	return []byte(`# DataShield device agent for this user. Written by "datashield-agent service install";
 # remove it with "datashield-agent service uninstall".
@@ -35,7 +37,7 @@ Description=DataShield device agent
 [Service]
 Type=simple
 ExecStart=` + systemdQuote(binary) + ` run
-Restart=on-failure
+Restart=always
 RestartSec=60
 Nice=10
 NoNewPrivileges=true
