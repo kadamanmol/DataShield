@@ -3,7 +3,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import SecretStr, model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEV_AWS_SCANNER_PRINCIPAL_ARN = "arn:aws:iam::000000000000:role/DataShieldScanner"
@@ -54,7 +54,18 @@ class Settings(BaseSettings):
     aws_scanner_principal_arn: str = DEV_AWS_SCANNER_PRINCIPAL_ARN
     aws_verify_timeout_seconds: float = 30.0
 
-    allow_self_registration: bool = True
+    # Unset: open in development and test only, closed anywhere else (_resolve_self_registration).
+    # An explicit true in production is allowed, with a warning at startup (app.main).
+    allow_self_registration: bool | None = None
+
+    # Sign-in and registration limits (app.auth.throttle). Failures are counted per email; the
+    # per-address ceiling is loose because all dashboard users share the proxy's address. The
+    # window is also the longest lockout, so it stays short.
+    login_max_failures_per_email: int = Field(default=10, ge=1)
+    login_failure_window_seconds: int = Field(default=300, ge=1, le=3600)
+    login_max_failures_per_ip_per_minute: int = Field(default=300, ge=1)
+    register_rate_limit_per_minute: int = Field(default=20, ge=1)
+
     cors_origins: str = "http://localhost:3000"  # comma-separated
 
     @property
@@ -64,6 +75,13 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.environment.lower() == "production"
+
+    @model_validator(mode="after")
+    def _resolve_self_registration(self) -> "Settings":
+        if self.allow_self_registration is None:
+            # A list of open environments, so "prod" or "staging" is closed too.
+            self.allow_self_registration = self.environment.lower() in {"development", "test"}
+        return self
 
     @model_validator(mode="after")
     def _reject_weak_production_config(self) -> "Settings":

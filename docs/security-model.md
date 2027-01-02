@@ -17,6 +17,21 @@
 4. Mutating handlers call `db.commit()` explicitly; uncommitted work rolls back on close. Settings are
    transaction-local, so they cannot leak across pooled connections (tested).
 
+## Sign-in and registration
+- **Registration** is open by default only when `ENVIRONMENT` is `development` or `test`. Anywhere
+  else `POST /v1/auth/register` answers 403 unless `ALLOW_SELF_REGISTRATION=true` is set on purpose;
+  production then logs a warning at every start. Each client address gets 20 attempts a minute.
+- **Sign-in** allows 10 failures per email in 5 minutes, then answers 429 with `Retry-After` until
+  the window ends, even for the right password. A success clears the count. The limit is checked
+  before the lookup and the password hash and treats unknown emails like known ones, so it does not
+  reveal which accounts exist. The Redis key holds a keyed hash, never the email.
+- A loose second ceiling (300 failures a minute) applies per client address. Dashboard users all
+  arrive from the Next.js server's address, so a tight one would lock everybody out. The app does not
+  read `X-Forwarded-For`. Uvicorn does, from the peers in `FORWARDED_ALLOW_IPS` (default: localhost):
+  list only proxies you run.
+- If Redis is missing or down, a bounded in-process table takes over: no crash, and still a limit.
+  Settings: `.env.example`.
+
 ## Policies
 - `organizations`: visible if active tenant or the user is a member; insert only for the active tenant
   (the server mints the id on create); no DELETE policy.
@@ -74,8 +89,12 @@ token works once. Expired rows are cleaned up as requests come in.
 `docs/contracts/device-findings-v1.md`.
 
 ## Known gaps (deliberate, tracked)
-- No refresh tokens / OIDC yet (access token only, 15 min). No rate limiting or lockout on
-  user sign-in yet (device enrollment and device uploads are rate-limited).
+- No refresh tokens / OIDC yet (access token only, 15 min).
+- Sign-in limits are per email and short, so someone can keep a known address locked out by
+  failing on purpose, and slow guessing across many addresses is only held back by the loose
+  per-address ceiling. MFA/SSO is the real answer. While Redis is down each API process counts
+  on its own. Other user endpoints are not rate-limited (device enrollment and uploads are).
+- Registration, where it is open, answers 409 for an email that already has an account.
 - Auth events (login/failed login) are logged, not audited (audit is org-scoped for now).
 - Dependency versions are lower-bounded, not locked; add a lock file before any release.
 - Email verification, password reset and invitations are not implemented (members are added by

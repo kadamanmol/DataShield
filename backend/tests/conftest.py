@@ -28,6 +28,10 @@ os.environ.update(
     JWT_SECRET="test-only-jwt-secret-at-least-32-characters-long",
     REDIS_URL=os.environ.get("TEST_REDIS_URL", "redis://localhost:6379/0"),
     ALLOW_SELF_REGISTRATION="true",
+    # Every test shares one client address and one Redis; test_auth_limits.py lowers these.
+    LOGIN_MAX_FAILURES_PER_EMAIL="1000",
+    LOGIN_MAX_FAILURES_PER_IP_PER_MINUTE="100000",
+    REGISTER_RATE_LIMIT_PER_MINUTE="100000",
     DEVICE_ENROLL_RATE_LIMIT_PER_MINUTE="1000",  # tests enroll many devices from one client
 )
 
