@@ -9,7 +9,11 @@ is the same rule in Python, kept in step with it by the unit tests and the DB te
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Mapping
+import time
+from collections.abc import Callable, Iterable, Mapping
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeout
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -95,6 +99,65 @@ def scan_diff(
         "new_assets": len(set(seen_assets) - active_set),
         "missing_assets": missing_assets,
     }
+
+
+@dataclass(frozen=True)
+class BudgetOutcome:
+    """The result of running a scan under a time budget with a lease heartbeat.
+
+    - "done": the work finished; `result` is its return value.
+    - "error": the work raised; `error` is the exception (the worker sanitises it).
+    - "timed_out": the work did not finish within the budget. It is abandoned (it cannot be
+      cancelled mid-call, but its per-call timeouts bound how long it runs on); the worker
+      ends the job cleanly rather than letting it run unbounded and be force-failed later.
+    - "lost_lease": a heartbeat found the job was no longer this worker's (it had been
+      reclaimed and taken over), so the work is abandoned and nothing is written for it.
+    """
+
+    status: str
+    result: Any | None = None
+    error: BaseException | None = None
+
+
+def run_within_budget(
+    work: Callable[[], Any],
+    *,
+    budget_seconds: float,
+    heartbeat_seconds: float,
+    heartbeat: Callable[[], bool],
+    monotonic: Callable[[], float] = time.monotonic,
+) -> BudgetOutcome:
+    """Run `work` in a worker thread, calling `heartbeat` every `heartbeat_seconds` until it
+    finishes or `budget_seconds` elapses.
+
+    The heartbeat keeps the job's lease fresh so a still-running scan is never reclaimed as
+    stale by another worker (that is what prevents two workers from running the same account
+    at once). `heartbeat` returns False when the job is no longer ours — then we stop,
+    because a second worker has already taken over. A scan that cannot be interrupted is run
+    in its own thread so the heartbeats keep ticking while it blocks on AWS.
+    """
+    pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="aws-scan")
+    try:
+        future = pool.submit(work)
+        deadline = monotonic() + budget_seconds
+        while True:
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                return BudgetOutcome("timed_out")
+            try:
+                return BudgetOutcome(
+                    "done", result=future.result(timeout=min(heartbeat_seconds, remaining))
+                )
+            except FutureTimeout:
+                pass
+            except Exception as exc:  # noqa: BLE001 - surfaced to the worker, which sanitises it
+                return BudgetOutcome("error", error=exc)
+            if not heartbeat():
+                return BudgetOutcome("lost_lease")
+    finally:
+        # The in-flight AWS call cannot be cancelled; do not block on it (its own per-call
+        # timeouts bound how long it runs on after we stop waiting).
+        pool.shutdown(wait=False, cancel_futures=True)
 
 
 def policy_version(coverage: Iterable[Mapping[str, Any]] | None) -> int:
