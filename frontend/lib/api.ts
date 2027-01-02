@@ -116,7 +116,7 @@ interface RequestOptions {
   signal?: AbortSignal;
 }
 
-export async function apiFetch<T>(path: string, options: RequestOptions = {}): Promise<T> {
+async function send(path: string, options: RequestOptions): Promise<Response> {
   const { method = "GET", body, auth = true, signal } = options;
   const headers: Record<string, string> = { Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -154,8 +154,30 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
     }
     throw error;
   }
+  return response;
+}
+
+export async function apiFetch<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const response = await send(path, options);
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
+}
+
+/** One page of a list. nextCursor is null on the last page (and with a backend without paging). */
+export interface Page<T> {
+  items: T[];
+  nextCursor: string | null;
+}
+
+async function fetchPage<T>(path: string, signal?: AbortSignal, cursor?: string | null): Promise<Page<T>> {
+  const query = cursor ? `?${new URLSearchParams({ cursor })}` : "";
+  const response = await send(`${path}${query}`, { signal });
+  const body: unknown = await response.json().catch(() => null);
+  if (!Array.isArray(body)) {
+    throw new ApiError(response.status, "bad_response", "The server sent an answer this page can't read. Please try again.");
+  }
+  const items = body.filter((row) => typeof row === "object" && row !== null) as T[];
+  return { items, nextCursor: response.headers.get("x-next-cursor") };
 }
 
 const seg = (value: string) => encodeURIComponent(value);
@@ -179,8 +201,8 @@ export function listOrganizations(signal?: AbortSignal): Promise<Organization[]>
   return apiFetch<Organization[]>("/v1/organizations", { signal });
 }
 
-export function listDevices(orgId: string, signal?: AbortSignal): Promise<Device[]> {
-  return apiFetch<Device[]>(`/v1/organizations/${seg(orgId)}/devices`, { signal });
+export function listDevices(orgId: string, signal?: AbortSignal, cursor?: string | null): Promise<Page<Device>> {
+  return fetchPage<Device>(`/v1/organizations/${seg(orgId)}/devices`, signal, cursor);
 }
 
 export function createEnrollmentToken(orgId: string): Promise<EnrollmentToken> {
@@ -195,8 +217,12 @@ export function revokeDevice(orgId: string, deviceId: string): Promise<Device> {
   });
 }
 
-export function listExposureDevices(orgId: string, signal?: AbortSignal): Promise<ExposureDeviceSummary[]> {
-  return apiFetch<ExposureDeviceSummary[]>(`/v1/organizations/${seg(orgId)}/exposure/devices`, { signal });
+export function listExposureDevices(
+  orgId: string,
+  signal?: AbortSignal,
+  cursor?: string | null,
+): Promise<Page<ExposureDeviceSummary>> {
+  return fetchPage<ExposureDeviceSummary>(`/v1/organizations/${seg(orgId)}/exposure/devices`, signal, cursor);
 }
 
 export function getDeviceExposure(
@@ -246,8 +272,12 @@ export function createCloudAccount(
   });
 }
 
-export function listCloudAccounts(orgId: string, signal?: AbortSignal): Promise<CloudAccountOut[]> {
-  return apiFetch<CloudAccountOut[]>(cloudAccounts(orgId), { signal });
+export function listCloudAccounts(
+  orgId: string,
+  signal?: AbortSignal,
+  cursor?: string | null,
+): Promise<Page<CloudAccountOut>> {
+  return fetchPage<CloudAccountOut>(cloudAccounts(orgId), signal, cursor);
 }
 
 export function getCloudAccount(orgId: string, accountId: string, signal?: AbortSignal): Promise<CloudAccountOut> {
@@ -316,8 +346,31 @@ export function getCurrentUser(signal?: AbortSignal): Promise<CurrentUser> {
   return apiFetch<CurrentUser>("/v1/auth/me", { signal });
 }
 
-export function listMembers(orgId: string, signal?: AbortSignal): Promise<Member[]> {
-  return apiFetch<Member[]>(`/v1/organizations/${seg(orgId)}/members`, { signal });
+const MAX_MEMBER_PAGES = 20; // 2,000 members
+
+/**
+ * Every member of the organization, page by page. complete is false when the list is cut: at
+ * MAX_MEMBER_PAGES, or because a later page failed. Throws when the first page fails.
+ */
+export async function listAllMembers(
+  orgId: string,
+  signal?: AbortSignal,
+): Promise<{ members: Member[]; complete: boolean }> {
+  const path = `/v1/organizations/${seg(orgId)}/members`;
+  const members = new Map<string, Member>();
+  let cursor: string | null = null;
+  for (let n = 0; n < MAX_MEMBER_PAGES; n++) {
+    try {
+      const page: Page<Member> = await fetchPage<Member>(path, signal, cursor);
+      for (const m of page.items) members.set(m.user_id, m);
+      cursor = page.nextCursor;
+    } catch (err) {
+      if (n === 0 || signal?.aborted) throw err;
+      break;
+    }
+    if (!cursor) return { members: [...members.values()], complete: true };
+  }
+  return { members: [...members.values()], complete: false };
 }
 
 // ---------------------------------------------------------------- fix-it workflows (wave 3)

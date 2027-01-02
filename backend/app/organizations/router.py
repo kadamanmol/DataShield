@@ -11,6 +11,7 @@ from app.audit import service as audit
 from app.audit.models import AuditLog
 from app.auth.dependencies import get_current_user
 from app.auth.models import User
+from app.common.pagination import Page
 from app.database.session import get_db, set_org_context
 from app.organizations.dependencies import TenantContext, get_tenant, require_role
 from app.organizations.models import Membership, Organization
@@ -87,13 +88,19 @@ def get_organization(ctx: TenantContext = Depends(get_tenant)) -> OrganizationOu
 
 
 @router.get("/{org_id}/members", response_model=list[MemberOut])
-def list_members(ctx: TenantContext = Depends(get_tenant)) -> list[MemberOut]:
-    rows = ctx.db.execute(
+def list_members(
+    page: Page = Depends(), ctx: TenantContext = Depends(get_tenant)
+) -> list[MemberOut]:
+    """Oldest member first, one page at a time (app.common.pagination)."""
+    rows = page.by_time(
+        ctx.db,
+        f"members:{ctx.organization_id}",
         select(Membership, User)
         .join(User, User.id == Membership.user_id)
-        .where(Membership.organization_id == ctx.organization_id)
-        .order_by(Membership.created_at)
-    ).all()
+        .where(Membership.organization_id == ctx.organization_id),
+        (Membership.created_at, Membership.id),
+        lambda r: (r.Membership.created_at, r.Membership.id),
+    )
     return [
         MemberOut(
             user_id=u.id,

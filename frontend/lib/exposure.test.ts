@@ -7,6 +7,8 @@ import {
   howLabel,
   isNameOnly,
   lineLabel,
+  isFileEvidence,
+  isFolderEvidence,
   isPersonalDocument,
   isMcpEvidence,
   isWorstCase,
@@ -14,9 +16,14 @@ import {
   mcpDirectionLabel,
   mcpEvidenceCounts,
   mcpInstallCommand,
+  normalizeExposure,
+  normalizeRisk,
   ruleName,
   serverLabel,
+  severityCounts,
+  severityLabel,
   toolName,
+  uniqueKeys,
 } from "./exposure";
 import type { ExposureFinding } from "./types";
 
@@ -155,11 +162,57 @@ describe("MCP proxy labels (wave 2)", () => {
     expect(
       isMcpEvidence({ tool_id: "c", server: "s", folder_path: "/x", write: false, egress: false, how: "", open_secrets: 0 }),
     ).toBe(false);
-    expect(isMcpEvidence({ rule_id: "github-token", counts: { logged: 2 } })).toBe(true);
+    expect(isMcpEvidence({ secret_rule_id: "github-token", by_action: { logged: 2 } })).toBe(true);
     expect(isMcpEvidence(null)).toBe(false);
-    expect(mcpEvidenceCounts({ counts: { logged: 2, redacted: 1 } })).toEqual({ logged: 2, redacted: 1 });
-    expect(mcpEvidenceCounts({ count: 3, action: "blocked" })).toEqual({ blocked: 3 });
-    expect(mcpEvidenceCounts({ count: 3 })).toEqual({ logged: 3 });
+    expect(mcpEvidenceCounts({ by_action: { logged: 2, redacted: 1 } })).toEqual({ logged: 2, redacted: 1 });
+    expect(mcpEvidenceCounts({ events: 3, action: "blocked" })).toEqual({ blocked: 3 });
+    expect(mcpEvidenceCounts({ events: 3 })).toEqual({ logged: 3 });
     expect(mcpEvidenceCounts({})).toEqual({});
+  });
+});
+
+describe("defensive helpers (retest)", () => {
+  it("uniqueKeys keeps first ids and never repeats, even against ids that look like suffixes", () => {
+    const keys = uniqueKeys(["a", "a", "a#2", "b", "a"], (x) => x);
+    expect(keys[0]).toBe("a");
+    expect(new Set(keys).size).toBe(5);
+  });
+
+  it("severityLabel and ruleName never return an empty label", () => {
+    expect(severityLabel("")).toBe("Unknown");
+    expect(severityLabel(undefined as never)).toBe("Unknown");
+    expect(severityLabel("critical")).toBe("critical");
+    expect(ruleName("")).toBe("Unknown secret type");
+    expect(ruleName(undefined as never)).toBe("Unknown secret type");
+  });
+
+  it("severityCounts fills missing keys and rejects non-objects", () => {
+    expect(severityCounts({ high: 2 })).toEqual({ high: 2, medium: 0, low: 0 });
+    expect(severityCounts({ high: "2", low: Number.NaN })).toEqual({ high: 0, medium: 0, low: 0 });
+    expect(severityCounts(null)).toBeNull();
+  });
+
+  it("normalizeRisk turns junk into a renderable risk", () => {
+    const r = normalizeRisk(null, 3);
+    expect(r.id).toBe("risk-3");
+    expect(r.subject).toEqual({ kind: "file", path: "", tool_id: null, server: null });
+    expect(r.evidence).toBeNull();
+    const f = normalizeRisk({ id: 1, evidence: { folder_path: "/Users/x" } }, 0);
+    expect(f.subject.kind).toBe("folder");
+    expect(f.subject.path).toBe("/Users/x");
+    expect(isFolderEvidence(f.evidence)).toBe(true);
+    const e = normalizeRisk({ evidence: { secrets: [null, { rule_id: "x", line: "3" }] } }, 0);
+    expect(isFileEvidence(e.evidence) && e.evidence).toEqual({
+      secrets: [{ rule_id: "x", line: null, severity: "" }],
+      reachable_by: [],
+    });
+  });
+
+  it("normalizeExposure keeps risks undefined for an older backend and rejects an answer without a device", () => {
+    const base = { device: { id: "d" }, summary: {}, tools: [], findings: [] } as never;
+    expect(normalizeExposure(base).risks).toBeUndefined();
+    expect(normalizeExposure({ ...(base as object), risks: null } as never).risks).toBeUndefined();
+    expect(normalizeExposure({ ...(base as object), risks: [] } as never).risks).toEqual([]);
+    expect(() => normalizeExposure({} as never)).toThrow();
   });
 });

@@ -69,8 +69,9 @@ services:
       postgres: {condition: service_healthy}
       redis: {condition: service_healthy}
 
-  # Hosted AWS scan worker (`python -m app.cloud.worker`): claims queued scans and runs the
-  # schedule. Read-only towards AWS. Credentials come only from the standard AWS files
+  # Hosted AWS scan worker (`python -m app.cloud.worker`): claims queued scans, runs the
+  # schedule and deletes MCP events past their retention, so keep it running without AWS too.
+  # Read-only towards AWS. Credentials come only from the standard AWS files
   # (docker-compose.aws.yml) and AWS_PROFILE / AWS_REGION passed through from this shell.
   cloud-worker:
     image: datashield-backend:local

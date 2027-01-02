@@ -663,7 +663,7 @@ The biggest technical risks sit in the data plane and in the quality of what it 
 | Stale inventory | A missing asset may be deleted, or the scan may have lost permission. Deleting it too early hides real risk | The lifecycle in the spec: active, not observed, missing confirmation, retired |
 | Risk score calibration | The weights are guesses. A misleading score sends analysts to the wrong problem | Version the model, show factor evidence, treat unknown as unknown, calibrate on labelled scenarios |
 | Inline enforcement for DLP and AI | Passive logs cannot block anything. A blocking proxy or MCP gateway adds latency, and if it fails, customer traffic can break | Monitor-only mode first, fail-open versus fail-closed as an explicit setting, start with one enforcement point |
-| Securing DataShield itself | The control plane holds a map of each customer’s sensitive data and access. That makes it a prime target | Close the known gaps: refresh tokens, rate limiting, SSO for enterprise logins, locked dependencies, external audit storage |
+| Securing DataShield itself | The control plane holds a map of each customer’s sensitive data and access. That makes it a prime target | Close the known gaps: refresh tokens, SSO for enterprise logins, locked dependencies, external audit storage |
 
 The first five rows are on the critical path for the S3 discovery slice. The rest bite later as more customers and modules arrive.
 

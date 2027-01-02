@@ -1,4 +1,4 @@
-import { severityLabel } from "@/lib/exposure";
+import { severityCounts, severityLabel } from "@/lib/exposure";
 import type { SeverityCounts } from "@/lib/types";
 
 const SEVERITY_CLASS: Record<string, string> = {
@@ -12,8 +12,9 @@ export function SeverityBadge({ severity }: { severity: string }) {
   return <span className={SEVERITY_CLASS[severity] ?? "badge"}>{severityLabel(severity)}</span>;
 }
 
-/** "2 high · 1 medium" style counts; "None" when all are zero. */
-export function SeverityBreakdown({ counts }: { counts: SeverityCounts }) {
+/** "2 high · 1 medium" style counts; "None" when all are zero or missing. */
+export function SeverityBreakdown({ counts: raw }: { counts: SeverityCounts | Partial<SeverityCounts> | null | undefined }) {
+  const counts = severityCounts(raw) ?? { high: 0, medium: 0, low: 0 };
   const parts = (["high", "medium", "low"] as const).filter((s) => counts[s] > 0);
   if (parts.length === 0) return <span className="muted">None</span>;
   return (

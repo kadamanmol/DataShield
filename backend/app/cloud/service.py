@@ -31,6 +31,7 @@ from app.cloud.schemas import (
     ScanJobOut,
     SeverityCounts,
 )
+from app.common.pagination import Page
 from app.config import get_settings
 from app.exposure.models import AccessEdge, Accessor, Asset, Finding
 from app.remediation.service import states_for
@@ -116,14 +117,15 @@ def latest_scans(
     return {j.cloud_account_id: j for j in rows}
 
 
-def list_accounts(db: Session, org_id: uuid.UUID) -> list[CloudAccountOut]:
-    accounts = list(
-        db.execute(
-            select(CloudAccount)
-            .where(CloudAccount.organization_id == org_id)
-            .order_by(CloudAccount.created_at, CloudAccount.id)
-        ).scalars()
+def list_accounts(db: Session, org_id: uuid.UUID, page: Page) -> list[CloudAccountOut]:
+    rows = page.by_time(
+        db,
+        f"cloud-accounts:{org_id}",
+        select(CloudAccount).where(CloudAccount.organization_id == org_id),
+        (CloudAccount.created_at, CloudAccount.id),
+        lambda r: (r.CloudAccount.created_at, r.CloudAccount.id),
     )
+    accounts = [r.CloudAccount for r in rows]
     scans = latest_scans(db, org_id, [a.id for a in accounts])
     return [account_out(a, scans.get(a.id)) for a in accounts]
 

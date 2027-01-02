@@ -18,7 +18,10 @@ from app.config import get_settings
 
 @lru_cache
 def get_engine() -> Engine:
-    return create_engine(get_settings().database_url, pool_pre_ping=True, pool_size=10)
+    # hide_parameters: database errors get logged, and their values include emails and hashes.
+    return create_engine(
+        get_settings().database_url, pool_pre_ping=True, pool_size=10, hide_parameters=True
+    )
 
 
 @lru_cache

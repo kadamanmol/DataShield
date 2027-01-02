@@ -291,3 +291,41 @@ def test_end_to_end_with_the_moto_account(client, cloud):
         "new_assets",
         "missing_assets",
     }
+
+
+@pytest.mark.parametrize("function", ["claim_scan_job", "schedule_scan_jobs"])
+def test_scan_functions_search_temporary_tables_last(admin_engine, function):
+    with admin_engine.connect() as c:
+        config = c.execute(
+            text("SELECT proconfig FROM pg_proc WHERE proname = :f"), {"f": function}
+        ).scalar_one()
+    assert config == ["search_path=pg_catalog, public, pg_temp"]
+
+
+def test_a_callers_temporary_tables_are_not_used(client, cloud, admin_engine):
+    """The app role can not feed the owner's functions a fake queue or fake accounts."""
+    owner, org_id, account = cloud
+    account_id = account["id"]
+    job_id = queue(client, owner, org_id, account_id)
+    with get_engine().connect() as c:
+        c.execute(text("CREATE TEMP TABLE scan_jobs (LIKE public.scan_jobs) ON COMMIT DROP"))
+        claimed = c.execute(text("SELECT job_id FROM claim_scan_job('w', 300, 3)")).scalars().all()
+        c.rollback()
+    assert [str(j) for j in claimed] == [job_id]
+
+    with admin_engine.begin() as c:
+        c.execute(text("UPDATE scan_jobs SET status = 'failed' WHERE id = :j"), {"j": job_id})
+        c.execute(
+            text(
+                "UPDATE cloud_accounts SET status = 'verified', "
+                "next_scan_at = now() - interval '1 hour' WHERE id = :a"
+            ),
+            {"a": account_id},
+        )
+    with get_engine().connect() as c:
+        c.execute(
+            text("CREATE TEMP TABLE cloud_accounts (LIKE public.cloud_accounts) ON COMMIT DROP")
+        )
+        due = c.execute(text("SELECT account_id FROM schedule_scan_jobs(100)")).scalars().all()
+        c.rollback()
+    assert account_id in [str(a) for a in due]

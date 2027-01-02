@@ -9,7 +9,7 @@ adds the server's exact limits.
 
 Server code: `backend/app/devices/mcp_events_router.py`, `mcp_events_schemas.py`,
 `mcp_events_service.py`, rules `backend/app/rules/ai_mcp.py` and `ai_mcp_engine.py`.
-Migration: `0007_mcp_events.py`.
+Migrations: `0007_mcp_events.py`, `0011_mcp_events_retention.py`.
 
 ## Authentication and limits
 
@@ -45,7 +45,7 @@ Unknown keys anywhere are refused (422), so nothing outside this schema is ever 
 |---|---|
 | `events` | at most 1,000 per batch; may be empty |
 | `wrapped_servers` | at most 1,000; the latest batch decides every server's `wrapped` flag |
-| `id` | UUID; a resent id is ignored (also within one batch) |
+| `id` | UUID; a resent id is ignored (also within one batch) while the event is kept, see [Retention](#retention) |
 | `at` | RFC 3339 with offset; a time ahead of the server's clock is stored as the upload time |
 | `tool_id` | `^[a-z0-9][a-z0-9-]{0,63}$` (same as the findings upload) |
 | `server_name` | 1 to 100 characters, no control characters (same as the findings upload) |
@@ -81,6 +81,18 @@ first_event_at, last_event_at, tool_name, action, tool_names, window_days}` over
 days. A risk with no such event for 30 days is resolved at the next events or findings upload,
 and reopens when one comes back.
 
+## Retention
+
+Events are deleted `MCP_EVENTS_RETENTION_DAYS` (default 180, at least 45, 0 = keep for ever)
+after the server received them. Agents need not do anything:
+
+- An event of any age is accepted, also one that waited a long time on an offline device; it is
+  kept for the full time from its upload.
+- An event resent after it was deleted is stored again under its own `at`. That is older than
+  the 30-day and 7-day windows, so no risk or count changes, and it is deleted again later. The
+  one exception is an `at` that was ahead of the server's clock: it is stored as the new upload
+  time, like any first upload. An agent resends only what the server never confirmed.
+
 ## Read API
 
 - `GET /v1/organizations/{org}/devices/{device_id}/mcp-activity` ->
@@ -93,3 +105,6 @@ and reopens when one comes back.
 - `GET /v1/organizations/{org}/mcp-activity` -> a list, one row per device:
   `{device_id, name, platform, wrapped_servers, events_7d: {logged, redacted, blocked},
   last_event_at}`, most logged + redacted events first.
+
+`last_event_at` and `recent` cover the events still kept: `last_event_at` is `null` when none
+is, and a server known only from deleted events is no longer listed.
