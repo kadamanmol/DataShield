@@ -27,7 +27,7 @@ help:           ## List targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed 's/:.*##/\t/'
 env-check:
 	@if [ ! -f .env ]; then \
-	  echo "No .env file, so nothing was started. Create it from the example, then run make up again:"; \
+	  echo "No .env file found, so this command was not run (Compose needs it). Create it from the example, then try again:"; \
 	  echo; echo "    cp .env.example .env"; echo; exit 1; \
 	fi
 up: env-check   ## Start everything (database, API, cloud worker, dashboard), wait, load the demo login
@@ -42,11 +42,11 @@ up: env-check   ## Start everything (database, API, cloud worker, dashboard), wa
 	@echo "  API:        $(API_URL)/v1/docs"
 	@echo "  Demo login: owner@synthetic.example / synthetic-demo-password (synthetic, dev only)"
 	@echo "  Stop it with make down; follow logs with make logs."
-down:           ## Stop the stack (keeps the database; `make reset` wipes it)
+down: env-check ## Stop the stack (keeps the database; `make reset` wipes it)
 	$(COMPOSE) down --remove-orphans
-logs:           ## Follow the logs of every service (one service: make logs s=backend)
+logs: env-check ## Follow the logs of every service (one service: make logs s=backend)
 	$(COMPOSE) logs -f --tail=200 $(s)
-reset:          ## Stop the stack and DELETE the local database (asks first)
+reset: env-check ## Stop the stack and DELETE the local database (asks first)
 	@printf 'This stops the stack and deletes the local database volume (all local DataShield data). Continue? [y/N] '; \
 	read answer; \
 	case "$$answer" in \

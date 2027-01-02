@@ -1,7 +1,8 @@
 #!/bin/sh
 # Checks the local stack's Compose files without starting anything (no Docker daemon needed).
 # Run by CI and by hand: sh scripts/dev-check.sh
-#   1. `docker compose config -q` with .env.example, with and without the ~/.aws override;
+#   1. `docker compose config -q` with .env.example, with and without the ~/.aws override,
+#      and the ~/.aws override again with DATASHIELD_AWS_USER set (the Linux uid:gid variant);
 #   2. every published port binds to 127.0.0.1 only;
 #   3. no AWS key variable is set on any service (keys come only from the mounted ~/.aws);
 #   4. the stack's shell scripts parse (sh -n).
@@ -25,6 +26,12 @@ trap 'rm -rf "$fake_home"' EXIT
 mkdir "$fake_home/.aws"
 echo "compose config (docker-compose.yml + docker-compose.aws.yml)"
 HOME="$fake_home" compose -f docker-compose.yml -f docker-compose.aws.yml config -q
+
+# The Linux variant: the Makefile sets DATASHIELD_AWS_USER to id -u:id -g there, so the worker
+# and API run as the host uid:gid to read mode-600 ~/.aws files. Check that config too.
+echo "compose config (docker-compose.yml + docker-compose.aws.yml, Linux DATASHIELD_AWS_USER)"
+HOME="$fake_home" DATASHIELD_AWS_USER="$(id -u):$(id -g)" \
+  compose -f docker-compose.yml -f docker-compose.aws.yml config -q
 
 echo "published ports and AWS variables"
 HOME="$fake_home" compose -f docker-compose.yml -f docker-compose.aws.yml config --format json \

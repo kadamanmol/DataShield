@@ -5,8 +5,16 @@
 #
 # The backend image runs as a non-root user, which cannot reach /root, so the folder is
 # mounted as the home of a separate HOME (/aws-home); every standard lookup (config,
-# credentials, sso/cache, cli/cache) then finds it at ~/.aws. Being read-only, an expired SSO
-# login is not refreshed in the container: run `aws sso login` on this computer again.
+# credentials, sso/cache, cli/cache) then finds it at ~/.aws. HOME is set explicitly so these
+# lookups do not depend on /etc/passwd: on Linux the worker runs as the host's uid:gid (see
+# below), which has no entry in the image's passwd, and Python's expanduser("~") then resolves
+# "~" from $HOME rather than crashing on the missing entry.
+#
+# /aws-home itself is a small writable tmpfs (mode 1777, like /tmp), so anything that writes to
+# HOME succeeds whatever uid the container runs as, while ~/.aws stays read-only: the backend
+# only ever READS the AWS files. Being read-only, an expired SSO login is not refreshed in the
+# container (its cache lives under the read-only ~/.aws/sso/cache): run `aws sso login` on this
+# computer again.
 #
 # By hand:  docker compose -f docker-compose.yml -f docker-compose.aws.yml up -d
 services:
@@ -18,6 +26,12 @@ services:
     # Windows maps ownership itself, so the image's own non-root user is kept.
     user: "${DATASHIELD_AWS_USER:-datashield}"
     volumes:
+      # Writable HOME (ephemeral). Mounted before ~/.aws because Docker orders mounts by
+      # destination depth, so /aws-home exists before /aws-home/.aws is bound inside it.
+      - type: tmpfs
+        target: /aws-home
+        tmpfs:
+          mode: 01777
       - type: bind
         source: ${HOME}/.aws
         target: /aws-home/.aws
@@ -31,6 +45,10 @@ services:
       HOME: /aws-home
     user: "${DATASHIELD_AWS_USER:-datashield}"
     volumes:
+      - type: tmpfs
+        target: /aws-home
+        tmpfs:
+          mode: 01777
       - type: bind
         source: ${HOME}/.aws
         target: /aws-home/.aws
