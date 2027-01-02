@@ -287,12 +287,31 @@ func TestRunKeepsAtLeastOneHourBetweenScans(t *testing.T) {
 	}
 }
 
-func TestRunStopsWhenUploadIsRefusedTwice(t *testing.T) {
+// Regression for the clock-skew bug on the scan side: a refused upload (a 401 that may be a
+// transient skew rather than a real revocation) must not stop the scanner. It reschedules and
+// keeps running, so the agent recovers on its own once the token or clock settles.
+func TestRunKeepsGoingWhenUploadIsRefused(t *testing.T) {
 	st := newScanSetup(t)
 	st.srv.SetRevoked(true)
-	st.s.Sleep = func(context.Context, time.Duration) error { t.Fatal("must not wait for the next scan"); return nil }
-	if err := st.s.Run(context.Background()); !errors.Is(err, ErrRevoked) {
-		t.Fatalf("want ErrRevoked, got %v", err)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	st.s.Sleep = func(_ context.Context, d time.Duration) error {
+		st.clock.Advance(d)
+		*st.waits = append(*st.waits, d)
+		if len(*st.waits) == 3 { // three refused scans, each rescheduled — never a fatal stop
+			cancel()
+			return context.Canceled
+		}
+		return nil
+	}
+	if err := st.s.Run(ctx); err != nil {
+		t.Fatalf("a refused upload must not stop the scanner; got %v", err)
+	}
+	if _, _, _, accepted := st.srv.Snapshot(); accepted != 0 {
+		t.Fatalf("accepted %d, want 0 (the server refuses every upload)", accepted)
+	}
+	if len(*st.waits) != 3 {
+		t.Fatalf("scanner should keep rescheduling; waits %v", *st.waits)
 	}
 }
 
@@ -319,51 +338,60 @@ func TestRunKeepsGoingAfterAFailedUpload(t *testing.T) {
 	}
 }
 
-func TestRunAllStopsBothJobsWhenRevoked(t *testing.T) {
-	// Heartbeats succeed, but uploads are refused: everything stops with ErrRevoked.
-	f := &fakeServer{token: "dsenr_good"}
+// With both heartbeats and uploads refused (revoked, or a clock skew that looks identical), RunAll
+// must keep both jobs alive and retrying and return cleanly only when ctx ends — never a fatal
+// stop that would let launchd/systemd leave the agent down.
+func TestRunAllKeepsBothJobsAliveWhenRefused(t *testing.T) {
+	f := &fakeServer{token: "dsenr_good", revoked: true}
 	cs := &contracttest.Server{}
+	cs.SetRevoked(true)
 	mux := http.NewServeMux()
 	mux.Handle("POST /v1/devices/findings", cs.Handler())
 	mux.Handle("/", f.handler(t))
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 	c, ks := client.New(srv.URL), &keystore.Memory{}
-	cfg, err := Enroll(context.Background(), c, ks, filepath.Join(t.TempDir(), "a.json"), srv.URL, "dsenr_good", Device{Name: "m", Platform: "macos"})
+	cfg, err := Enroll(context.Background(), c, ks, filepath.Join(t.TempDir(), "a.json"), srv.URL, "dsenr_good", Device{Name: "m", Platform: "macos"}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	key, _ := ks.Load()
 	cs.Pub = key.Public().(ed25519.PublicKey)
-	cs.SetRevoked(true)
 
-	heartbeatWaiting := make(chan struct{}, 10)
-	h := &Heartbeater{Client: c, Key: key, Config: cfg, Log: quietLog(),
-		Sleep: func(ctx context.Context, d time.Duration) error {
-			heartbeatWaiting <- struct{}{}
-			<-ctx.Done()
-			return ctx.Err()
-		}}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var mu sync.Mutex
+	hb, sc := 0, 0
+	// Let each job loop a few times through the refusals, then end cleanly via ctx.
+	stop := func(n *int) func(context.Context, time.Duration) error {
+		return func(context.Context, time.Duration) error {
+			mu.Lock()
+			*n++
+			done := hb >= 2 && sc >= 2
+			mu.Unlock()
+			if done {
+				cancel()
+				return context.Canceled
+			}
+			return nil
+		}
+	}
+	h := &Heartbeater{Client: c, Key: key, Config: cfg, Log: quietLog(), Sleep: stop(&hb)}
 	s := &Scanner{Env: discovery.Env{Home: testHome}, Keys: ks, Log: quietLog(),
 		Uploader: &upload.Uploader{Client: c, Key: key, CredentialID: cfg.CredentialID, DeviceID: cfg.DeviceID, Log: quietLog(), Sleep: func(context.Context, time.Duration) error { return nil }},
 		Discover: func(discovery.Env) (discovery.Report, error) { return stubReport, nil },
-		// Upload only after the first heartbeat, so the refused upload can't stop everything
-		// before the heartbeat job has run once.
-		ScanFiles: func(ctx context.Context, _ []string, _ secrets.Options) ([]secrets.Finding, error) {
-			select {
-			case <-heartbeatWaiting:
-			case <-ctx.Done():
-			}
-			return nil, nil
+		ScanFiles: func(_ context.Context, _ []string, opt secrets.Options) ([]secrets.Finding, error) {
+			return []secrets.Finding{stubFinding(opt.FingerprintKey)}, nil
 		},
+		Sleep: stop(&sc),
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if err := RunAll(ctx, h, s); !errors.Is(err, ErrRevoked) {
-		t.Fatalf("want ErrRevoked, got %v", err)
+	if err := RunAll(ctx, h, s); err != nil {
+		t.Fatalf("RunAll must not return a fatal error when refused; got %v", err)
 	}
-	if f.heartbeats < 1 {
-		t.Fatal("heartbeat job did not run")
+	mu.Lock()
+	defer mu.Unlock()
+	if hb < 2 || sc < 2 {
+		t.Fatalf("jobs did not keep retrying: heartbeats=%d scans=%d", hb, sc)
 	}
 }
 

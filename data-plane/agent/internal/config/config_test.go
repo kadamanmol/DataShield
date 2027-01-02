@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -37,9 +38,14 @@ func TestLoadMissingMeansNotEnrolled(t *testing.T) {
 
 func TestValidateServerURL(t *testing.T) {
 	ok := map[string]string{
-		"https://api.datashield.dev/":    "https://api.datashield.dev",
-		"http://localhost:8000":          "http://localhost:8000",
-		"http://127.0.0.1:8000/v1?x=1#f": "http://127.0.0.1:8000",
+		"https://api.datashield.dev/": "https://api.datashield.dev",
+		"http://localhost:8000":       "http://localhost:8000",
+		// A path prefix is kept (the API base may live under a path); only a trailing slash and
+		// any query/fragment are trimmed.
+		"https://gateway.example.com/datashield":  "https://gateway.example.com/datashield",
+		"https://gateway.example.com/datashield/": "https://gateway.example.com/datashield",
+		"  https://api.datashield.dev/api  ":      "https://api.datashield.dev/api",
+		"http://127.0.0.1:8000/v1?x=1#f":          "http://127.0.0.1:8000/v1",
 	}
 	for in, want := range ok {
 		got, err := ValidateServerURL(in)
@@ -51,6 +57,12 @@ func TestValidateServerURL(t *testing.T) {
 		if _, err := ValidateServerURL(bad); err == nil {
 			t.Errorf("%s: expected error", bad)
 		}
+	}
+	// A bare host with no scheme gets a clear error that suggests https:// rather than a vague
+	// "not a valid URL".
+	_, err := ValidateServerURL("api.example.com")
+	if err == nil || !strings.Contains(err.Error(), "https://api.example.com") {
+		t.Errorf("bare host: want a suggestion to use https://, got %v", err)
 	}
 }
 
