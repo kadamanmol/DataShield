@@ -141,6 +141,8 @@ code {
 
 .page-header h1 {
   margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere; /* a device name can be one long word */
 }
 
 .org-bar {
@@ -480,6 +482,7 @@ select {
 .panel-danger {
   border-color: var(--danger);
   border-left-width: 6px;
+  overflow-wrap: anywhere; /* paths and secret names from the API */
 }
 
 .panel-danger h2 {
@@ -567,6 +570,10 @@ select {
 }
 
 /* Risks (AI rules AI-001 to AI-004) */
+.risk {
+  overflow-wrap: anywhere; /* titles, rule ids, tool and server names come from the API */
+}
+
 .risk-list > li {
   margin-bottom: 0.75rem;
 }
@@ -600,6 +607,7 @@ select {
 
 .risk-details dd {
   margin: 0;
+  min-width: 0; /* let the grid cell shrink so long paths wrap instead of overflowing */
 }
 
 .risk-line {

@@ -6,11 +6,13 @@ import { CopyButton } from "@/components/CopyButton";
 import { ApiError, getDeviceMcpActivity } from "@/lib/api";
 import {
   BUILT_IN_SERVER,
+  isMcpActivity,
   mcpActionLabel,
   mcpDirectionLabel,
   mcpInstallCommand,
   ruleName,
   toolName,
+  uniqueKeys,
 } from "@/lib/exposure";
 import { formatDateTime, formatRelative } from "@/lib/format";
 import type { ExposureTool, McpActivity, McpEvent, McpServerActivity } from "@/lib/types";
@@ -23,6 +25,7 @@ type State = { key: string; data: McpActivity } | { key: string; error: "missing
 
 function Time({ iso }: { iso: string | null }) {
   if (!iso) return <>none on record</>; // old events are deleted, so never say "never"
+  if (Number.isNaN(new Date(iso).getTime())) return <>—</>;
   return (
     <time dateTime={iso} title={formatDateTime(iso)}>
       {formatRelative(iso)}
@@ -90,7 +93,10 @@ export function McpActivitySection({
   useEffect(() => {
     const controller = new AbortController();
     getDeviceMcpActivity(orgId, deviceId, controller.signal)
-      .then((data) => setState({ key, data }))
+      .then((data) => {
+        if (controller.signal.aborted) return; // a newer request replaced this one
+        setState(isMcpActivity(data) ? { key, data } : { key, error: "failed" });
+      })
       .catch((err: unknown) => {
         if (controller.signal.aborted) return;
         if (err instanceof ApiError && err.status === 401) return; // RequireAuth redirects
@@ -162,6 +168,7 @@ function InstallHint({ toolIds, tools }: { toolIds: string[]; tools: ExposureToo
 }
 
 function ServerTable({ rows, tools }: { rows: McpServerActivity[]; tools: ExposureTool[] }) {
+  const keys = uniqueKeys(rows, (r) => `${r.tool_id}/${r.server_name}`);
   return (
     <div className="table-wrap">
       <table className="table">
@@ -177,8 +184,8 @@ function ServerTable({ rows, tools }: { rows: McpServerActivity[]; tools: Exposu
           </tr>
         </thead>
         <tbody>
-          {rows.map((r) => (
-            <tr key={`${r.tool_id}/${r.server_name}`}>
+          {rows.map((r, i) => (
+            <tr key={keys[i]}>
               <th scope="row">
                 {toolName(r.tool_id, tools)} · {r.server_name}
                 {r.can_send_out && (
@@ -219,6 +226,7 @@ function RecentEvents({ events, tools, anyWrapped }: { events: McpEvent[]; tools
   if (events.length === 0) {
     return anyWrapped ? <p className="muted">No secrets on record in MCP traffic.</p> : null;
   }
+  const keys = uniqueKeys(events, (e) => e.id);
   return (
     <>
       <h3>Recent events</h3>
@@ -236,8 +244,8 @@ function RecentEvents({ events, tools, anyWrapped }: { events: McpEvent[]; tools
             </tr>
           </thead>
           <tbody>
-            {events.map((e) => (
-              <tr key={e.id}>
+            {events.map((e, i) => (
+              <tr key={keys[i]}>
                 <td>
                   <Time iso={e.at} />
                 </td>

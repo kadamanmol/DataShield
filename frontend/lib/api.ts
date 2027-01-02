@@ -172,7 +172,12 @@ export interface Page<T> {
 async function fetchPage<T>(path: string, signal?: AbortSignal, cursor?: string | null): Promise<Page<T>> {
   const query = cursor ? `?${new URLSearchParams({ cursor })}` : "";
   const response = await send(`${path}${query}`, { signal });
-  return { items: (await response.json()) as T[], nextCursor: response.headers.get("x-next-cursor") };
+  const body: unknown = await response.json().catch(() => null);
+  if (!Array.isArray(body)) {
+    throw new ApiError(response.status, "bad_response", "The server sent an answer this page can't read. Please try again.");
+  }
+  const items = body.filter((row) => typeof row === "object" && row !== null) as T[];
+  return { items, nextCursor: response.headers.get("x-next-cursor") };
 }
 
 const seg = (value: string) => encodeURIComponent(value);
