@@ -43,13 +43,21 @@ RESOURCE_ASSETS = (RDS_ASSET, KMS_ASSET, TRAIL_ASSET)
 ANYONE_ACCESSOR = "aws_anyone"
 EXTERNAL_ACCESSOR = "aws_external_account"
 SERVICE_ACCESSOR = "aws_service"
-PRINCIPAL_ACCESSORS = (ANYONE_ACCESSOR, EXTERNAL_ACCESSOR, SERVICE_ACCESSOR)
+# A Federated (web-identity/SAML) or CanonicalUser grant we can't tie to a known account.
+EXTERNAL_UNKNOWN_ACCESSOR = "aws_external_unknown"
+PRINCIPAL_ACCESSORS = (
+    ANYONE_ACCESSOR,
+    EXTERNAL_ACCESSOR,
+    SERVICE_ACCESSOR,
+    EXTERNAL_UNKNOWN_ACCESSOR,
+)
 ACCESSOR_FOR_KIND = {
     "user": mapping.USER_ACCESSOR,
     "role": mapping.ROLE_ACCESSOR,
     "anyone": ANYONE_ACCESSOR,
     "external_account": EXTERNAL_ACCESSOR,
     "aws_service": SERVICE_ACCESSOR,
+    "external_unknown": EXTERNAL_UNKNOWN_ACCESSOR,
 }
 KIND_FOR_ACCESSOR = {v: k for k, v in ACCESSOR_FOR_KIND.items()}
 
@@ -321,11 +329,12 @@ def account_of(principal_arn: str) -> str | None:
 
 
 def principal_key(principal_arn: str, kind: str, cloud_account_id: Any) -> str:
-    """The accessor external_key of a reach row's principal. Anyone and services are per
-    connected account; another account is its root ARN; users and roles are their ARN."""
+    """The accessor external_key of a reach row's principal. Anyone, services and
+    federated/unknown principals are per connected account; another account is its root ARN;
+    users and roles are their ARN."""
     if kind == "anyone":
         return f"*@{cloud_account_id}"
-    if kind == "aws_service":
+    if kind in ("aws_service", "external_unknown"):
         return external_key(f"{principal_arn}@{cloud_account_id}")
     return external_key(principal_arn)
 
@@ -336,6 +345,8 @@ def _principal_name(principal_arn: str, kind: str) -> str:
     if kind == "external_account":
         account = account_of(principal_arn)
         return f"AWS account {account}" if account else principal_arn[:200]
+    if kind == "external_unknown":
+        return f"External ({principal_arn[:180]})"
     return principal_arn[:200]
 
 
@@ -343,11 +354,11 @@ def principal_rows(
     reach: Iterable[Mapping[str, Any]], base: Mapping[str, Any], cloud_account_id: Any
 ) -> list[dict[str, Any]]:
     """Accessor rows for the principals that are not IAM identities of the account: anyone,
-    other accounts and AWS services. Sorted by key."""
+    other accounts, AWS services and federated/unknown principals. Sorted by key."""
     rows: dict[str, dict[str, Any]] = {}
     for r in reach:
         kind, arn = principal_kind(r), r.get("principal_arn")
-        if kind not in ("anyone", "external_account", "aws_service") or not isinstance(arn, str):
+        if kind in ("user", "role") or kind is None or not isinstance(arn, str):
             continue
         key = principal_key(arn, kind, cloud_account_id)
         rows[key] = {

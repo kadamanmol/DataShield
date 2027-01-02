@@ -456,6 +456,27 @@ def test_access_001_write_only_is_not_read():
 
 
 def test_access_002_other_account_reads():
+    # The whole other account is trusted (root), so the cross-account read is a clean allow.
+    policy = doc(
+        {
+            "Effect": "Allow",
+            "Principal": {"AWS": f"arn:aws:iam::{B}:root"},
+            "Action": "s3:GetObject",
+            "Resource": "arn:aws:s3:::shared/*",
+        }
+    )
+    inv = inventory(buckets=[bucket("shared", policy=policy)])
+    got = fired(inv, "AWS-ACCESS-002", with_reach=True)
+    assert [(f.subject_arn, f.severity) for f in got] == [("arn:aws:s3:::shared", "medium")]
+    assert got[0].details["accounts"][0]["account_id"] == B
+    assert got[0].details["accounts"][0]["principal_arn"] == f"arn:aws:iam::{B}:root"
+    assert got[0].details["conditional"] is False
+    assert fired(inv, "AWS-ACCESS-002") == []  # no reach, no ACCESS rules
+
+
+def test_access_002_specific_external_role_is_conditional():
+    # A grant to only one role of the other account still fires AWS-ACCESS-002, but the
+    # finding is marked conditional: we cannot say the whole account has access.
     policy = doc(
         {
             "Effect": "Allow",
@@ -468,9 +489,7 @@ def test_access_002_other_account_reads():
     got = fired(inv, "AWS-ACCESS-002", with_reach=True)
     assert [(f.subject_arn, f.severity) for f in got] == [("arn:aws:s3:::shared", "medium")]
     assert got[0].details["accounts"][0]["account_id"] == B
-    assert got[0].details["accounts"][0]["principal_arn"] == f"arn:aws:iam::{B}:root"
-    assert got[0].details["conditional"] is False
-    assert fired(inv, "AWS-ACCESS-002") == []  # no reach, no ACCESS rules
+    assert got[0].details["conditional"] is True
 
 
 def test_access_002_negative_cases():

@@ -80,7 +80,7 @@ _KMS_ALGORITHMS = ("aws:kms", "aws:kms:dsse")
 @dataclass(frozen=True)
 class ReachRow:
     principal_arn: str
-    principal_kind: str  # user | role | anyone | external_account | aws_service
+    principal_kind: str  # user | role | anyone | external_account | aws_service | external_unknown
     bucket_arn: str
     can_read: bool
     can_write: bool
@@ -375,9 +375,14 @@ def _decide(
     elif id_level and ident is not None and ident.boundary == "unknown":
         id_level = min(id_level, Level.COND)
     if ident is None:
-        # Other accounts, anyone, services: only the resource policy can grant (an
-        # external account row is named "directly" by its own account root).
-        grant = res.allow if mode != "trust" else Level.NONE
+        # Other accounts, anyone, services, federated/unknown: only the resource policy can
+        # grant. A grant to the other account's root is "direct" (res.allow); a grant that
+        # names only a specific member of that account is "account", which we surface
+        # conservatively as a conditional row (we model the account as one principal and so
+        # cannot say the whole account has access).
+        grant = (
+            Level.NONE if mode == "trust" else max(res.allow, min(res.account_allow, Level.COND))
+        )
     elif mode == "s3":
         grant = max(res.allow, id_level)
     elif mode == "kms":
@@ -621,6 +626,12 @@ def _policy_principals(bucket: _Bucket, own: str | None, partition: str) -> list
         for value in as_list(block.get("Service")):
             if isinstance(value, str) and value:
                 found[value] = Principal(value, "aws_service", service=value)
+        # Federated (web-identity/SAML) and CanonicalUser grants are not AWS account
+        # principals; surface them as an external_unknown principal rather than dropping.
+        for field_name in ("Federated", "CanonicalUser"):
+            for value in as_list(block.get(field_name)):
+                if isinstance(value, str) and value:
+                    found[value] = Principal(value, "external_unknown")
     return [found[k] for k in sorted(found)]
 
 

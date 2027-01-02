@@ -197,6 +197,23 @@ def test_principal_keys_and_rows():
     }
 
 
+def test_external_unknown_principal_is_surfaced_not_dropped():
+    # A Federated/CanonicalUser grant reaches the exposure model as its own accessor,
+    # scoped per connected account, rather than being silently dropped.
+    fed = "cognito-identity.amazonaws.com"
+    assert mapping_v2.principal_key(fed, "external_unknown", ACCOUNT) == mapping_v2.external_key(
+        f"{fed}@{ACCOUNT}"
+    )
+    rows = mapping_v2.principal_rows(
+        [{"principal_kind": "external_unknown", "principal_arn": fed}], BASE, ACCOUNT
+    )
+    assert len(rows) == 1
+    r = rows[0]
+    assert r["accessor_type"] == "aws_external_unknown"
+    assert r["external_key"] == mapping_v2.external_key(f"{fed}@{ACCOUNT}")
+    assert r["attributes"] == {"arn": fed, "principal_kind": "external_unknown", "account_id": None}
+
+
 def test_effective_edge_facts_merge_and_skip():
     identities = {r["external_key"] for r in mapping_v2.identity_rows(inventory_v2(), BASE)}
     buckets = {r["external_key"] for r in mapping_v2.bucket_rows(inventory_v2(), BASE)}
