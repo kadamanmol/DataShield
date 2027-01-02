@@ -9,6 +9,8 @@ problems=0
 ok() { printf '  [ok]   %s\n' "$1"; }
 fix() { printf '  [fix]  %s\n' "$1"; problems=$((problems + 1)); }
 note() { printf '  [info] %s\n' "$1"; }
+# Stands out, but does not stop `make up`: for things that only break a later, optional step.
+warn() { printf '  [warn] %s\n' "$1"; }
 
 echo "DataShield local stack: doctor"
 
@@ -116,6 +118,11 @@ done
 # AWS files for the cloud worker (optional).
 if [ -d "$HOME/.aws" ]; then
   note "~/.aws found: the cloud worker gets it read-only (docker-compose.aws.yml)"
+  # ~/.aws present means a cloud scan is likely; warn if the scanner principal is still the
+  # placeholder. Non-fatal: device-only use never assumes a role, so this must not block make up.
+  if [ -f .env ] && env_value AWS_SCANNER_PRINCIPAL_ARN .env | grep -q '000000000000'; then
+    warn "AWS_SCANNER_PRINCIPAL_ARN in .env is still the 000000000000 placeholder. Set it to DataShield's real scanner role/user ARN before connecting an AWS account, or the first cloud scan fails with an AssumeRole 'access denied'. (Device-only use: leave it and ignore this.)"
+  fi
 else
   note "~/.aws not found: the stack runs; AWS scans need a profile (aws configure or aws sso login)"
 fi
