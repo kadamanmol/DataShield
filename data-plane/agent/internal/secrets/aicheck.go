@@ -1,7 +1,6 @@
 package secrets
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -10,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -257,23 +257,63 @@ func isHex(v []byte) bool {
 	return len(v) > 0
 }
 
-// maskLine hides secret-looking values on a line: assigned values and long tokens.
+// maskLine hides secret-looking values on a line before it goes to the AI review: values the
+// secret rules actually match (any length), assigned values, and long tokens. The rule-match pass
+// is what catches a short or spaced secret — e.g. a card number written with spaces, which has no
+// 16+ char run and no key=value, so the heuristics alone would leave it for the model to read.
 func maskLine(line []byte) string {
-	out := secretAssign.ReplaceAllFunc(line, func(m []byte) []byte {
-		sub := secretAssign.FindSubmatchIndex(m)
-		return append(append([]byte{}, m[:sub[4]]...), shape(m[sub[4]:sub[5]])...)
-	})
-	out = longToken.ReplaceAllFunc(out, func(tok []byte) []byte {
-		if bytes.HasPrefix(tok, []byte("<")) || lowerName(tok) {
-			return tok
+	var spans []maskSpan
+	// Values the secret rules match on this line, regardless of length. This covers the kinds of
+	// secret a finding is (cards, IDs, keys) when their context sits on the same line.
+	for _, tm := range ScanText(line) {
+		spans = append(spans, maskSpan{tm.Start, tm.End})
+	}
+	// The value after a secret-looking setting name.
+	for _, sub := range secretAssign.FindAllSubmatchIndex(line, -1) {
+		spans = append(spans, maskSpan{sub[4], sub[5]})
+	}
+	// Any long token: keys, hashes, base64 and the like (lower-case names are not secrets).
+	for _, loc := range longToken.FindAllIndex(line, -1) {
+		if !lowerName(line[loc[0]:loc[1]]) {
+			spans = append(spans, maskSpan{loc[0], loc[1]})
 		}
-		return []byte(shape(tok))
-	})
-	s := string(out)
+	}
+	s := applyMask(line, spans)
 	if len(s) > 300 {
 		s = s[:300]
 	}
 	return s
+}
+
+// maskSpan is a half-open byte range of a line to replace with its shape.
+type maskSpan struct{ start, end int }
+
+// applyMask replaces every (merged) span with shape() of the original bytes and leaves the rest
+// as it was. Overlapping spans merge, so a value caught by more than one detector is shaped once
+// over its union.
+func applyMask(line []byte, spans []maskSpan) string {
+	if len(spans) == 0 {
+		return string(line)
+	}
+	sort.Slice(spans, func(i, j int) bool { return spans[i].start < spans[j].start })
+	var b strings.Builder
+	pos := 0
+	for i := 0; i < len(spans); {
+		cur := spans[i]
+		for i++; i < len(spans) && spans[i].start <= cur.end; i++ {
+			if spans[i].end > cur.end {
+				cur.end = spans[i].end
+			}
+		}
+		if cur.start < pos { // fully inside an already-emitted span
+			continue
+		}
+		b.Write(line[pos:cur.start])
+		b.WriteString(shape(line[cur.start:cur.end]))
+		pos = cur.end
+	}
+	b.Write(line[pos:])
+	return b.String()
 }
 
 // maskFinding hides the found value (by its span) and everything else secret-looking.
