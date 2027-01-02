@@ -328,6 +328,7 @@ select {
 
 /* Table */
 .table-wrap {
+  position: relative; /* keeps hidden header text inside, so the page itself never scrolls sideways */
   overflow-x: auto;
   background: var(--surface);
   border: 1px solid var(--border);

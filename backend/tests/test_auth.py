@@ -2,9 +2,13 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import jwt
+import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 
+from app.auth import router as auth_router
 from app.config import get_settings
+from app.database.session import get_engine
 from tests.conftest import PASSWORD
 
 
@@ -118,3 +122,23 @@ def test_deactivated_user_loses_access_immediately(client, make_account, admin_e
         client.post("/v1/auth/login", json={"email": acct.email, "password": PASSWORD}).status_code
         == 401
     )
+
+
+def test_database_errors_hide_the_values(app_engine):
+    with app_engine.connect() as c, pytest.raises(DBAPIError) as err:
+        c.execute(text("SELECT :email FROM no_such_table"), {"email": "someone@secret.example"})
+    assert "someone@secret.example" not in str(err.value)
+
+
+def test_a_database_error_at_sign_in_logs_no_email(client, monkeypatch, caplog):
+    email = f"{uuid.uuid4().hex}@example.com"
+
+    def broken(*_args):  # a real database error while the email is a query value
+        with get_engine().connect() as c:
+            c.execute(text("SELECT :email FROM no_such_table"), {"email": email})
+
+    monkeypatch.setattr(auth_router, "verify_password", broken)
+    r = client.post("/v1/auth/login", json={"email": email, "password": PASSWORD})
+    assert r.status_code == 500 and email not in r.text
+    assert "no_such_table" in caplog.text  # the error is still logged
+    assert email not in caplog.text and PASSWORD not in caplog.text
