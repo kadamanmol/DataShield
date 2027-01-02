@@ -170,7 +170,7 @@ Without Docker you need PostgreSQL 16 with a superuser matching `.env`, and opti
 ```bash
 cd backend && pip install -e ".[dev]" && cd ..
 make backend-dev                          # migrate and run the API with autoreload
-make cloud-worker                         # run the AWS scan worker
+make cloud-worker                         # run the AWS scan worker (also deletes old MCP events)
 make test                                 # backend tests, real PostgreSQL
 make lint                                 # Ruff and Bandit
 cd data-plane/agent && make test          # agent tests

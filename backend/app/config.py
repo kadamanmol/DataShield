@@ -3,8 +3,12 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import SecretStr, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# The shortest retention of MCP events, also enforced by delete_old_mcp_events() (migration 0011).
+# It must stay above the longest window that reads them: 30 days (app.rules.ai_mcp.WINDOW).
+MIN_MCP_EVENTS_RETENTION_DAYS = 45
 
 DEV_AWS_SCANNER_PRINCIPAL_ARN = "arn:aws:iam::000000000000:role/DataShieldScanner"
 
@@ -41,6 +45,10 @@ class Settings(BaseSettings):
     device_token_leeway_seconds: int = 180
     device_enroll_rate_limit_per_minute: int = 10
 
+    # Days the MCP proxy's events are kept after the server received them; 0 keeps them for ever.
+    # Deleted by the worker (app.devices.mcp_events_retention).
+    mcp_events_retention_days: int = Field(default=180, ge=0, le=36500)
+
     # Plain-language explanations of findings (app.explain). "none" uses built-in wording;
     # "anthropic" has a hosted model rewrite it from finding details only (never file text).
     explain_provider: Literal["none", "anthropic"] = "none"
@@ -64,6 +72,16 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.environment.lower() == "production"
+
+    @field_validator("mcp_events_retention_days")
+    @classmethod
+    def _retention_floor(cls, days: int) -> int:
+        if 0 < days < MIN_MCP_EVENTS_RETENTION_DAYS:
+            raise ValueError(
+                "MCP_EVENTS_RETENTION_DAYS must be 0 (keep for ever) or at least "
+                f"{MIN_MCP_EVENTS_RETENTION_DAYS}"
+            )
+        return days
 
     @model_validator(mode="after")
     def _reject_weak_production_config(self) -> "Settings":

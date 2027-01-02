@@ -52,3 +52,16 @@ def test_production_accepts_strong_config_and_cors_parsing():
         **BASE,
     )
     assert s.is_production and s.cors_origin_list == ["https://a.example", "https://b.example"]
+
+
+def test_mcp_events_retention_floor():
+    def days(**kw):
+        return Settings(
+            _env_file=None, jwt_secret="x", app_db_password="y", **BASE, **kw
+        ).mcp_events_retention_days
+
+    assert days() == 180
+    assert [days(mcp_events_retention_days=n) for n in (0, 45, 3650)] == [0, 45, 3650]
+    for bad in (-1, 1, 30, 44, 10**9):
+        with pytest.raises(ValidationError, match="(?i)mcp_events_retention_days"):
+            days(mcp_events_retention_days=bad)

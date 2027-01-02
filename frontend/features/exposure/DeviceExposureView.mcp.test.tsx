@@ -66,7 +66,7 @@ describe("DeviceExposureView AI activity (MCP proxy)", () => {
       "5 minutes ago",
     ]);
     expect(within(rows[1]).getByText("Not wrapped")).toHaveClass("badge-warn");
-    expect(within(rows[1]).getByText("never")).toBeInTheDocument();
+    expect(within(rows[1]).getByText("none on record")).toBeInTheDocument();
     expect(within(rows[2]).getByText("Checked by DataShield")).toBeInTheDocument();
 
     const events = within(section).getByRole("table", { name: "Recent MCP proxy events" });

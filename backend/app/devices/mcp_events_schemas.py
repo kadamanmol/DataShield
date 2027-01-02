@@ -160,7 +160,7 @@ class McpServerActivity(BaseModel):
     can_send_out: bool | None
     wrapped: bool
     events_7d: EventCounts = Field(default_factory=EventCounts)
-    last_event_at: datetime | None = None
+    last_event_at: datetime | None = None  # None: no event still stored
 
 
 class DeviceMcpActivity(BaseModel):
@@ -175,4 +175,4 @@ class DeviceMcpActivityRow(BaseModel):
     platform: str
     wrapped_servers: int
     events_7d: EventCounts = Field(default_factory=EventCounts)
-    last_event_at: datetime | None = None
+    last_event_at: datetime | None = None  # None: no event still stored
