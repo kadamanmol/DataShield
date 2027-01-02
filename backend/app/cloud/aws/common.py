@@ -24,10 +24,25 @@ SCANNER_VERSIONS = {1: "aws-scanner/1.0.0", 2: "aws-scanner/2.0.0"}  # per schem
 SCANNER_VERSION = SCANNER_VERSIONS[SCHEMA_VERSION]
 
 # Standard retry mode: exponential backoff with jitter on throttling and transient errors.
+# The timeouts and retry count are deliberately bounded so one black-holed call cannot
+# dominate a scan: worst case is roughly (connect_timeout + read_timeout) * max_attempts
+# plus standard backoff, i.e. well under ~90s, which the worker's per-scan budget tolerates.
+# (Before: max_attempts=8/read_timeout=30 gave ~320s for a single stuck call.)
 BOTO_CONFIG = Config(
-    retries={"max_attempts": 8, "mode": "standard"},
-    connect_timeout=10,
-    read_timeout=30,
+    retries={"max_attempts": 3, "mode": "standard"},
+    connect_timeout=5,
+    read_timeout=20,
+    user_agent_extra="datashield-aws-scanner/2.0.0",
+)
+
+# Verify runs synchronously behind a short API timeout (config.aws_verify_timeout_seconds,
+# 30s), so its calls are bounded far tighter than a scan's: a single stuck verify call must
+# finish well inside that budget, or the worker thread that runs it leaks for minutes.
+# Worst case here is ~(3 + 5) * 2 ≈ 16s, comfortably under the 30s verify budget.
+VERIFY_BOTO_CONFIG = Config(
+    retries={"max_attempts": 2, "mode": "standard"},
+    connect_timeout=3,
+    read_timeout=5,
     user_agent_extra="datashield-aws-scanner/2.0.0",
 )
 
@@ -47,9 +62,17 @@ DENIED_CODES = frozenset(
 # AWS Organizations answers these to any account that is not the management account or a
 # delegated administrator, and when the account is in no organization: the usual case, so
 # they mean "not available here", never a failed scan (the call is counted as not tested).
+# This set gates the first call (DescribeOrganization): until it answers we cannot tell
+# whether the account can read its organization at all.
 ORG_UNAVAILABLE_CODES = frozenset(
     {"AWSOrganizationsNotInUseException", "AccessDeniedException", "AccessDenied"}
 )
+# Once DescribeOrganization has answered, the account IS in an organization and may read it,
+# so only "not in use" still counts as unavailable. An AccessDenied on a deeper org call
+# (ListParents, ListPolicies, ListTargetsForPolicy) is then a real permission gap: it must
+# make the scan partial so the effective-access engine treats SCPs as unknown rather than
+# silently assuming there are none (which would over-report access).
+ORG_DEEP_UNAVAILABLE_CODES = frozenset({"AWSOrganizationsNotInUseException"})
 
 
 def iso(value: datetime | str | None) -> str | None:

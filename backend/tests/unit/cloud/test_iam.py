@@ -169,6 +169,18 @@ def test_credential_report_that_never_completes_is_an_error():
     assert root_facts(None) == {"mfa_active": None, "access_keys_active": None}
 
 
+def test_credential_report_probe_does_not_wait_or_flag_an_error():
+    # The verify path probes the permission once and gives up without waiting out the
+    # report generation (~37.5s) that would otherwise blow the verify budget, and without
+    # recording a failure: GenerateCredentialReport is still marked ok, nothing is refused.
+    client = FakeReportClient(["STARTED"] * iam_mod.REPORT_POLLS)
+    rec = Recorder()
+    assert credential_report(client, rec, polls=1, mark_not_ready=False) is None
+    assert client.generated == 1  # probed once, did not poll to completion
+    assert rec.errors == []  # GetCredentialReport stays not_tested, not an error
+    assert rec.ok.get("iam:GenerateCredentialReport") == 1
+
+
 def test_report_refused_falls_back_to_login_profile_and_mfa_devices(session):
     iam = session.client("iam")
     iam.create_user(UserName="ds-test-console")

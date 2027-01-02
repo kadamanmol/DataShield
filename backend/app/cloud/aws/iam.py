@@ -55,17 +55,28 @@ def is_aws_managed(policy_arn: str) -> bool:
     return ":iam::aws:policy/" in policy_arn
 
 
-def credential_report(client: Any, rec: Recorder) -> dict[str, dict[str, str]] | None:
-    """The credential report as {arn or "<root_account>": row}, or None if unavailable."""
-    for attempt in range(REPORT_POLLS):
+def credential_report(
+    client: Any, rec: Recorder, *, polls: int = REPORT_POLLS, mark_not_ready: bool = True
+) -> dict[str, dict[str, str]] | None:
+    """The credential report as {arn or "<root_account>": row}, or None if unavailable.
+
+    `polls` bounds how many times GenerateCredentialReport is polled for completion. The
+    scan polls the default (waiting for the report); verify passes polls=1, mark_not_ready=
+    False, so it tests the (cheap) GenerateCredentialReport permission without waiting out the
+    ~37.5s generation that would otherwise blow the 30s verify budget — GetCredentialReport
+    is then left not_tested ("not checked yet") rather than recorded as a failure.
+    """
+    for attempt in range(polls):
         resp, _, err = call(rec, "iam:GenerateCredentialReport", client.generate_credential_report)
         if err:
             return None
         if resp.get("State") == "COMPLETE":
             break
-        sleep(min(0.5 * (2**attempt), 5.0))
+        if attempt + 1 < polls:
+            sleep(min(0.5 * (2**attempt), 5.0))
     else:
-        rec.refused("iam:GenerateCredentialReport", "ReportNotReady")
+        if mark_not_ready:
+            rec.refused("iam:GenerateCredentialReport", "ReportNotReady")
         return None
     resp, _, err = call(rec, "iam:GetCredentialReport", client.get_credential_report)
     if err:

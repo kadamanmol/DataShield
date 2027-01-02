@@ -14,6 +14,7 @@ from typing import Any
 import boto3
 
 from app.cloud.aws import AccountMismatchError, AwsAccessError, assume, verify
+from app.cloud.aws.common import VERIFY_BOTO_CONFIG
 from app.cloud.mapping import error_text
 
 log = logging.getLogger("datashield.cloud")
@@ -37,7 +38,10 @@ class VerifyOutcome:
 
 def _verify(factory: SessionFactory, role_arn: str, external_id: str, account_id: str):
     session = factory(role_arn, external_id)
-    return verify(session, account_id)
+    # Bound every probe call tightly and skip the credential-report wait: a single stuck
+    # call then finishes near the verify budget instead of leaving this worker thread
+    # retrying for minutes after verify_account's timeout has already returned.
+    return verify(session, account_id, config=VERIFY_BOTO_CONFIG, poll_credential_report=False)
 
 
 def verify_account(

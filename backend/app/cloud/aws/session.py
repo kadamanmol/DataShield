@@ -18,6 +18,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 import boto3
+from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 
 from app.cloud.aws.common import (
@@ -27,7 +28,7 @@ from app.cloud.aws.common import (
     call,
     error_code,
 )
-from app.cloud.aws.iam import credential_report
+from app.cloud.aws.iam import REPORT_POLLS, credential_report
 from app.cloud.aws.kms import NO_ROTATION_CODES
 from app.cloud.aws.s3 import GLOBAL_REGION, region_from_location
 
@@ -67,13 +68,17 @@ def role_account(role_arn: str) -> str:
 
 
 def assume(
-    role_arn: str, external_id: str, *, base_session: boto3.Session | None = None
+    role_arn: str,
+    external_id: str,
+    *,
+    base_session: boto3.Session | None = None,
+    config: Config = BOTO_CONFIG,
 ) -> boto3.Session:
     role_account(role_arn)
     if not EXTERNAL_ID.match(external_id or ""):
         raise ValueError("external_id is not valid")
     base = base_session or boto3.Session()
-    sts = base.client("sts", region_name=GLOBAL_REGION, config=BOTO_CONFIG)
+    sts = base.client("sts", region_name=GLOBAL_REGION, config=config)
     try:
         resp = sts.assume_role(
             RoleArn=role_arn,
@@ -92,8 +97,8 @@ def assume(
     )
 
 
-def caller_account(session: boto3.Session) -> str:
-    sts = session.client("sts", region_name=GLOBAL_REGION, config=BOTO_CONFIG)
+def caller_account(session: boto3.Session, *, config: Config = BOTO_CONFIG) -> str:
+    sts = session.client("sts", region_name=GLOBAL_REGION, config=config)
     try:
         return str(sts.get_caller_identity()["Account"])
     except (ClientError, BotoCoreError) as exc:
@@ -113,9 +118,11 @@ class VerifyResult:
         return asdict(self)
 
 
-def _probe_s3(session: boto3.Session, account_id: str, rec: Recorder) -> None:
-    client = session.client("s3", region_name=GLOBAL_REGION, config=BOTO_CONFIG)
-    control = session.client("s3control", region_name=GLOBAL_REGION, config=BOTO_CONFIG)
+def _probe_s3(
+    session: boto3.Session, account_id: str, rec: Recorder, *, config: Config = BOTO_CONFIG
+) -> None:
+    client = session.client("s3", region_name=GLOBAL_REGION, config=config)
+    control = session.client("s3control", region_name=GLOBAL_REGION, config=config)
     call(
         rec,
         "s3control:GetPublicAccessBlock",
@@ -132,7 +139,7 @@ def _probe_s3(session: boto3.Session, account_id: str, rec: Recorder) -> None:
     if not region:
         loc, _, err = call(rec, "s3:GetBucketLocation", client.get_bucket_location, Bucket=name)
         region = GLOBAL_REGION if err else region_from_location(loc.get("LocationConstraint"))
-    regional = session.client("s3", region_name=region, config=BOTO_CONFIG)
+    regional = session.client("s3", region_name=region, config=config)
     absent = {
         "NoSuchPublicAccessBlockConfiguration",
         "NoSuchBucketPolicy",
@@ -158,8 +165,14 @@ def _first(rec: Recorder, op: str, fn: Callable[..., Any], key: str, name_key: s
     return items[0][name_key] if items else PROBE_NAME
 
 
-def _probe_iam(session: boto3.Session, rec: Recorder) -> None:
-    iam = session.client("iam", config=BOTO_CONFIG)
+def _probe_iam(
+    session: boto3.Session,
+    rec: Recorder,
+    *,
+    config: Config = BOTO_CONFIG,
+    poll_credential_report: bool = True,
+) -> None:
+    iam = session.client("iam", config=config)
     nse = {"NoSuchEntity"}
     user = _first(rec, "iam:ListUsers", iam.list_users, "Users", "UserName")
     group = _first(rec, "iam:ListGroups", iam.list_groups, "Groups", "GroupName")
@@ -197,17 +210,22 @@ def _probe_iam(session: boto3.Session, rec: Recorder) -> None:
     ):
         call(rec, op, fn, absent=nse, **kwargs)
     # GetAccessKeyLastUsed needs a real key ID; it is checked only by a scan.
-    credential_report(iam, rec)
+    # On verify (poll_credential_report=False) we only probe the permission, never wait out
+    # the report generation, so the verify budget is not spent on it.
+    polls = REPORT_POLLS if poll_credential_report else 1
+    credential_report(iam, rec, polls=polls, mark_not_ready=poll_credential_report)
 
 
-def _probe_v2(session: boto3.Session, account_id: str, rec: Recorder) -> None:
+def _probe_v2(
+    session: boto3.Session, account_id: str, rec: Recorder, *, config: Config = BOTO_CONFIG
+) -> None:
     """One cheap read per policy version 2 permission, in us-east-1 (no data is kept)."""
-    ec2 = session.client("ec2", region_name=GLOBAL_REGION, config=BOTO_CONFIG)
+    ec2 = session.client("ec2", region_name=GLOBAL_REGION, config=config)
     call(rec, "ec2:DescribeRegions", ec2.describe_regions, AllRegions=False)
-    rds = session.client("rds", region_name=GLOBAL_REGION, config=BOTO_CONFIG)
+    rds = session.client("rds", region_name=GLOBAL_REGION, config=config)
     call(rec, "rds:DescribeDBInstances", rds.describe_db_instances, MaxRecords=20)
 
-    kms = session.client("kms", region_name=GLOBAL_REGION, config=BOTO_CONFIG)
+    kms = session.client("kms", region_name=GLOBAL_REGION, config=config)
     call(rec, "kms:ListAliases", kms.list_aliases, Limit=1)
     resp, _, err = call(rec, "kms:ListKeys", kms.list_keys, Limit=10)
     for key in [] if err else resp.get("Keys", []):
@@ -224,18 +242,18 @@ def _probe_v2(session: boto3.Session, account_id: str, rec: Recorder) -> None:
         call(rec, "kms:GetKeyPolicy", kms.get_key_policy, KeyId=key["KeyId"], PolicyName="default")
         break
 
-    trail = session.client("cloudtrail", region_name=GLOBAL_REGION, config=BOTO_CONFIG)
+    trail = session.client("cloudtrail", region_name=GLOBAL_REGION, config=config)
     resp, _, err = call(
         rec, "cloudtrail:DescribeTrails", trail.describe_trails, includeShadowTrails=True
     )
     trails = [] if err else resp.get("trailList", [])
     if trails:
         arn, home = trails[0]["TrailARN"], trails[0].get("HomeRegion") or GLOBAL_REGION
-        home_client = session.client("cloudtrail", region_name=home, config=BOTO_CONFIG)
+        home_client = session.client("cloudtrail", region_name=home, config=config)
         call(rec, "cloudtrail:GetTrailStatus", home_client.get_trail_status, Name=arn)
         call(rec, "cloudtrail:GetEventSelectors", home_client.get_event_selectors, TrailName=arn)
 
-    org = session.client("organizations", region_name=GLOBAL_REGION, config=BOTO_CONFIG)
+    org = session.client("organizations", region_name=GLOBAL_REGION, config=config)
     _, unavailable, err = call(
         rec,
         "organizations:DescribeOrganization",
@@ -265,18 +283,30 @@ def _probe_v2(session: boto3.Session, account_id: str, rec: Recorder) -> None:
         call(rec, "organizations:DescribePolicy", org.describe_policy, PolicyId=pid)
 
 
-def verify(session: boto3.Session, expected_account_id: str) -> VerifyResult:
-    """Account match + coverage. Never raises for AWS errors: they come back in `error`."""
+def verify(
+    session: boto3.Session,
+    expected_account_id: str,
+    *,
+    config: Config = BOTO_CONFIG,
+    poll_credential_report: bool = True,
+) -> VerifyResult:
+    """Account match + coverage. Never raises for AWS errors: they come back in `error`.
+
+    `config` bounds every probe call (connect.verify_account passes VERIFY_BOTO_CONFIG, with
+    short timeouts and few retries, so a single stuck call finishes near the verify budget
+    instead of leaving the worker thread retrying for minutes). poll_credential_report=False
+    (the verify path) probes the report permission without waiting out its generation.
+    """
     try:
-        actual = caller_account(session)
+        actual = caller_account(session, config=config)
     except AwsAccessError as exc:
         return VerifyResult(False, None, False, f"{exc.operation}: {exc.code}")
     if actual != expected_account_id:
         return VerifyResult(False, actual, False, "account_mismatch")
     rec = Recorder()
-    _probe_s3(session, actual, rec)
-    _probe_iam(session, rec)
-    _probe_v2(session, actual, rec)
+    _probe_s3(session, actual, rec, config=config)
+    _probe_iam(session, rec, config=config, poll_credential_report=poll_credential_report)
+    _probe_v2(session, actual, rec, config=config)
     coverage = rec.coverage()
     missing = [c["permission"] for c in coverage if c["status"] in ("denied", "error")]
     return VerifyResult(
