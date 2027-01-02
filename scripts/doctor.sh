@@ -31,18 +31,42 @@ else
   fi
 fi
 
-# .env, and any setting in .env.example that .env lacks.
+# True when a value is empty once surrounding whitespace, CR and quotes are removed:
+# e.g. `KEY=`, `KEY=   `, `KEY=""` all count as "no value".
+value_is_blank() {
+  [ -z "$(printf '%s' "$1" | tr -d " \\t\\r\"'")" ]
+}
+
+# The raw value (everything after the first `=`) of KEY in a file, last line if repeated.
+# $1 = KEY (only [A-Z0-9_], so it is a safe literal in the sed address), $2 = file.
+env_value() {
+  sed -n "s/^$1=//p" "$2" | tail -n 1
+}
+
+# .env, and any setting in .env.example that .env lacks or leaves without a value.
 if [ ! -f .env ]; then
   fix ".env is missing. Create it with:  cp .env.example .env"
 else
   missing=""
+  blank=""
   for key in $(sed -n 's/^\([A-Z_][A-Z0-9_]*\)=.*/\1/p' .env.example); do
-    grep -q "^$key=" .env || missing="$missing $key"
+    if ! grep -q "^$key=" .env; then
+      missing="$missing $key"
+    elif value_is_blank "$(env_value "$key" .env)" \
+         && ! value_is_blank "$(env_value "$key" .env.example)"; then
+      # Present but empty, while .env.example ships a value for it: make up would fail later
+      # (e.g. POSTGRES_PASSWORD's :? guard, or a blank JWT_SECRET) with a less obvious error.
+      blank="$blank $key"
+    fi
   done
   if [ -n "$missing" ]; then
     fix ".env lacks settings that .env.example has:$missing (copy those lines from .env.example)"
-  else
-    ok ".env exists and has every setting in .env.example"
+  fi
+  if [ -n "$blank" ]; then
+    fix ".env has settings with no value:$blank (fill each in; .env.example shows an example value)"
+  fi
+  if [ -z "$missing" ] && [ -z "$blank" ]; then
+    ok ".env exists and every setting in .env.example has a value"
   fi
 fi
 
