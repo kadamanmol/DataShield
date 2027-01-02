@@ -25,6 +25,7 @@ from app.cloud.schemas import (
     CloudInventory,
     ScanJobOut,
 )
+from app.common.pagination import Page
 from app.config import get_settings
 from app.database.session import set_org_context
 from app.organizations.dependencies import TenantContext, get_tenant, require_role
@@ -102,8 +103,11 @@ def create_cloud_account(
 
 
 @router.get("/cloud-accounts", response_model=list[CloudAccountOut])
-def list_cloud_accounts(ctx: TenantContext = Depends(get_tenant)) -> list[CloudAccountOut]:
-    return service.list_accounts(ctx.db, ctx.organization_id)
+def list_cloud_accounts(
+    page: Page = Depends(), ctx: TenantContext = Depends(get_tenant)
+) -> list[CloudAccountOut]:
+    """First connected first, one page at a time (app.common.pagination)."""
+    return service.list_accounts(ctx.db, ctx.organization_id, page)
 
 
 @router.get("/cloud-accounts/{account_id}", response_model=CloudAccountOut)

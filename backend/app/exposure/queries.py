@@ -54,9 +54,10 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Integer, and_, case, func, or_, select
+from sqlalchemy import Integer, Subquery, and_, case, func, or_, select, union_all
 from sqlalchemy.orm import Session, aliased
 
+from app.common.pagination import Page, bad_cursor, keyset
 from app.devices.models import Device
 from app.devices.upload_models import DeviceUploadBatch
 from app.exposure.models import AccessEdge, Accessor, Asset, Finding
@@ -135,17 +136,98 @@ def _is_current(last_seen_at: datetime, cutoff: datetime | None) -> bool:
 # ---------------------------------------------------------------- list of devices
 
 
-def list_device_exposure(db: Session, org_id: uuid.UUID) -> list[DeviceExposureRow]:
-    devices = db.execute(select(Device).where(Device.organization_id == org_id)).scalars().all()
+HIGH = ("high", "critical")  # critical counts as high, see severity_of
+
+
+def _open_findings(
+    org_id: uuid.UUID,
+    device_ids: list[uuid.UUID] | None = None,
+    severities: tuple[str, ...] | None = None,
+) -> Subquery:
+    """Open findings as (owner, is_risk, severity): secret and risk findings, split by rule id.
+    The owner is the device of the finding's asset, or (MCP proxy risks, no asset) of its
+    accessor."""
+    parts = []
+    for source, link in (
+        (Asset, Asset.id == Finding.asset_id),
+        (Accessor, and_(Accessor.id == Finding.accessor_id, Finding.asset_id.is_(None))),
+    ):
+        stmt = (
+            select(
+                source.source_id.label("owner"),
+                Finding.rule_id.startswith(RISK_PREFIX, autoescape=True).label("is_risk"),
+                Finding.severity.label("severity"),
+            )
+            .select_from(Finding)
+            .join(source, link)
+            .where(
+                Finding.organization_id == org_id,
+                Finding.status == "open",
+                source.organization_id == org_id,
+                source.source_kind == SOURCE_KIND,
+            )
+        )
+        if device_ids is not None:
+            stmt = stmt.where(source.source_id.in_(device_ids))
+        if severities is not None:
+            stmt = stmt.where(Finding.severity.in_(severities))
+        parts.append(stmt)
+    return union_all(*parts).subquery()
+
+
+def _device_page(db: Session, org_id: uuid.UUID, page: Page) -> list[Device]:
+    """One page of devices: most open high risks, most open high findings, name, id.
+
+    The counts are live, so the database ranks the devices on every page with one pass over
+    the open high findings; only the page's devices are loaded. The cursor holds the two counts
+    and the id. The name is read back from the device, so it never shows up in a URL.
+    """
+    high = _open_findings(org_id, severities=HIGH)
+    ranks = (
+        select(
+            high.c.owner,
+            func.count().filter(high.c.is_risk).label("risks"),
+            func.count().filter(~high.c.is_risk).label("findings"),
+        )
+        .group_by(high.c.owner)
+        .subquery()
+    )
+    # Negated, so that the whole key sorts one way. "C" sorts names by code point.
+    risks = -func.coalesce(ranks.c.risks, 0)
+    findings = -func.coalesce(ranks.c.findings, 0)
+    scope = f"exposure-devices:{org_id}"
+    after = page.after(scope, (int, int, uuid.UUID))
+    if after is not None:
+        name = db.execute(
+            select(Device.name).where(Device.id == after[2], Device.organization_id == org_id)
+        ).scalar_one_or_none()
+        if name is None:
+            raise bad_cursor()
+        after = (after[0], after[1], name, after[2])
+    stmt = keyset(
+        select(Device, risks.label("risks"), findings.label("findings"))
+        .outerjoin(ranks, ranks.c.owner == Device.id)
+        .where(Device.organization_id == org_id),
+        (risks, findings, Device.name.collate("C"), Device.id),
+        after,
+    ).limit(page.limit + 1)
+    rows = page.cut(scope, db.execute(stmt).all(), lambda r: (r.risks, r.findings, r.Device.id))
+    return [r.Device for r in rows]
+
+
+def list_device_exposure(db: Session, org_id: uuid.UUID, page: Page) -> list[DeviceExposureRow]:
+    devices = _device_page(db, org_id, page)
     if not devices:
         return []
-    uploads = upload_times(db, org_id, None)
+    ids = [d.id for d in devices]
+    uploads = upload_times(db, org_id, ids)
 
     tools: dict[uuid.UUID, int] = defaultdict(int)
     for source_id, last_seen_at in db.execute(
         select(Accessor.source_id, Accessor.last_seen_at).where(
             Accessor.organization_id == org_id,
             Accessor.source_kind == SOURCE_KIND,
+            Accessor.source_id.in_(ids),
             Accessor.accessor_type == "ai_tool",
         )
     ).all():
@@ -159,33 +241,25 @@ def list_device_exposure(db: Session, org_id: uuid.UUID) -> list[DeviceExposureR
             .where(
                 Asset.organization_id == org_id,
                 Asset.source_kind == SOURCE_KIND,
+                Asset.source_id.in_(ids),
+                AccessEdge.organization_id == org_id,
                 AccessEdge.resolved_at.is_(None),
             )
             .group_by(Asset.source_id)
         ).all()
     )
 
-    # One query for both: secret findings and risk findings, split by rule id. A finding
-    # belongs to the device of its asset, or (MCP proxy risks, no asset) of its accessor.
-    risk = Finding.rule_id.startswith(RISK_PREFIX, autoescape=True)
-    owner = func.coalesce(Asset.source_id, Accessor.source_id)
     by_sev: dict[uuid.UUID, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     risks_by_sev: dict[uuid.UUID, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    f = _open_findings(org_id, ids)
     for source_id, is_risk_row, severity, n in db.execute(
-        select(owner, risk, Finding.severity, func.count())
-        .select_from(Finding)
-        .outerjoin(Asset, Asset.id == Finding.asset_id)
-        .outerjoin(Accessor, and_(Accessor.id == Finding.accessor_id, Finding.asset_id.is_(None)))
-        .where(
-            Finding.organization_id == org_id,
-            Finding.status == "open",
-            or_(Asset.source_kind == SOURCE_KIND, Accessor.source_kind == SOURCE_KIND),
+        select(f.c.owner, f.c.is_risk, f.c.severity, func.count()).group_by(
+            f.c.owner, f.c.is_risk, f.c.severity
         )
-        .group_by(owner, risk, Finding.severity)
     ).all():
         (risks_by_sev if is_risk_row else by_sev)[source_id][severity_of(severity)] += n
 
-    out = [
+    return [
         DeviceExposureRow(
             device_id=d.id,
             name=d.name,
@@ -202,15 +276,6 @@ def list_device_exposure(db: Session, org_id: uuid.UUID) -> list[DeviceExposureR
         )
         for d in devices
     ]
-    out.sort(
-        key=lambda r: (
-            -r.risks_by_severity.high,
-            -r.by_severity.high,
-            r.name,
-            str(r.device_id),
-        )
-    )
-    return out
 
 
 # ---------------------------------------------------------------- the device model

@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { LoadMore } from "@/components/LoadMore";
+import { usePagedList } from "@/hooks/usePagedList";
 import { ApiError, createEnrollmentToken, listDevices, revokeDevice } from "@/lib/api";
 import { deviceExposureHref } from "@/lib/exposure";
 import { formatDateTime, formatRelative, platformLabel } from "@/lib/format";
@@ -30,10 +32,11 @@ function messageFor(err: unknown, forbidden?: string): string {
   return "Something went wrong. Please try again.";
 }
 
+const deviceId = (d: Device) => d.id;
+
 export function DevicesView({ orgId, role, serverUrl }: Props) {
-  const [devices, setDevices] = useState<Device[] | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [reloadKey, setReloadKey] = useState(0);
+  const list = usePagedList(orgId, listDevices, deviceId, messageFor);
+  const { items: devices, loadError, reload } = list;
 
   const [token, setToken] = useState<EnrollmentToken | null>(null);
   const [adding, setAdding] = useState(false);
@@ -45,27 +48,6 @@ export function DevicesView({ orgId, role, serverUrl }: Props) {
   const [notice, setNotice] = useState<string | null>(null);
 
   const isAdmin = canManageDevices(role);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    listDevices(orgId, controller.signal)
-      .then((list) => {
-        setDevices(list);
-        setLoadError(null);
-      })
-      .catch((err: unknown) => {
-        if (controller.signal.aborted) return;
-        if (err instanceof ApiError && err.status === 401) return; // RequireAuth redirects
-        setLoadError(messageFor(err));
-      });
-    return () => controller.abort();
-  }, [orgId, reloadKey]);
-
-  const reload = useCallback(() => {
-    setLoadError(null);
-    setDevices(null);
-    setReloadKey((k) => k + 1);
-  }, []);
 
   async function addDevice() {
     setAdding(true);
@@ -91,7 +73,7 @@ export function DevicesView({ orgId, role, serverUrl }: Props) {
     setRevokeError(null);
     try {
       const updated = await revokeDevice(orgId, revokeTarget.id);
-      setDevices((list) => list?.map((d) => (d.id === updated.id ? updated : d)) ?? list);
+      list.update((rows) => rows.map((d) => (d.id === updated.id ? updated : d)));
       setNotice(`${updated.name} was revoked. Its agent will stop at its next check-in.`);
       setRevokeTarget(null);
     } catch (err) {
@@ -125,24 +107,37 @@ export function DevicesView({ orgId, role, serverUrl }: Props) {
 
       {token && <EnrollmentTokenPanel token={token} serverUrl={serverUrl} onDone={hideToken} />}
 
-      {loadError ? (
+      {loadError && (
         <div className="alert alert-error" role="alert">
           <p>Couldn&apos;t load devices: {loadError}</p>
           <button type="button" className="button button-small" onClick={reload}>
             Try again
           </button>
         </div>
-      ) : devices === null ? (
-        <p className="muted" role="status">
-          Loading devices…
-        </p>
+      )}
+      {devices === null ? (
+        !loadError && (
+          <p className="muted" role="status">
+            Loading devices…
+          </p>
+        )
       ) : devices.length === 0 ? (
         <EmptyState isAdmin={isAdmin} />
       ) : (
-        <DeviceTable orgId={orgId} devices={devices} isAdmin={isAdmin} onRevoke={(d) => {
-          setRevokeError(null);
-          setRevokeTarget(d);
-        }} />
+        <>
+          <DeviceTable orgId={orgId} devices={devices} isAdmin={isAdmin} onRevoke={(d) => {
+            setRevokeError(null);
+            setRevokeTarget(d);
+          }} />
+          <LoadMore
+            noun="devices"
+            count={devices.length}
+            hasMore={list.hasMore}
+            loading={list.loadingMore}
+            error={list.moreError}
+            onLoadMore={list.loadMore}
+          />
+        </>
       )}
 
       <ConfirmDialog

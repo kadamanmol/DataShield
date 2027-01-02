@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 
+import { LoadMore } from "@/components/LoadMore";
 import { SeverityBreakdown } from "@/features/exposure/badges";
+import { usePagedList } from "@/hooks/usePagedList";
 import { ApiError, listCloudAccounts } from "@/lib/api";
 import { canManageCloud, cloudAccountHref } from "@/lib/cloud";
 import type { CloudAccountOut, Role } from "@/lib/types";
@@ -19,44 +21,26 @@ export function cloudMessageFor(err: unknown): string {
   return "Something went wrong. Please try again.";
 }
 
+const accountId = (a: CloudAccountOut) => a.id;
+
 /** The organization's cloud accounts, and the Connect AWS account flow for admins. */
 export function CloudAccountsView({ orgId, role }: { orgId: string; role: Role | null }) {
-  const [accounts, setAccounts] = useState<CloudAccountOut[] | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [reloadKey, setReloadKey] = useState(0);
+  const list = usePagedList(orgId, listCloudAccounts, accountId, cloudMessageFor);
+  const { items: accounts, loadError, reload, update } = list;
   // undefined: no panel; null: connecting a new account; an account: finishing its setup.
   const [connecting, setConnecting] = useState<CloudAccountOut | null | undefined>(undefined);
   const isAdmin = canManageCloud(role);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    listCloudAccounts(orgId, controller.signal)
-      .then((list) => {
-        setAccounts(list);
-        setLoadError(null);
-      })
-      .catch((err: unknown) => {
-        if (controller.signal.aborted) return;
-        if (err instanceof ApiError && err.status === 401) return; // RequireAuth redirects
-        setLoadError(cloudMessageFor(err));
-      });
-    return () => controller.abort();
-  }, [orgId, reloadKey]);
-
-  const reload = useCallback(() => {
-    setLoadError(null);
-    setAccounts(null);
-    setReloadKey((k) => k + 1);
-  }, []);
-
-  const upsert = useCallback((account: CloudAccountOut) => {
-    setAccounts((list) => {
-      if (!list) return list;
-      return list.some((a) => a.id === account.id)
-        ? list.map((a) => (a.id === account.id ? account : a))
-        : [...list, account];
-    });
-  }, []);
+  const upsert = useCallback(
+    (account: CloudAccountOut) => {
+      update((rows) =>
+        rows.some((a) => a.id === account.id)
+          ? rows.map((a) => (a.id === account.id ? account : a))
+          : [...rows, account],
+      );
+    },
+    [update],
+  );
 
   function closePanel() {
     setConnecting(undefined);
@@ -89,26 +73,39 @@ export function CloudAccountsView({ orgId, role }: { orgId: string; role: Role |
         />
       )}
 
-      {loadError ? (
+      {loadError && (
         <div className="alert alert-error" role="alert">
           <p>Couldn&apos;t load cloud accounts: {loadError}</p>
           <button type="button" className="button button-small" onClick={reload}>
             Try again
           </button>
         </div>
-      ) : accounts === null ? (
-        <p className="muted" role="status">
-          Loading cloud accounts…
-        </p>
+      )}
+      {accounts === null ? (
+        !loadError && (
+          <p className="muted" role="status">
+            Loading cloud accounts…
+          </p>
+        )
       ) : accounts.length === 0 ? (
         connecting === undefined && <EmptyState isAdmin={isAdmin} />
       ) : (
-        <AccountTable
-          orgId={orgId}
-          accounts={accounts}
-          isAdmin={isAdmin}
-          onFinishSetup={connecting === undefined ? setConnecting : undefined}
-        />
+        <>
+          <AccountTable
+            orgId={orgId}
+            accounts={accounts}
+            isAdmin={isAdmin}
+            onFinishSetup={connecting === undefined ? setConnecting : undefined}
+          />
+          <LoadMore
+            noun="cloud accounts"
+            count={accounts.length}
+            hasMore={list.hasMore}
+            loading={list.loadingMore}
+            error={list.moreError}
+            onLoadMore={list.loadMore}
+          />
+        </>
       )}
     </div>
   );

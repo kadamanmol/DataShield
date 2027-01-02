@@ -13,6 +13,7 @@ from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session
 
 from app.audit import service as audit
+from app.common.pagination import Page
 from app.config import get_settings
 from app.database.session import get_db, set_org_context
 from app.devices import ratelimit
@@ -76,14 +77,17 @@ def create_enrollment_token(
 
 
 @admin_router.get("/devices", response_model=list[DeviceOut])
-def list_devices(ctx: TenantContext = Depends(get_tenant)) -> list[Device]:
-    return list(
-        ctx.db.execute(
-            select(Device)
-            .where(Device.organization_id == ctx.organization_id)
-            .order_by(Device.enrolled_at.desc())
-        ).scalars()
+def list_devices(page: Page = Depends(), ctx: TenantContext = Depends(get_tenant)) -> list[Device]:
+    """Newest enrollment first, one page at a time (app.common.pagination)."""
+    rows = page.by_time(
+        ctx.db,
+        f"devices:{ctx.organization_id}",
+        select(Device).where(Device.organization_id == ctx.organization_id),
+        (Device.enrolled_at, Device.id),
+        lambda r: (r.Device.enrolled_at, r.Device.id),
+        descending=True,
     )
+    return [r.Device for r in rows]
 
 
 @admin_router.post("/devices/{device_id}/revoke", response_model=DeviceOut)

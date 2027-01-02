@@ -9,7 +9,7 @@ import {
   getCurrentUser,
   getFindingFix,
   getRemediationEvents,
-  listMembers,
+  listAllMembers,
   updateRemediation,
 } from "@/lib/api";
 import {
@@ -345,12 +345,17 @@ function Tracking({
 
   const [members, setMembers] = useState<Member[] | null>(null);
   const [membersFailed, setMembersFailed] = useState(false);
+  const [membersCut, setMembersCut] = useState(false);
   const [me, setMe] = useState<CurrentUser | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
-    listMembers(orgId, controller.signal)
-      .then(setMembers)
+    listAllMembers(orgId, controller.signal)
+      .then((list) => {
+        if (controller.signal.aborted) return;
+        setMembers(list.members);
+        setMembersCut(!list.complete);
+      })
       .catch(() => {
         if (!controller.signal.aborted) setMembersFailed(true);
       });
@@ -506,6 +511,9 @@ function Tracking({
           </select>
           {membersFailed && (
             <p className="muted small">Couldn&apos;t load the member list.</p>
+          )}
+          {membersCut && members && (
+            <p className="muted small">Only the first {members.length} members are listed here, not everyone.</p>
           )}
         </div>
         <div className="form-field">
