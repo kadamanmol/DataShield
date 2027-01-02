@@ -22,7 +22,14 @@ from typing import Any
 
 import boto3
 
-from app.cloud.aws.common import BOTO_CONFIG, ORG_UNAVAILABLE_CODES, Recorder, call, paginate
+from app.cloud.aws.common import (
+    BOTO_CONFIG,
+    ORG_DEEP_UNAVAILABLE_CODES,
+    ORG_UNAVAILABLE_CODES,
+    Recorder,
+    call,
+    paginate,
+)
 
 ORG_REGION = "us-east-1"
 SCP = "SERVICE_CONTROL_POLICY"
@@ -40,7 +47,7 @@ def account_path(client: Any, rec: Recorder, account_id: str) -> list[str] | Non
             "organizations:ListParents",
             "Parents",
             resource=f"organization/{child}",
-            unavailable=ORG_UNAVAILABLE_CODES,
+            unavailable=ORG_DEEP_UNAVAILABLE_CODES,
             ChildId=child,
         )
         if err or not parents:
@@ -77,7 +84,7 @@ def collect_organization(
         "organizations:ListPolicies",
         "Policies",
         resource="organization",
-        unavailable=ORG_UNAVAILABLE_CODES,
+        unavailable=ORG_DEEP_UNAVAILABLE_CODES,
         Filter=SCP,
     )
     if err:
@@ -93,6 +100,7 @@ def collect_organization(
             "organizations:ListTargetsForPolicy",
             "Targets",
             resource=f"policy/{pid}",
+            unavailable=ORG_DEEP_UNAVAILABLE_CODES,
             PolicyId=pid,
         )
         attached = [t["TargetId"] for t in targets if t.get("TargetId") in on_path]

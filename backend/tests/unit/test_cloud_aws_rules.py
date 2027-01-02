@@ -351,6 +351,31 @@ def test_s3_002_not_fully_blocked_and_not_when_public():
     assert rule_ids(evaluate(inv, now=NOW)) == ["AWS-S3-001"]
 
 
+def test_s3_throttled_bucket_is_surfaced_not_hidden():
+    # A first scan that could read neither the public policy/ACL nor the block settings
+    # (e.g. throttling) must not hide a possibly-public bucket: it gets a medium S3-002
+    # attention finding flagged public_access=unknown, plus the S3-001 unknown so a later
+    # partial scan cannot resolve any existing public finding as fixed.
+    inv = inventory(
+        buckets=[
+            bucket("throttled", public_access_block=None, policy_is_public=None, acl_public=None)
+        ],
+    )
+    inv["account"]["s3_public_access_block"] = None  # account PAB unreadable too
+    res = evaluate_all(inv, now=NOW)
+    s3_002 = only(res.findings, "AWS-S3-002")
+    assert ids(s3_002) == [("AWS-S3-002", "throttled", None)]
+    assert s3_002[0].severity == "medium"
+    assert s3_002[0].details["public_access"] == "unknown"
+    assert "AWS-S3-001" in {u.rule_id for u in res.unknowns}
+    # A bucket known NOT public but with unreadable block settings stays a plain unknown.
+    inv2 = inventory(buckets=[bucket("safe", public_access_block=None)])
+    inv2["account"]["s3_public_access_block"] = None
+    res2 = evaluate_all(inv2, now=NOW)
+    assert only(res2.findings, "AWS-S3-002") == []
+    assert "AWS-S3-002" in {u.rule_id for u in res2.unknowns}
+
+
 @pytest.mark.parametrize(
     ("versioning", "fires"), [("Suspended", True), ("Disabled", True), ("Enabled", False)]
 )
@@ -624,7 +649,11 @@ def test_root_001_once_per_problem():
 # ---------------------------------------------------------------- null means unknown
 
 
-def test_null_bucket_values_never_fire():
+def test_null_bucket_values_surface_public_uncertainty():
+    # Nothing that decides the bucket's public access could be read, and the account does
+    # not block public access (account PAB is OPEN), so the bucket could be public: it is
+    # surfaced as a medium S3-002 finding (public_access unknown), never hidden. Other
+    # unreadable checks (versioning, logging, and S3-001 itself) stay unknowns.
     inv = inventory(
         buckets=[
             bucket(
@@ -639,8 +668,9 @@ def test_null_bucket_values_never_fire():
         account_pab=dict(OPEN),
     )
     res = evaluate_all(inv, now=NOW)
-    assert res.findings == []
-    assert unknown_rules(inv) == ["AWS-S3-001", "AWS-S3-002", "AWS-S3-003", "AWS-S3-004"]
+    assert ids(res.findings) == [("AWS-S3-002", "b", None)]
+    assert res.findings[0].details["public_access"] == "unknown"
+    assert unknown_rules(inv) == ["AWS-S3-001", "AWS-S3-003", "AWS-S3-004"]
 
 
 def test_known_values_still_decide_next_to_nulls():

@@ -85,17 +85,21 @@ def test_management_account_gets_path_and_the_scps_on_it(session):
     assert "elsewhere" not in json.dumps(org)
 
 
-def test_member_account_refused_policies_is_null_and_not_partial(session):
+def test_org_readable_but_policies_refused_is_a_gap(session):
+    # DescribeOrganization succeeds (the account IS in an organization), but listing the
+    # SCPs is then denied. That is a permission gap, not "not available here": the SCPs may
+    # restrict access and we could not read them, so the scan must be partial (the
+    # effective-access engine must treat SCPs as unknown, never silently assume none).
     org_with_scps(session)
     load_build_account().deny_operation(
         session, "organizations", "ListPolicies", code="AccessDeniedException"
     )
     rec = Recorder()
     assert collect_organization(session, ACCOUNT, rec) is None
-    assert rec.partial is False
+    assert rec.partial is True
     cov = {c["permission"]: c["status"] for c in rec.coverage()}
     assert cov["organizations:DescribeOrganization"] == "ok"
-    assert cov["organizations:ListPolicies"] == "not_tested"
+    assert cov["organizations:ListPolicies"] == "denied"
 
 
 def test_a_member_account_is_not_the_management_account(session):
@@ -128,3 +132,17 @@ def test_unreadable_targets_make_the_whole_block_unknown(session):
     rec = Recorder()
     assert collect_organization(session, ACCOUNT, rec) is None
     assert rec.partial is True
+
+
+def test_targets_refused_is_a_gap_like_the_other_deep_calls(session):
+    # ListTargetsForPolicy is now guarded consistently with the other deep org calls: an
+    # AccessDenied there (once we know we are in an org) is a gap, not a silent drop.
+    org_with_scps(session)
+    load_build_account().deny_operation(
+        session, "organizations", "ListTargetsForPolicy", code="AccessDeniedException"
+    )
+    rec = Recorder()
+    assert collect_organization(session, ACCOUNT, rec) is None
+    assert rec.partial is True
+    cov = {c["permission"]: c["status"] for c in rec.coverage()}
+    assert cov["organizations:ListTargetsForPolicy"] == "denied"

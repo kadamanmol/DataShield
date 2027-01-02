@@ -41,12 +41,21 @@ from app.cloud.aws import scan as aws_scan
 from app.cloud.connect import SessionFactory, default_session_factory, scan_error
 from app.cloud.ingest import ingest
 from app.cloud.models import CloudAccount, ScanJob
+from app.cloud.operations import run_within_budget
 from app.database.session import get_sessionmaker, set_org_context
 
 log = logging.getLogger("datashield.cloud.worker")
 
-STALE_SECONDS = 30 * 60  # a job running this long lost its worker
+# A running job holds a lease: the worker refreshes locked_at every HEARTBEAT_SECONDS while
+# it scans, and claim_scan_job() reclaims a job only once its lease is STALE_SECONDS old
+# (i.e. the worker stopped heartbeating). STALE_SECONDS must comfortably exceed
+# HEARTBEAT_SECONDS so a live but momentarily slow worker is never reclaimed; the margin
+# here is 5x. A scan that is still running after SCAN_BUDGET_SECONDS is ended cleanly rather
+# than run unbounded (and then double-run and force-failed by the old age-based reclaim).
+STALE_SECONDS = 5 * 60  # no heartbeat for this long: the worker is gone, reclaim the job
+HEARTBEAT_SECONDS = 60.0  # refresh the lease this often while scanning
 MAX_ATTEMPTS = 3
+SCAN_BUDGET_SECONDS = 20 * 60  # overall wall-clock budget for one scan
 POLL_SECONDS = 5.0
 SCHEDULE_SECONDS = 60.0  # how often the loop looks for accounts due a scheduled scan
 SCHEDULE_BATCH = 100  # accounts queued per call at most
@@ -128,6 +137,23 @@ def _set_progress(
         db.commit()
 
 
+def _heartbeat(maker: sessionmaker[Session], c: Claimed, worker_id: str, attempt: int) -> bool:
+    """Refresh the job's lease (locked_at) so a still-running scan is not reclaimed as stale.
+
+    Returns False when the update matched no row, i.e. the job is no longer ours: it was
+    reclaimed and another worker took it over, so this worker must stop.
+    """
+    with maker() as db:
+        set_org_context(db, c.organization_id)
+        result = db.execute(
+            update(ScanJob)
+            .where(*_mine(c.job_id, worker_id, attempt))
+            .values(locked_at=datetime.now(UTC))
+        )
+        db.commit()
+    return result.rowcount == 1
+
+
 def _fail(maker: sessionmaker[Session], c: Claimed, worker_id: str, attempt: int, error: str):
     with maker() as db:
         set_org_context(db, c.organization_id)
@@ -179,22 +205,40 @@ def process(
         _fail(maker, c, worker_id, attempt, "role_not_set")
         return "failed"
 
-    # 2. Assume the role and scan (no database transaction held open meanwhile).
+    # 2. Assume the role and scan (no database transaction held open meanwhile). The scan
+    #    runs under a wall-clock budget in its own thread, and we heartbeat the lease while
+    #    it works so it is not reclaimed mid-scan (which would otherwise double-run the
+    #    account and force-fail the job after MAX_ATTEMPTS).
     _set_progress(maker, c, worker_id, attempt, "connecting", "Connecting to the AWS account")
-    try:
+
+    def _run_scan() -> dict[str, Any]:
         session = session_factory(role_arn, external_id)
-        _set_progress(maker, c, worker_id, attempt, "scanning", "Reading buckets and IAM")
         # The account's chosen regions; with none, the scanner reads every opted-in region.
-        inventory = (
-            scan_fn(session, account_id, regions=regions)
-            if regions
-            else scan_fn(session, account_id)
-        )
-    except Exception as exc:
-        error = scan_error(exc)
+        if regions:
+            return scan_fn(session, account_id, regions=regions)
+        return scan_fn(session, account_id)
+
+    _set_progress(maker, c, worker_id, attempt, "scanning", "Reading buckets and IAM")
+    outcome = run_within_budget(
+        _run_scan,
+        budget_seconds=SCAN_BUDGET_SECONDS,
+        heartbeat_seconds=HEARTBEAT_SECONDS,
+        heartbeat=lambda: _heartbeat(maker, c, worker_id, attempt),
+    )
+    if outcome.status == "lost_lease":
+        # Reclaimed and taken over by another worker: leave the result to it, write nothing.
+        log.warning("scan job %s was taken over while scanning; result dropped", c.job_id)
+        return "taken_over"
+    if outcome.status == "timed_out":
+        log.warning("scan job %s exceeded the %ds budget", c.job_id, SCAN_BUDGET_SECONDS)
+        _fail(maker, c, worker_id, attempt, "scan_timeout")
+        return "failed"
+    if outcome.status == "error":
+        error = scan_error(outcome.error or RuntimeError())
         log.warning("scan job %s failed: %s", c.job_id, error)
         _fail(maker, c, worker_id, attempt, error)
         return "failed"
+    inventory = outcome.result
 
     # 3. Store, run the rules and finish the job in one transaction.
     try:
