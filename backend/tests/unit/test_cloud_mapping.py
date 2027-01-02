@@ -483,3 +483,25 @@ def test_sanitized_inventory_cuts_key_ids_for_rules_too():
     clean = mapping.sanitized_inventory(inv)
     assert clean["users"][0]["access_keys"][0]["key_id_last4"] == "MNOP"
     assert inv["users"][0]["access_keys"][0]["key_id_last4"] == "AKIAABCDEFGHIJKLMNOP"
+
+
+def test_sanitized_inventory_truncates_stray_key_ids_anywhere():
+    # A scanner bug that leaves a whole key id in a role field, an error resource or a nested
+    # evidence string must not carry the full id into anything derived from the inventory.
+    inv = synthetic()
+    inv["roles"][0]["note"] = "created with AKIAABCDEFGHIJKLMNOP by the pipeline"
+    inv["errors"] = [
+        {"service": "iam", "operation": "ListAccessKeys", "key": "ASIAZZZZZZZZZZZZ2345"}
+    ]
+    inv["reach"] = [{"evidence": {"keys": ["AKIA0000000000001234"]}}]
+    before = copy.deepcopy(inv)
+
+    clean = mapping.sanitized_inventory(inv)
+
+    assert clean["roles"][0]["note"] == "created with MNOP by the pipeline"
+    assert clean["errors"][0]["key"] == "2345"
+    assert clean["reach"][0]["evidence"]["keys"] == ["1234"]
+    # No full key id survives anywhere in the cleaned inventory...
+    assert not FULL_KEY.search(json.dumps(clean, default=str))
+    # ...and the input is never mutated.
+    assert inv == before
