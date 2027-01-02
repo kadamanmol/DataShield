@@ -1,15 +1,23 @@
 // Plain-language labels for the exposure ("What your AI can reach") pages.
 
 import type {
+  DeviceExplanations,
+  DeviceExposure,
   ExposureAccess,
   ExposureFinding,
   ExposureRisk,
   ExposureTool,
   FileRiskEvidence,
   FolderRiskEvidence,
+  FindingExplanation,
+  FixFirstItem,
   McpActionCounts,
+  McpActivity,
   McpRiskEvidence,
+  RiskSecret,
+  RiskSubject,
   Severity,
+  SeverityCounts,
 } from "./types";
 
 /** Secret rule IDs from the agent's scanner (docs: interfaces, internal/secrets). */
@@ -126,6 +134,7 @@ export function lineLabel(f: { rule_id: string; path: string; line: number | nul
 
 /** A readable name for a scanner rule; unknown IDs are shown as they are. */
 export function ruleName(ruleId: string): string {
+  if (typeof ruleId !== "string" || ruleId === "") return "Unknown secret type";
   return RULE_NAMES[ruleId] ?? ruleId;
 }
 
@@ -161,7 +170,9 @@ export function howLabel(how: string): string {
 
 const SEVERITY_LABELS: Record<Severity, string> = { high: "High", medium: "Medium", low: "Low" };
 
+/** Known severities in words; another value as it is; a missing or empty one as "Unknown". */
 export function severityLabel(severity: string): string {
+  if (typeof severity !== "string" || severity.trim() === "") return "Unknown";
   return SEVERITY_LABELS[severity as Severity] ?? severity;
 }
 
@@ -193,12 +204,12 @@ export function fixFirstRisks(risks: ExposureRisk[]): ExposureRisk[] {
     .map(({ r }) => r);
 }
 
-export function isFileEvidence(e: ExposureRisk["evidence"]): e is FileRiskEvidence {
-  return Array.isArray((e as FileRiskEvidence).secrets);
+export function isFileEvidence(e: ExposureRisk["evidence"] | null | undefined): e is FileRiskEvidence {
+  return isObject(e) && (Array.isArray(e.secrets) || Array.isArray(e.reachable_by));
 }
 
-export function isFolderEvidence(e: ExposureRisk["evidence"]): e is FolderRiskEvidence {
-  return typeof (e as FolderRiskEvidence).folder_path === "string";
+export function isFolderEvidence(e: ExposureRisk["evidence"] | null | undefined): e is FolderRiskEvidence {
+  return isObject(e) && typeof e.folder_path === "string";
 }
 
 // ------------------------------------------------------------------ local MCP proxy (wave 2)
@@ -243,6 +254,204 @@ export function mcpDirectionLabel(direction: string): string {
 /** The command that puts every local MCP server of a tool behind DataShield's proxy. */
 export function mcpInstallCommand(toolId: string): string {
   return `datashield-agent mcp install --tool ${toolId} --all`;
+}
+
+// ------------------------------------------------ defensive reading of the API's answer
+// The page must not crash or mislead on a partial or malformed answer (an older or newer backend,
+// a proxy rewriting the body). These fill what is missing with safe, visible defaults.
+
+type Loose = Record<string, unknown>;
+
+function isObject(v: unknown): v is Loose {
+  return typeof v === "object" && v !== null;
+}
+
+function str(v: unknown, fallback = ""): string {
+  return typeof v === "string" ? v : fallback;
+}
+
+function arr(v: unknown): unknown[] {
+  return Array.isArray(v) ? v : [];
+}
+
+const ZERO_COUNTS: SeverityCounts = { high: 0, medium: 0, low: 0 };
+
+/** Severity counts with every key a number (a missing key counts 0); null when there are none. */
+export function severityCounts(v: unknown): SeverityCounts | null {
+  if (!isObject(v)) return null;
+  const n = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : 0);
+  return { high: n(v.high), medium: n(v.medium), low: n(v.low) };
+}
+
+function normalizeAccess(v: unknown): ExposureAccess | null {
+  if (!isObject(v)) return null;
+  return {
+    tool_id: str(v.tool_id, "unknown"),
+    server: str(v.server, "unknown"),
+    write: v.write === true,
+    egress: v.egress === true,
+    tool_egress: v.tool_egress === true,
+  };
+}
+
+function normalizeAccessList(v: unknown): ExposureAccess[] {
+  return arr(v)
+    .map(normalizeAccess)
+    .filter((a): a is ExposureAccess => a !== null);
+}
+
+function normalizeSecret(v: unknown): RiskSecret | null {
+  if (!isObject(v)) return null;
+  return {
+    rule_id: str(v.rule_id),
+    line: typeof v.line === "number" && Number.isFinite(v.line) ? v.line : null,
+    severity: str(v.severity),
+  };
+}
+
+/** One risk with every field the page reads present and of the right type. */
+export function normalizeRisk(v: unknown, index: number): ExposureRisk {
+  const r = isObject(v) ? v : {};
+  const rawEvidence = r.evidence;
+  const rawSubject = isObject(r.subject) ? r.subject : {};
+
+  let evidence: ExposureRisk["evidence"] | null = null;
+  if (isFileEvidence(rawEvidence as ExposureRisk["evidence"])) {
+    const e = rawEvidence as Loose;
+    evidence = {
+      secrets: arr(e.secrets)
+        .map(normalizeSecret)
+        .filter((s): s is RiskSecret => s !== null),
+      reachable_by: normalizeAccessList(e.reachable_by),
+    };
+  } else if (isFolderEvidence(rawEvidence as ExposureRisk["evidence"])) {
+    const e = rawEvidence as Loose;
+    evidence = {
+      tool_id: str(e.tool_id),
+      server: str(e.server),
+      folder_path: str(e.folder_path),
+      write: e.write === true,
+      egress: e.egress === true,
+      how: str(e.how),
+      open_secrets: typeof e.open_secrets === "number" ? e.open_secrets : 0,
+    };
+  } else if (isObject(rawEvidence)) {
+    evidence = rawEvidence as McpRiskEvidence; // AI-005/AI-006: every field is optional already
+  }
+
+  const kind: RiskSubject["kind"] =
+    rawSubject.kind === "file" || rawSubject.kind === "folder" || rawSubject.kind === "server"
+      ? rawSubject.kind
+      : isFolderEvidence(evidence)
+        ? "folder"
+        : "file";
+  const subject: RiskSubject = {
+    kind,
+    path: str(rawSubject.path, isFolderEvidence(evidence) ? evidence.folder_path : ""),
+    tool_id: typeof rawSubject.tool_id === "string" ? rawSubject.tool_id : null,
+    server: typeof rawSubject.server === "string" ? rawSubject.server : null,
+  };
+  const ruleId = str(r.rule_id);
+  return {
+    ...(r as Partial<ExposureRisk>), // keeps what needs no default, such as remediation_state
+    id: typeof r.id === "string" || typeof r.id === "number" ? String(r.id) : `risk-${index}`,
+    rule_id: ruleId,
+    title: str(r.title) || ruleId || "Risk",
+    severity: str(r.severity),
+    status: str(r.status),
+    fix: str(r.fix),
+    first_seen_at: str(r.first_seen_at),
+    last_seen_at: str(r.last_seen_at),
+    subject,
+    // null when the API sent no usable evidence: the page then says "No details."
+    evidence: evidence as ExposureRisk["evidence"],
+  };
+}
+
+/**
+ * The device exposure answer, safe to render. `risks` stays undefined when the backend predates
+ * the AI rules (absent or null), so the page falls back to working out the worst case itself.
+ */
+export function normalizeExposure(raw: DeviceExposure): DeviceExposure {
+  const d = isObject(raw) ? (raw as unknown as Loose) : {};
+  // Without the device the answer is unusable: the page shows its error with "Try again".
+  if (!isObject(d.device) || typeof d.device.id !== "string") throw new Error("malformed exposure answer");
+  const summary = isObject(d.summary) ? d.summary : {};
+  const openRisks = summary.open_risks;
+  const findings = arr(d.findings)
+    .filter(isObject)
+    .map((f, i) => ({
+      ...(f as unknown as ExposureFinding),
+      id: typeof f.id === "string" || typeof f.id === "number" ? String(f.id) : `finding-${i}`,
+      rule_id: str(f.rule_id),
+      severity: str(f.severity),
+      path: str(f.path),
+      line: typeof f.line === "number" && Number.isFinite(f.line) ? f.line : null,
+      status: str(f.status),
+      reachable_by: normalizeAccessList(f.reachable_by),
+    }));
+  return {
+    ...(raw as DeviceExposure),
+    summary: {
+      ...(summary as unknown as DeviceExposure["summary"]),
+      by_severity: severityCounts(summary.by_severity) ?? ZERO_COUNTS,
+      open_risks: typeof openRisks === "number" ? openRisks : undefined,
+      risks_by_severity: severityCounts(summary.risks_by_severity) ?? undefined,
+    },
+    tools: arr(d.tools)
+      .filter(isObject)
+      .map((t) => ({
+        ...(t as unknown as ExposureTool),
+        tool_id: str(t.tool_id, "unknown"),
+        name: str(t.name) || str(t.tool_id, "Unknown tool"),
+        servers: arr(t.servers)
+          .filter(isObject)
+          .map((sv) => ({
+            ...(sv as unknown as ExposureTool["servers"][number]),
+            name: str(sv.name, "unknown"),
+            egress: sv.egress === true,
+            reaches: arr(sv.reaches).filter(isObject) as unknown as ExposureTool["servers"][number]["reaches"],
+          })),
+      })),
+    findings,
+    risks: Array.isArray(d.risks) ? d.risks.map(normalizeRisk) : undefined,
+  };
+}
+
+/** The explanations, without unusable entries; null when the answer isn't one (they are then not shown). */
+export function normalizeExplanations(raw: unknown): DeviceExplanations | null {
+  if (!isObject(raw)) return null;
+  return {
+    ai_enabled: raw.ai_enabled === true,
+    fix_first: arr(raw.fix_first).filter(isObject) as unknown as FixFirstItem[],
+    findings: arr(raw.findings)
+      .filter(isObject)
+      .map((e) => ({
+        ...(e as unknown as FindingExplanation),
+        fixes: arr(e.fixes).filter((f): f is string => typeof f === "string"),
+      }))
+      .filter((e) => typeof e.why === "string"),
+  };
+}
+
+/** True when the MCP activity answer has the three lists the page reads. */
+export function isMcpActivity(v: unknown): v is McpActivity {
+  return isObject(v) && Array.isArray(v.servers) && Array.isArray(v.wrapped_servers) && Array.isArray(v.recent);
+}
+
+/**
+ * React keys for a list that may repeat an id: the id itself the first time, then "id#2", "id#3".
+ * Keeps keys stable when the list is the same, without React's duplicate-key warnings.
+ */
+export function uniqueKeys<T>(items: readonly T[], key: (item: T) => string): string[] {
+  const used = new Set<string>();
+  return items.map((item) => {
+    const base = key(item);
+    let k = base;
+    for (let n = 2; used.has(k); n++) k = `${base}#${n}`;
+    used.add(k);
+    return k;
+  });
 }
 
 export function pluralize(count: number, one: string, many: string = `${one}s`): string {

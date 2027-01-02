@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 import { ApiError, listExposureDevices } from "@/lib/api";
-import { deviceExposureHref, pluralize } from "@/lib/exposure";
+import { deviceExposureHref, pluralize, severityCounts, uniqueKeys } from "@/lib/exposure";
 import { formatDateTime, formatRelative, platformLabel } from "@/lib/format";
 import type { ExposureDeviceSummary } from "@/lib/types";
 
@@ -29,7 +29,12 @@ export function ExposureOverview({ orgId }: { orgId: string }) {
     const controller = new AbortController();
     listExposureDevices(orgId, controller.signal)
       .then((list) => {
-        setDevices(list);
+        if (controller.signal.aborted) return; // another organization's request replaced this one
+        if (!Array.isArray(list)) {
+          setLoadError("The server sent an answer this page can't read. Please try again.");
+          return;
+        }
+        setDevices(list.filter((d) => typeof d === "object" && d !== null));
         setLoadError(null);
       })
       .catch((err: unknown) => {
@@ -46,7 +51,7 @@ export function ExposureOverview({ orgId }: { orgId: string }) {
     setReloadKey((k) => k + 1);
   }, []);
 
-  const scanned = devices?.filter((d) => d.last_upload_at !== null) ?? [];
+  const scanned = devices?.filter((d) => d.last_upload_at != null) ?? [];
 
   return (
     <div>
@@ -107,15 +112,19 @@ function EmptyState({ orgId, waiting }: { orgId: string; waiting: number }) {
 function RiskCell({ device }: { device: ExposureDeviceSummary }) {
   const open = device.open_risks ?? 0;
   if (open === 0) return <span className="muted">None</span>;
+  const counts = severityCounts(device.risks_by_severity);
+  // No breakdown (or one that adds up to nothing): show the count itself, never a contradicting "None".
+  if (!counts || counts.high + counts.medium + counts.low === 0) return <>{pluralize(open, "open risk")}</>;
   return (
     <>
       <span className="visually-hidden">{pluralize(open, "open risk")}: </span>
-      <SeverityBreakdown counts={device.risks_by_severity ?? { high: 0, medium: 0, low: 0 }} />
+      <SeverityBreakdown counts={counts} />
     </>
   );
 }
 
 function ExposureTable({ orgId, devices }: { orgId: string; devices: ExposureDeviceSummary[] }) {
+  const keys = uniqueKeys(devices, (d) => d.device_id);
   return (
     <div className="table-wrap">
       <table className="table">
@@ -133,10 +142,10 @@ function ExposureTable({ orgId, devices }: { orgId: string; devices: ExposureDev
           </tr>
         </thead>
         <tbody>
-          {devices.map((d) => {
-            const scanned = d.last_upload_at !== null;
+          {devices.map((d, i) => {
+            const scanned = d.last_upload_at != null;
             return (
-              <tr key={d.device_id}>
+              <tr key={keys[i]}>
                 <th scope="row">
                   <Link href={deviceExposureHref(orgId, d.device_id)}>{d.name}</Link>
                   <div className="muted small">{platformLabel(d.platform)}</div>
@@ -146,7 +155,7 @@ function ExposureTable({ orgId, devices }: { orgId: string; devices: ExposureDev
                 </td>
                 <td>{scanned ? d.tools : "—"}</td>
                 <td>{scanned ? d.folders : "—"}</td>
-                <td>{scanned && d.open_risks !== undefined ? <RiskCell device={d} /> : "—"}</td>
+                <td>{scanned && typeof d.open_risks === "number" ? <RiskCell device={d} /> : "—"}</td>
                 <td>{scanned ? d.open_findings : "—"}</td>
                 <td>{scanned ? <SeverityBreakdown counts={d.by_severity} /> : "—"}</td>
                 <td>
