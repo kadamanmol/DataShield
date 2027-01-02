@@ -81,11 +81,13 @@ export function McpActivitySection({
   deviceId,
   tools,
   refreshKey,
+  heading = "AI activity",
 }: {
   orgId: string;
   deviceId: string;
   tools: ExposureTool[];
   refreshKey: string;
+  heading?: string;
 }) {
   const [state, setState] = useState<State | null>(null);
   const key = `${orgId}|${deviceId}|${refreshKey}`;
@@ -119,7 +121,7 @@ export function McpActivitySection({
 
   return (
     <section aria-labelledby="ai-activity-heading" className="section">
-      <h2 id="ai-activity-heading">AI activity</h2>
+      <h2 id="ai-activity-heading">{heading}</h2>
       <p className="muted small">
         DataShield&apos;s MCP proxy checks what AI tools send to their local MCP servers and what comes back. It
         records which kinds of secrets it found and what it did, never the text itself.

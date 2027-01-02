@@ -35,7 +35,7 @@ export function LoginForm() {
   }
 
   return (
-    <form className="panel narrow" onSubmit={onSubmit}>
+    <form onSubmit={onSubmit}>
       <h1>Sign in to DataShield</h1>
       {error && (
         <p className="alert alert-error" role="alert">

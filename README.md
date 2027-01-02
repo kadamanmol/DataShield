@@ -36,7 +36,7 @@ has the detail.
 | Cards, ID documents, PDF/Word/Excel, photos | Built | No |
 | On-device AI checks (Apple's model, needs macOS 26) | Built and compiled, answers not checked yet | No |
 | MCP proxy: log, redact or block secrets in AI tool calls | Built | Yes, on a Mac |
-| Dashboard: devices, what AI can reach, risks, AI activity | Built | Partly |
+| Dashboard: overview, AI access map, findings, devices, AI activity | Built | Partly |
 | Fixes: guided steps, fix queue, verified by the next scan | Built | No |
 | AWS scanner, effective access for S3, scheduled scans, Cloud pages | Built | No, simulated account only |
 | `make up` local stack | Built | No, not yet run end to end |

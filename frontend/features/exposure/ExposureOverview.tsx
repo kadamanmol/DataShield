@@ -23,16 +23,14 @@ export function messageFor(err: unknown): string {
 const deviceId = (d: ExposureDeviceSummary) => d.device_id;
 
 /** Organization overview: every device with what its AI tools can reach. */
-export function ExposureOverview({ orgId }: { orgId: string }) {
+export function ExposureOverview({ orgId, embedded = false }: { orgId: string; embedded?: boolean }) {
   const list = usePagedList(orgId, listExposureDevices, deviceId, messageFor);
   const { items: devices, loadError, reload } = list;
   const scanned = devices?.filter((d) => d.last_upload_at != null) ?? [];
 
   return (
-    <div>
-      <div className="page-header">
-        <h1>What your AI can reach</h1>
-      </div>
+    <div className={embedded ? "by-device" : undefined}>
+      <div className="page-header">{embedded ? <h2>Device by device</h2> : <h1>What your AI can reach</h1>}</div>
       <p className="lead">
         AI tools such as Claude Desktop, Cursor and Claude Code can open folders on your devices, directly or
         through the MCP servers added to them. Each device&apos;s DataShield agent checks which folders that is

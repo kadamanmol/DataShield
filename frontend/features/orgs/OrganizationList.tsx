@@ -15,7 +15,7 @@ export function OrganizationList() {
   const only = organizations?.length === 1 ? organizations[0] : null;
 
   useEffect(() => {
-    if (only) router.replace(`/orgs/${encodeURIComponent(only.id)}/devices`);
+    if (only) router.replace(`/orgs/${encodeURIComponent(only.id)}/overview`);
   }, [only, router]);
 
   if (error) {
@@ -44,7 +44,7 @@ export function OrganizationList() {
         <ul className="org-list">
           {organizations.map((o) => (
             <li key={o.id}>
-              <Link href={`/orgs/${encodeURIComponent(o.id)}/devices`} className="org-link">
+              <Link href={`/orgs/${encodeURIComponent(o.id)}/overview`} className="org-link">
                 <span className="org-name">{o.name}</span>
                 <span className="muted small">Your role: {o.role}</span>
                 {o.is_synthetic && <SyntheticBadge />}

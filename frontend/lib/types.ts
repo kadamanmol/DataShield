@@ -695,3 +695,107 @@ export interface RemediationListFilters {
   assignee?: "me" | string | "";
   source?: RemediationSource | "";
 }
+
+// ------------------------------------------------ organization-wide reads
+// backend/app/overview/schemas.py
+
+export type AiNote = "likely-example" | "ai-label";
+
+/** GET .../findings: one risk, secret or cloud finding of any device or account. */
+export interface OrgFinding {
+  id: string;
+  rule_id: string;
+  title: string;
+  severity: Severity | string;
+  status: "open" | "resolved" | "suppressed" | string;
+  subject: { kind: string; label: string; path: string | null; tool_id: string | null; server: string | null };
+  source: RemediationSource;
+  device_id: string | null;
+  cloud_account_id: string | null;
+  device_name: string | null;
+  cloud_account_name: string | null;
+  tools: string[];
+  line: number | null;
+  ai_note: AiNote | null;
+  first_seen_at: string;
+  last_seen_at: string;
+  remediation_state: RemediationState | null;
+}
+
+export interface OrgTool {
+  tool_id: string;
+  name: string;
+  devices: number;
+  open_risks: number;
+  high_risks: number;
+}
+
+/** GET .../overview */
+export interface Overview {
+  devices: number;
+  devices_scanned: number;
+  last_upload_at: string | null;
+  open_risks: SeverityCounts;
+  open_secrets: SeverityCounts;
+  open_cloud: SeverityCounts;
+  folders: number;
+  files_with_secrets: number;
+  tools: OrgTool[];
+  fix_first: OrgFinding[];
+  fixes: Record<RemediationState, number>;
+  top_devices: ExposureDeviceSummary[];
+  cloud_accounts: { id: string; name: string; open_findings: SeverityCounts }[];
+  mcp: {
+    window_days: number;
+    events: McpActionCounts;
+    top_devices: { device_id: string; name: string; events: number }[];
+  };
+}
+
+export interface ReachRisk {
+  finding_id: string;
+  rule_id: string;
+  title: string;
+  severity: Severity;
+  remediation_state: RemediationState | null;
+}
+
+export interface ReachFile {
+  asset_id: string;
+  path: string;
+  severity: Severity;
+  secrets: { finding_id: string; rule_id: string; severity: Severity; line: number | null; ai_note: AiNote | null }[];
+  risks: ReachRisk[];
+}
+
+export interface ReachFolder {
+  asset_id: string;
+  device_id: string;
+  device_name: string;
+  path: string;
+  write: boolean;
+  egress: boolean;
+  servers: string[];
+  severity: Severity | null;
+  risks: ReachRisk[];
+  files_total: number;
+  files: ReachFile[];
+}
+
+/** GET .../ai-tools/{tool_id}/reach */
+export interface ToolReach {
+  tool_id: string;
+  folders_total: number;
+  offset: number;
+  folders: ReachFolder[];
+}
+
+/** GET .../mcp-activity: one row per device. */
+export interface McpDeviceActivity {
+  device_id: string;
+  name: string;
+  platform: string;
+  wrapped_servers: number;
+  events_7d: McpActionCounts;
+  last_event_at: string | null;
+}

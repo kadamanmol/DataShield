@@ -2,6 +2,8 @@
 
 import { useEffect, useId, useRef } from "react";
 
+import { Overlay } from "./Overlay";
+
 interface Props {
   open: boolean;
   title: string;
@@ -60,7 +62,7 @@ export function ConfirmDialog({
   }
 
   return (
-    <div className="dialog-backdrop">
+    <Overlay>
       <div
         ref={dialogRef}
         className="dialog"
@@ -86,6 +88,6 @@ export function ConfirmDialog({
           </button>
         </div>
       </div>
-    </div>
+    </Overlay>
   );
 }

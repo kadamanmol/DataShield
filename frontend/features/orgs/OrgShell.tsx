@@ -2,8 +2,10 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { createContext, useContext, useId } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
 
+import { Icon, type IconName } from "@/components/Icon";
+import { SignOutButton } from "@/components/SignOutButton";
 import { useOrganizations } from "@/hooks/useOrganizations";
 import type { Organization } from "@/lib/types";
 
@@ -17,109 +19,175 @@ export function useCurrentOrg(): Organization | null {
   return useContext(CurrentOrgContext);
 }
 
-/** Wraps every /orgs/[orgId] page: organization switcher plus the current org in context. */
+/** Wraps every /orgs/[orgId] page: the sidebar plus the current org in context. */
 export function OrgShell({ orgId, children }: { orgId: string; children: React.ReactNode }) {
   const { organizations, error } = useOrganizations();
-  const router = useRouter();
   const pathname = usePathname() ?? "";
-  const selectId = useId();
 
   if (error) {
     return (
-      <p className="alert alert-error" role="alert">
-        {error}
-      </p>
+      <main id="main" className="solo">
+        <p className="alert alert-error" role="alert">
+          {error}
+        </p>
+      </main>
     );
   }
   if (organizations === null) {
     return (
-      <p className="muted" role="status">
-        Loading…
-      </p>
+      <main id="main" className="solo">
+        <p className="muted" role="status">
+          Loading…
+        </p>
+      </main>
     );
   }
   const current = organizations.find((o) => o.id === orgId) ?? null;
   if (!current) {
     return (
-      <section className="narrow">
+      <main id="main" className="solo">
         <h1>Organization not found</h1>
         <p>
           It doesn&apos;t exist or you aren&apos;t a member. <Link href="/orgs">Choose another organization</Link>.
         </p>
-      </section>
+      </main>
     );
   }
 
   return (
     <CurrentOrgContext.Provider value={current}>
-      <div className="org-bar">
-        <label htmlFor={selectId} className="field-label">
-          Organization
-        </label>
-        <select
-          id={selectId}
-          value={current.id}
-          onChange={(e) => router.push(`/orgs/${encodeURIComponent(e.target.value)}/${section(pathname)}`)}
-        >
-          {organizations.map((o) => (
-            <option key={o.id} value={o.id}>
-              {o.name}
-              {o.is_synthetic ? " (synthetic)" : ""}
-            </option>
-          ))}
-        </select>
-        <span className="muted small">Your role: {current.role}</span>
-        {current.is_synthetic && <SyntheticBadge />}
+      <div className="side">
+        <Link href={`/orgs/${encodeURIComponent(current.id)}/overview`} className="side-brand">
+          <Icon name="shield" size={24} />
+          <span className="side-label">DataShield</span>
+        </Link>
+        <OrgNav orgId={current.id} section={sectionOf(pathname)} />
+        <Account organizations={organizations} current={current} section={sectionOf(pathname)} />
       </div>
-      <OrgNav orgId={current.id} pathname={pathname} />
-      {children}
+      <main id="main" className="main">
+        {children}
+      </main>
     </CurrentOrgContext.Provider>
   );
 }
 
-/** Exposure pages: /orgs/[orgId]/exposure and a device's /orgs/[orgId]/devices/[deviceId]/exposure. */
-function isExposurePath(pathname: string): boolean {
-  return /\/exposure\/?$/.test(pathname);
+const SECTIONS: { section: string; label: string; icon: IconName }[] = [
+  { section: "overview", label: "Overview", icon: "overview" },
+  { section: "exposure", label: "AI access", icon: "access" },
+  { section: "findings", label: "Findings", icon: "findings" },
+  { section: "fixes", label: "Fix queue", icon: "fixes" },
+  { section: "devices", label: "Devices", icon: "devices" },
+  { section: "cloud", label: "Cloud", icon: "cloud" },
+  { section: "activity", label: "AI activity", icon: "activity" },
+];
+
+/** The section a page belongs to, kept when switching organization. */
+function sectionOf(pathname: string): string {
+  // A device's exposure page, /orgs/[orgId]/devices/[deviceId]/exposure, is part of AI access.
+  if (/\/exposure\/?$/.test(pathname)) return "exposure";
+  const first = /^\/orgs\/[^/]+\/([^/]+)/.exec(pathname)?.[1];
+  return SECTIONS.find((s) => s.section === first)?.section ?? "overview";
 }
 
-/** Cloud pages: /orgs/[orgId]/cloud and an account's /orgs/[orgId]/cloud/[accountId]. */
-function isCloudPath(pathname: string): boolean {
-  return /^\/orgs\/[^/]+\/cloud(\/|$)/.test(pathname);
-}
-
-/** The Fix queue: /orgs/[orgId]/fixes. */
-function isFixesPath(pathname: string): boolean {
-  return /^\/orgs\/[^/]+\/fixes(\/|$)/.test(pathname);
-}
-
-/** The top-level section of the current page, kept when switching organization. */
-function section(pathname: string): "devices" | "exposure" | "cloud" | "fixes" {
-  if (isCloudPath(pathname)) return "cloud";
-  if (isFixesPath(pathname)) return "fixes";
-  return isExposurePath(pathname) ? "exposure" : "devices";
-}
-
-function OrgNav({ orgId, pathname }: { orgId: string; pathname: string }) {
-  const base = `/orgs/${encodeURIComponent(orgId)}`;
-  // A device's exposure view lives under /devices/... but belongs to the exposure section.
-  const current = section(pathname);
-  const links = [
-    { href: `${base}/devices`, label: "Devices", current: current === "devices" },
-    { href: `${base}/exposure`, label: "What your AI can reach", current: current === "exposure" },
-    { href: `${base}/cloud`, label: "Cloud", current: current === "cloud" },
-    { href: `${base}/fixes`, label: "Fix queue", current: current === "fixes" },
-  ];
+function OrgNav({ orgId, section }: { orgId: string; section: string }) {
   return (
-    <nav aria-label="Organization sections" className="org-nav">
+    <nav aria-label="Organization sections" className="side-nav">
       <ul>
-        {links.map((l) => (
-          <li key={l.href}>
-            <Link href={l.href} aria-current={l.current ? "page" : undefined}>
-              {l.label}
+        {SECTIONS.map((s) => (
+          <li key={s.section}>
+            <Link
+              href={`/orgs/${encodeURIComponent(orgId)}/${s.section}`}
+              title={s.label}
+              aria-current={s.section === section ? "page" : undefined}
+            >
+              <Icon name={s.icon} />
+              <span className="side-label">{s.label}</span>
             </Link>
           </li>
         ))}
       </ul>
     </nav>
+  );
+}
+
+/** The organization and role at the foot of the sidebar, with a menu to switch or sign out. */
+function Account({
+  organizations,
+  current,
+  section,
+}: {
+  organizations: Organization[];
+  current: Organization;
+  section: string;
+}) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const selectId = useId();
+  const menuId = useId();
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (e: PointerEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointer);
+    return () => document.removeEventListener("pointerdown", onPointer);
+  }, [open]);
+
+  return (
+    <div
+      className="account"
+      ref={box}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || !open) return;
+        setOpen(false);
+        button.current?.focus();
+      }}
+    >
+      {open && (
+        <div className="account-menu" id={menuId}>
+          <label htmlFor={selectId}>Organization</label>
+          <select
+            id={selectId}
+            value={current.id}
+            onChange={(e) => {
+              setOpen(false);
+              router.push(`/orgs/${encodeURIComponent(e.target.value)}/${section}`);
+            }}
+          >
+            {organizations.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.name}
+                {o.is_synthetic ? " (synthetic)" : ""}
+              </option>
+            ))}
+          </select>
+          <p>Your role: {current.role}</p>
+          <SignOutButton />
+        </div>
+      )}
+      <button
+        type="button"
+        ref={button}
+        className="account-button"
+        title="Organization and account"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span className="account-icon">
+          <Icon name="building" size={22} />
+        </span>
+        <span className="side-label">
+          <span className="account-name">
+            {current.name}
+            <Icon name="updown" size={15} />
+          </span>
+          {current.role} {current.is_synthetic && <SyntheticBadge />}
+        </span>
+      </button>
+    </div>
   );
 }

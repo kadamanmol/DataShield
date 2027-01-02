@@ -39,6 +39,7 @@ synthetic fixtures.
 | AWS scanner: S3, IAM, RDS, KMS, CloudTrail | `backend/app/cloud/aws` | Built | No (simulated account only) |
 | Effective access engine (S3) | `backend/app/cloud/access` | Built | No |
 | AWS rules (19), scheduled scans, scan history | `backend/app/rules`, `backend/app/cloud` | Built | No |
+| Dashboard: Glass console look, Overview, AI access map, Findings, AI activity | `frontend`, `backend/app/overview` | Built | No (made-up data only) |
 | Dashboard: Cloud pages | `frontend/features/cloud` | Built | No |
 | Fix-it workflows: guided fixes, fix queue, verify on next scan | `backend/app/remediation`, agent `fix`, `frontend/features/fixes` | Built | No |
 | One-command local stack (`make up`) | `docker-compose.yml`, `Makefile` | Built | No (Docker not run yet) |

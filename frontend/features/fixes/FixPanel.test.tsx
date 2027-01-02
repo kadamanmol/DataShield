@@ -178,6 +178,7 @@ describe("FixPanel", () => {
     expect(bodyOf(calls("PUT", remediationPath("r-2"))[0])).toEqual({ state: "in_progress", assignee_user_id: ME });
     expect(onStateChange).toHaveBeenCalledWith("r-2", "in_progress");
     expect(await within(panel).findByText("Saved.")).toBeInTheDocument();
+    expect(panel).toHaveFocus(); // or Escape would stop working after a save
     expect(within(panel).getByRole("combobox", { name: "State" })).toHaveValue("in_progress");
     // The timeline appears once the fix exists.
     const history = await within(panel).findByRole("region", { name: "History" });

@@ -20,8 +20,11 @@ import type {
   FindingFix,
   FindingStatusFilter,
   McpActivity,
+  McpDeviceActivity,
   Member,
   Organization,
+  OrgFinding,
+  Overview,
   ReachRow,
   RemediationCounts,
   RemediationEvent,
@@ -32,6 +35,7 @@ import type {
   RemediationUpdate,
   ScanJobOut,
   TokenResponse,
+  ToolReach,
 } from "./types";
 
 export const API_BASE = "/api";
@@ -170,7 +174,7 @@ export interface Page<T> {
 }
 
 async function fetchPage<T>(path: string, signal?: AbortSignal, cursor?: string | null): Promise<Page<T>> {
-  const query = cursor ? `?${new URLSearchParams({ cursor })}` : "";
+  const query = cursor ? `${path.includes("?") ? "&" : "?"}${new URLSearchParams({ cursor })}` : "";
   const response = await send(`${path}${query}`, { signal });
   const body: unknown = await response.json().catch(() => null);
   if (!Array.isArray(body)) {
@@ -465,4 +469,45 @@ function normalizeEvent(raw: Record<string, unknown>, index: number): Remediatio
     to_state: str(raw.to_state) ?? "",
     note: str(raw.note),
   };
+}
+
+// ---------------------------------------------------------------- organization-wide reads
+
+export function getOverview(orgId: string, signal?: AbortSignal): Promise<Overview> {
+  return apiFetch<Overview>(`/v1/organizations/${seg(orgId)}/overview`, { signal });
+}
+
+export interface FindingFilter {
+  kind: "risk" | "secret" | "cloud";
+  status: "open" | "resolved" | "dismissed";
+  deviceId?: string;
+}
+
+export function listFindings(
+  orgId: string,
+  filter: FindingFilter,
+  signal?: AbortSignal,
+  cursor?: string | null,
+): Promise<Page<OrgFinding>> {
+  const query = new URLSearchParams({ kind: filter.kind, status: filter.status });
+  if (filter.deviceId) query.set("device_id", filter.deviceId);
+  return fetchPage<OrgFinding>(`/v1/organizations/${seg(orgId)}/findings?${query}`, signal, cursor);
+}
+
+export function getToolReach(
+  orgId: string,
+  toolId: string,
+  options: { onlyRisks: boolean; limit: number; offset: number },
+  signal?: AbortSignal,
+): Promise<ToolReach> {
+  const query = new URLSearchParams({
+    only_risks: String(options.onlyRisks),
+    limit: String(options.limit),
+    offset: String(options.offset),
+  });
+  return apiFetch<ToolReach>(`/v1/organizations/${seg(orgId)}/ai-tools/${seg(toolId)}/reach?${query}`, { signal });
+}
+
+export function listMcpActivity(orgId: string, signal?: AbortSignal): Promise<McpDeviceActivity[]> {
+  return apiFetch<McpDeviceActivity[]>(`/v1/organizations/${seg(orgId)}/mcp-activity`, { signal });
 }

@@ -3,6 +3,7 @@
 import { type KeyboardEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { CopyButton } from "@/components/CopyButton";
+import { Overlay } from "@/components/Overlay";
 import { useCurrentOrg } from "@/features/orgs/OrgShell";
 import {
   ApiError,
@@ -116,6 +117,8 @@ export function FixPanel({
           : prev,
       );
       setSaved(true);
+      // The form is drawn anew after a save: keep the focus inside, or Escape would stop working.
+      dialogRef.current?.focus();
       onStateChange?.(target.findingId, remediation.state);
     },
     [onStateChange, target.findingId],
@@ -146,12 +149,13 @@ export function FixPanel({
   const where = target.where ?? (finding ? fixSubjectText(finding.subject) : "");
 
   return (
-    <div className="dialog-backdrop">
+    <Overlay>
       <div
         ref={dialogRef}
         className="dialog dialog-wide fix-panel"
         role="dialog"
         aria-modal="true"
+        tabIndex={-1}
         aria-labelledby={titleId}
         onKeyDown={onKeyDown}
       >
@@ -210,7 +214,7 @@ export function FixPanel({
           </>
         )}
       </div>
-    </div>
+    </Overlay>
   );
 }
 
