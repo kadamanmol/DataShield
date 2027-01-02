@@ -44,7 +44,13 @@ services:
     # The cloud-worker and seed services run this same image.
     image: datashield-backend:local
     env_file: ${DATASHIELD_ENV_FILE:-.env}
-    environment: *backend-env
+    environment:
+      <<: *backend-env
+      # Verify (Cloud page) assumes the customer's role from the API, so it needs the same AWS
+      # profile as the worker; names without values pass the host's values through.
+      AWS_PROFILE:
+      AWS_REGION:
+      AWS_DEFAULT_REGION:
     # Migrations run as the owner role; the API itself runs as the restricted role.
     command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
     volumes:

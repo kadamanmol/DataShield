@@ -66,7 +66,7 @@ http://localhost:8000/v1/docs), PostgreSQL 5432, Redis 6379. Code changes reload
 
 **AWS scans.** The cloud worker uses your own AWS profile, read-only and never copied: when
 `~/.aws` exists, `make up` adds `docker-compose.aws.yml`, which mounts it read-only into the
-worker, and passes `AWS_PROFILE` and `AWS_REGION` from your shell
+worker and the API (its Verify button assumes the role), and passes `AWS_PROFILE` and `AWS_REGION` from your shell
 (`AWS_PROFILE=scanner make up`). Never put AWS keys in `.env`. With SSO, run `aws sso login` on
 your computer when the login expires. Compose can't mount a folder only if it exists, which is
 why this is a separate file; by hand:
