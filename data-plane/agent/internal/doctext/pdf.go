@@ -32,6 +32,11 @@ type pdfFile struct {
 	formRuns int
 	inflated int64
 	trailer  []byte
+	// scanLeft bounds the bytes the "stream"/"endstream" keyword searches may scan over the
+	// whole parse. Real files charge it only the short distance to each keyword, so it never
+	// runs out; a crafted file (many dict-openers with no stream, or streams with no endstream)
+	// would otherwise make those searches O(n^2), so once the budget is spent they stop.
+	scanLeft int64
 }
 
 var (
@@ -53,6 +58,29 @@ var (
 	reObjN        = regexp.MustCompile(`/N\s+(\d+)`)
 	reObjFirst    = regexp.MustCompile(`/First\s+(\d+)`)
 )
+
+// streamKwInWindow finds the first "stream" keyword in window, but only when the object could
+// hold one: body (the bytes up to the next "n g obj") must open a dictionary. The search is
+// charged to the parse budget (by the distance actually scanned) and is capped at the budget
+// left, so a file full of dict-openers with no stream can't make it O(n^2).
+func (pf *pdfFile) streamKwInWindow(body, window []byte) []int {
+	if !bytes.Contains(body, []byte("<<")) {
+		return nil
+	}
+	if int64(len(window)) > pf.scanLeft {
+		if pf.scanLeft <= 0 {
+			return nil
+		}
+		window = window[:pf.scanLeft]
+	}
+	m := reStreamKw.FindIndex(window)
+	if m != nil {
+		pf.scanLeft -= int64(m[1]) // only the bytes up to the keyword were scanned
+	} else {
+		pf.scanLeft -= int64(len(window))
+	}
+	return m
+}
 
 func extractPDF(raw []byte) (Doc, error) {
 	if !bytes.HasPrefix(bytes.TrimLeft(raw[:min(len(raw), 1024)], "\x00\r\n\t "), []byte("%PDF")) {
@@ -82,6 +110,7 @@ func extractPDF(raw []byte) (Doc, error) {
 // whole, so bytes inside it that look like "n g obj" are not taken for an object.
 func (pf *pdfFile) parse(raw []byte) {
 	pos := 0
+	pf.scanLeft = int64(len(raw))*8 + 1<<20 // ample for any real PDF; bounds pathological ones
 	for pos < len(raw) {
 		loc := reObj.FindSubmatchIndex(raw[pos:])
 		if loc == nil {
@@ -96,9 +125,18 @@ func (pf *pdfFile) parse(raw []byte) {
 		body := raw[start:next]
 		end := next
 		obj := &pdfObj{dict: body}
+		// streamWindow bounds the search for a "stream" keyword to the object's dictionary plus a
+		// little slack, so parsing stays linear: without it FindIndex scans to EOF for every
+		// object, which is O(n^2) on a file packed with "n g obj" tokens and no streams. Only an
+		// object that opens a dictionary ("<<" before the next object) can carry a stream, so the
+		// search is skipped entirely for the stream-less tokens of a pathological file.
+		streamWindow := next + 1<<20
+		if streamWindow > len(raw) {
+			streamWindow = len(raw)
+		}
 		if j := bytes.Index(body, []byte("endobj")); j >= 0 && !bytes.Contains(body[:j], []byte("stream")) {
 			obj.dict = body[:j]
-		} else if m := reStreamKw.FindIndex(raw[start:]); m != nil && start+m[0] < next+1<<20 &&
+		} else if m := pf.streamKwInWindow(body, raw[start:streamWindow]); m != nil &&
 			bytes.Contains(raw[start:start+m[0]], []byte("<<")) && !bytes.Contains(raw[start:start+m[0]], []byte("endobj")) {
 			dict := raw[start : start+m[0]]
 			dataStart := start + m[1]
@@ -110,11 +148,28 @@ func (pf *pdfFile) parse(raw []byte) {
 				}
 			}
 			if data == nil {
-				if k := bytes.Index(raw[dataStart:], []byte("endstream")); k >= 0 {
+				// With no /Length the data runs to "endstream". Search a bounded window (up to
+				// the next object, or the stream window when the keyword itself landed past it),
+				// charged to the parse budget, so a crafted run of "<< >> stream" objects with no
+				// endstream stays linear instead of scanning to EOF each time.
+				esEnd := next
+				if dataStart > esEnd {
+					esEnd = streamWindow
+				}
+				esWin := raw[dataStart:esEnd]
+				if int64(len(esWin)) > pf.scanLeft {
+					if pf.scanLeft < 0 {
+						pf.scanLeft = 0
+					}
+					esWin = esWin[:pf.scanLeft]
+				}
+				if k := bytes.Index(esWin, []byte("endstream")); k >= 0 {
+					pf.scanLeft -= int64(k)
 					data = bytes.TrimRight(raw[dataStart:dataStart+k], "\r\n")
 					end = dataStart + k
 				} else {
-					data = raw[dataStart:next]
+					pf.scanLeft -= int64(len(esWin))
+					data = raw[dataStart:esEnd]
 				}
 			}
 			obj.dict = dict
@@ -513,6 +568,10 @@ type cmap struct {
 	m     map[uint32]string
 }
 
+// maxCMapEntries caps the total character codes one ToUnicode map keeps, so a crafted CMap
+// (many or wide bfrange/bfchar sections) can't grow the map without bound.
+const maxCMapEntries = 1 << 20
+
 func parseCMap(b []byte) *cmap {
 	c := &cmap{width: 1, m: map[uint32]string{}}
 	if m := reCodespace.FindSubmatch(b); m != nil {
@@ -524,6 +583,9 @@ func parseCMap(b []byte) *cmap {
 	}
 	for _, sec := range reBfchar.FindAllSubmatch(b, -1) {
 		for _, p := range reBfcharPair.FindAllSubmatch(sec[1], -1) {
+			if len(c.m) >= maxCMapEntries {
+				return c
+			}
 			if code, ok := hexVal(p[1]); ok {
 				c.m[code] = utf16Hex(p[2])
 			}
@@ -539,7 +601,7 @@ func parseCMap(b []byte) *cmap {
 			if p[3][0] == '[' {
 				items := reHexItem.FindAllSubmatch(p[3], -1)
 				for i, it := range items {
-					if lo+uint32(i) > hi {
+					if lo+uint32(i) > hi || len(c.m) >= maxCMapEntries {
 						break
 					}
 					c.m[lo+uint32(i)] = utf16Hex(it[1])
@@ -550,10 +612,15 @@ func parseCMap(b []byte) *cmap {
 			if len(dst) == 0 {
 				continue
 			}
-			for code := lo; code <= hi; code++ {
+			// Count with a wider type and index from 0: code itself is uint32 and would wrap
+			// (0xFFFFFFFF+1 == 0) when hi is near the top of the range, spinning forever.
+			for i := uint64(0); i <= uint64(hi)-uint64(lo); i++ {
+				if len(c.m) >= maxCMapEntries {
+					return c
+				}
 				d := append([]rune{}, dst...)
-				d[len(d)-1] += rune(code - lo)
-				c.m[code] = string(d)
+				d[len(d)-1] += rune(i)
+				c.m[lo+uint32(i)] = string(d)
 			}
 		}
 	}

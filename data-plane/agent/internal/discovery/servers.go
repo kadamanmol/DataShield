@@ -432,12 +432,15 @@ func (d *discoverer) dockerMount(s *Server, val string, pc pathCtx, src serverSo
 	write := true
 	for _, kv := range strings.Split(val, ",") {
 		k, v, _ := strings.Cut(kv, "=")
+		k, v = strings.TrimSpace(k), strings.TrimSpace(v)
 		switch strings.ToLower(k) {
 		case "type":
 			typ = v
 		case "src", "source":
 			host = v
 		case "ro", "readonly":
+			// Present means read-only; only an explicit false value keeps it writable. A bare
+			// "readonly"/"ro" (v == "") therefore means read-only.
 			write = v == "false" || v == "0"
 		}
 	}
