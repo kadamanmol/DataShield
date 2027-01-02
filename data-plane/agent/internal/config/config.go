@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -212,10 +213,23 @@ func Remove(path string) error {
 }
 
 // ValidateServerURL accepts https URLs, and plain http only for localhost (local development).
+// A path prefix is kept (the API base URL may live under a path, for example
+// https://gateway.example.com/datashield), only a trailing slash and any query or fragment are
+// trimmed so the base joins cleanly with the "/v1/..." request paths. A bare host with no scheme
+// gets a clear error that suggests https:// rather than a vague "not a valid URL".
 func ValidateServerURL(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
 	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" {
-		return "", fmt.Errorf("server URL %q is not a valid URL", raw)
+	if err != nil {
+		return "", fmt.Errorf("server URL %q is not a valid URL: %w", raw, err)
+	}
+	if u.Host == "" {
+		// A bare host like "api.example.com" (or "api.example.com/prefix") parses with no scheme
+		// and an empty Host: everything lands in Opaque or Path. Point at the missing scheme.
+		if u.Scheme == "" && raw != "" {
+			return "", fmt.Errorf("server URL %q needs a scheme; write it as https://%s", raw, raw)
+		}
+		return "", fmt.Errorf("server URL %q is not a valid URL (no host)", raw)
 	}
 	switch u.Scheme {
 	case "https":
@@ -227,7 +241,7 @@ func ValidateServerURL(raw string) (string, error) {
 	default:
 		return "", errors.New("server URL must start with https://")
 	}
-	u.Path = ""
+	u.Path = strings.TrimRight(u.Path, "/")
 	u.RawQuery = ""
 	u.Fragment = ""
 	return u.String(), nil
