@@ -6,6 +6,9 @@ Dec 28, 2026 · @Anmol
 > sections come first after the summary; older sections further down (the cloud-first plan, AWS
 > access in depth, the original roadmap) record earlier decisions and are kept for context. Where they
 > differ, the device-first sections, [the roadmap](../roadmap.md) and the code win.
+>
+> Status corrected on Jan 2, 2027: the "Built" column under "Components" and the notes marked
+> "Update" say what exists now. The rest describes the plan as it was on the dates given.
 
 
 ## Summary
@@ -18,13 +21,13 @@ The design in the repo is sound, but five things decide whether it works: gettin
 4. **Effective access in AWS:** an attached policy is not what someone can actually do. Real access depends on many policy layers, so a naive answer produces wrong findings.
 5. **Scope versus team size:** the plan covers five products that are each a whole company elsewhere. Without cutting to one slice, nothing reaches a customer.
 
-Only the control-plane foundation (login, organizations, tenant isolation, audit log) is built today. Everything below that line in the diagram is still a plan.
+When this was written, only the control-plane foundation (login, organizations, tenant isolation, audit log) was built. **Update, Jan 2 2027:** the device agent, MCP proxy, dashboard, risk rules, fix workflows and hosted AWS scanner are built too. The customer-hosted data plane, cloud content scanning and wider DLP are not.
 
 ## Goal check: AI access to local files
 
-The goal of finding confidential files and credentials that AI tools on people’s devices can reach is not covered by the current plan or MVP. The repo builds cloud data security first and treats AI as a later add-on.
+The goal of finding confidential files and credentials that AI tools on people’s devices can reach was not covered by the plan or MVP at the time; the repo built cloud data security first and treated AI as a later add-on. **Update, Jan 2 2027:** most of this is now built for devices; blocking and redacting cover local MCP servers only.
 
-| What the goal needs | In the repo today |
+| What the goal needs | In the repo on Dec 28, 2026 |
 | --- | --- |
 | Find AI tools on a device (desktop assistants, coding assistants, MCP servers) | Planned only as an inventory in phase 7, weeks 14 to 16 |
 | See which folders and files each AI tool was given access to | Not planned |
@@ -336,7 +339,7 @@ Admin endpoints reuse `get_tenant` and `require_role` unchanged. Agent endpoints
 
 M2 is a small Go program that enrolls a Mac with a one-time token, keeps its private key in the macOS Keychain, starts at login and sends a signed heartbeat on a schedule. It scans nothing yet; M3 and M4 add discovery and scanning on top of this skeleton.
 
-**Still open from M1:** the dashboard pages (login, organization switcher, Devices page with “Add device”) are not built. Until they are, an admin creates enrollment tokens through the API’s built-in docs page.
+**Update, Jan 2 2027:** the dashboard pages that were still open from M1 (login, organization switcher, Devices page with “Add device”) are built, and so are discovery and scanning (M3, M4).
 
 **In M2**
 
@@ -593,7 +596,7 @@ DataShield splits into a hosted control plane and an agent that runs inside each
 
 *Diagram: Raw data stays with the customer; only metadata travels (DataShield architecture · control plane, data plane, customer AWS)*
 
-Green border: built today\
+Green border: built when this was drawn (Dec 28, 2026)\
 DataShield control plane (SaaS)\
 Dashboard (Next.js) · inventory, findings, access view\
 Control-plane API · auth and orgs built; scans next\
@@ -615,37 +618,37 @@ allow, redact, deny\
 Customer AWS resources · S3, IAM, later RDS\
 Enforcement points · MCP gateway, API proxy
 
-The agent always calls out to the control plane, so customers open no inbound ports. Only three boxes in the control plane exist today.
+The agent always calls out to the control plane, so customers open no inbound ports. **Update, Jan 2 2027:** the dashboard, scans, the risk engine and a hosted AWS scanner now exist in the control plane. Nothing in the customer's AWS account is built yet.
 
 ## Components and why each is needed
 
 Each component exists because removing it either breaks the hybrid promise (raw data stays with the customer) or leaves a finding nobody can trust.
 
-| Component | What it does | Why it is necessary | Built today |
+| Component | What it does | Why it is necessary | Built (Jan 2, 2027) |
 | --- | --- | --- | --- |
-| Dashboard (Next.js) | Inventory, findings, access views, reports | Security teams act on what they see; without it the data is only an API | No |
-| Control-plane API (FastAPI) | Accounts, organizations, scans, findings, policies | The single place where customers manage everything and where rules run | Partly: auth, orgs, members, audit |
+| Dashboard (Next.js) | Inventory, findings, access views, reports | Security teams act on what they see; without it the data is only an API | Yes: devices, reach, risks, fixes, AI activity, cloud |
+| Control-plane API (FastAPI) | Accounts, organizations, scans, findings, policies | The single place where customers manage everything and where rules run | Yes, for devices and AWS |
 | Tenant isolation (Postgres RLS) | Keeps each customer’s rows apart in the database | One leak of another company’s sensitive-data map ends the business | Yes, tested |
-| Database (PostgreSQL) | Stores inventory, findings, identities, policies, audit | Every module reads the shared asset records | 4 of about 28 planned tables |
-| Workers and queue (Redis, Celery) | Scheduling scans, processing events, scoring | Scans and scoring are too slow to run inside a web request | No |
-| AWS integration (STS AssumeRole) | Short-lived, read-only access through a role the customer can revoke | Stored keys would be a breach waiting to happen; customers will not hand them over | No |
-| Data-plane agent | Runs in the customer’s cloud: discovers, inspects, sends metadata out | Lets you scan without pulling raw data into your SaaS, which is the core selling point | No |
-| S3 and IAM scanners | Read bucket settings, objects, roles and policies | The raw facts every finding is built from | No |
-| Classification (regex, Presidio, ML) | Labels data as personal, financial, secret and so on | Exposure only matters if you know what is exposed | No |
-| Event pipeline | Signed, idempotent messages from agent to control plane | Stops forged results, double counting, and one tenant writing into another | No |
-| Identity and access analysis | Maps who can reach which asset | Turns “sensitive bucket” into “these roles can read it” | No |
-| Risk engine and findings | Scores and explains each problem with evidence | Prioritizes the queue so analysts fix the worst thing first | No |
-| DLP policy engine | Rules on how data may move, with actions like log, redact, deny | Discovery shows where data is; DLP controls where it goes | No |
-| AI agent and MCP security | Inventories agents and tools, decides on their data requests | New risk area: agents can read and send data faster than people | No |
-| Remediation with approvals | Proposes fixes, waits for sign-off, keeps rollback | Automatic changes to customer infrastructure without approval would be dangerous | No |
+| Database (PostgreSQL) | Stores inventory, findings, identities, policies, audit | Every module reads the shared asset records | Yes, for the parts built so far |
+| Workers and queue (Redis, Celery) | Scheduling scans, processing events, scoring | Scans and scoring are too slow to run inside a web request | Partly: an AWS scan worker with its queue in PostgreSQL; no Celery |
+| AWS integration (STS AssumeRole) | Short-lived, read-only access through a role the customer can revoke | Stored keys would be a breach waiting to happen; customers will not hand them over | Yes, tested on a simulated account only |
+| Data-plane agent | Runs in the customer’s cloud: discovers, inspects, sends metadata out | Lets you scan without pulling raw data into your SaaS, which is the core selling point | No (the laptop agent is a separate program, and is built) |
+| S3 and IAM scanners | Read bucket settings, objects, roles and policies | The raw facts every finding is built from | Settings and policies yes; object contents no |
+| Classification (regex, Presidio, ML) | Labels data as personal, financial, secret and so on | Exposure only matters if you know what is exposed | On devices yes; cloud files no |
+| Event pipeline | Signed, idempotent messages from agent to control plane | Stops forged results, double counting, and one tenant writing into another | For laptop agents yes; for a customer-hosted data plane no |
+| Identity and access analysis | Maps who can reach which asset | Turns “sensitive bucket” into “these roles can read it” | For S3; policy conditions are not evaluated |
+| Risk engine and findings | Scores and explains each problem with evidence | Prioritizes the queue so analysts fix the worst thing first | Yes: AI-001 to AI-006 and 19 AWS rules |
+| DLP policy engine | Rules on how data may move, with actions like log, redact, deny | Discovery shows where data is; DLP controls where it goes | Only the local MCP proxy (log, redact, block) |
+| AI agent and MCP security | Inventories agents and tools, decides on their data requests | New risk area: agents can read and send data faster than people | On devices yes; cloud AI agents no |
+| Remediation with approvals | Proposes fixes, waits for sign-off, keeps rollback | Automatic changes to customer infrastructure without approval would be dangerous | Partly: guided fixes that people run themselves, checked by the next scan |
 | Audit log | Append-only record of every change | Customers and auditors need to prove who did what | Yes |
-| Synthetic environment and test AWS account | Fake data and a real isolated account for validation | You cannot test on customer data, and accuracy has to be measured somewhere | Seed script only |
+| Synthetic environment and test AWS account | Fake data and a real isolated account for validation | You cannot test on customer data, and accuracy has to be measured somewhere | Fake Mac and simulated AWS account; no real test account yet |
 
 The asset inventory is the spine: classification, identity, risk, DLP and AI security all attach to its records, so its identity rules (canonical ids, safe deletion) have to be right first.
 
 ## Technical bottlenecks
 
-The biggest technical risks sit in the data plane and in the quality of what it reports, not in the control plane that exists today.
+The biggest technical risks sit in the data plane and in the quality of what it reports, not in the control plane.
 
 | Bottleneck | Why it is a bottleneck | What eases it |
 | --- | --- | --- |
@@ -739,7 +742,9 @@ The product risks are about focus and trust more than code.
 
 ## Roadmap against the components
 
-Phases 1 and most of 2 are done; phase 3 is the first one that touches customer clouds, and most of the bottlenecks above start there.
+**Update, Jan 2 2027:** this is the original cloud-first plan and its states are from Dec 28, 2026. See [the roadmap](../roadmap.md) for the current state.
+
+Phases 1 and most of 2 were done; phase 3 is the first one that touches customer clouds, and most of the bottlenecks above start there.
 
 ![Phase 3, the AWS discovery slice, is where the hard parts begin](images/system-design/roadmap.png)
 

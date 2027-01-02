@@ -13,7 +13,7 @@ No third-party Go dependencies: only the standard library.
 
 | Path | What it does |
 | --- | --- |
-| `cmd/datashield-agent` | The command: `enroll`, `run`, `discover`, `scan`, `status`, `mcp`, `version` |
+| `cmd/datashield-agent` | The command: `enroll`, `run`, `discover`, `scan`, `status`, `mcp`, `fix`, `service`, `version` |
 | `internal/devicetoken` | Signs short-lived EdDSA device tokens (2 min lifetime; the server allows 5) |
 | `internal/keystore` | Keeps the Ed25519 device key and the fingerprint key in the macOS login Keychain (`dev.datashield.agent`), Windows Credential Manager or the Linux Secret Service |
 | `internal/config` | Settings file `agent.json` in `~/Library/Application Support/DataShield` (Windows `%APPDATA%\DataShield`, Linux `~/.config/DataShield`; no secrets, mode 0600) |
@@ -386,8 +386,8 @@ installs the agent, it needs a paid Apple Developer membership and these steps, 
 
 ## Known gaps
 
-- Windows and Linux have no background service or installer yet (macOS: `packaging/macos`), and
-  their builds are unsigned.
+- Windows and Linux have no installer package yet, and their builds are unsigned. The background
+  service works through `service install` (above), but has not been tried on a real Windows machine.
 - On Windows, Claude Desktop installed from the Microsoft Store may keep its config in a
   virtualized `%LOCALAPPDATA%\Packages\...` folder, which is not read.
 - On Windows a process the MCP server starts in the instant before it joins the proxy's job

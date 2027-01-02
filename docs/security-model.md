@@ -1,4 +1,4 @@
-# Security model (Sprint 1)
+# Security model
 
 ## Database roles
 | Role | Used by | Privileges |
@@ -74,7 +74,8 @@ token works once. Expired rows are cleaned up as requests come in.
 `docs/contracts/device-findings-v1.md`.
 
 ## Known gaps (deliberate, tracked)
-- No refresh tokens / OIDC yet (access token only, 15 min). No rate limiting or lockout yet.
+- No refresh tokens / OIDC yet (access token only, 15 min). No rate limiting or lockout on
+  user sign-in yet (device enrollment and device uploads are rate-limited).
 - Auth events (login/failed login) are logged, not audited (audit is org-scoped for now).
 - Dependency versions are lower-bounded, not locked; add a lock file before any release.
 - Email verification, password reset and invitations are not implemented (members are added by

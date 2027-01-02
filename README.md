@@ -2,114 +2,216 @@
 
 > Discover Everything. Understand Every Risk. Protect Every Data Asset.
 
-Hybrid enterprise data & AI security platform, built in two tracks on one architecture:
+Hybrid enterprise data and AI security platform, built in two tracks on one architecture:
 
-1. **AI exposure on devices (first):** which AI tools and MCP servers on a laptop can reach which
-   folders, and which credentials and confidential files sit in them.
-2. **Company data (next):** sensitive data in clouds and data stores (AWS S3 and IAM first) and who
-   or what can reach it, including AI agents with cloud roles.
+1. **AI exposure on devices:** which AI tools and MCP servers on a laptop can reach which folders,
+   and which credentials and confidential files sit in them.
+2. **Company data in the cloud:** AWS settings that expose data, and who can reach it (S3 and IAM
+   first, plus RDS, KMS and CloudTrail).
 
-SaaS control plane + collectors (a device agent first, cloud scanners next). See
-[`docs/product/architecture-two-tracks.md`](docs/product/architecture-two-tracks.md); this repo is
-built milestone by milestone.
+## Index
 
-## Status: Sprint 1, Milestone 1 (backend foundation)
+- [Status](#status)
+- [How it works](#how-it-works)
+- [Quick start](#quick-start)
+- [Connect a Mac](#connect-a-mac)
+- [Connect an AWS account](#connect-an-aws-account)
+- [What it finds](#what-it-finds)
+- [What leaves your computer](#what-leaves-your-computer)
+- [Tenant isolation](#tenant-isolation)
+- [Development](#development)
+- [Repository layout](#repository-layout)
+- [Documentation](#documentation)
 
-| Sprint 1 item | State |
-|---|---|
-| Monorepo structure | done |
-| FastAPI backend + `/health`, `/v1/health` | done, tested |
-| PostgreSQL + Alembic (clean-DB upgrade/downgrade/upgrade verified) | done, tested |
-| Org / user / membership / audit models | done |
-| Auth foundation (Argon2id + short-lived JWT) | done, tested |
-| Org-scoped authorization + roles + **PostgreSQL RLS** | done, tested |
-| Synthetic seed data (`is_synthetic` flag in the data layer) | done |
-| CI (ruff, bandit, pytest on real Postgres) | done; passing on GitHub |
-| Docker Compose / Dockerfiles, `make up` (full stack with dashboard, cloud worker, demo seed) | written; compose config checked in CI (`scripts/dev-check.sh`); **not yet run end to end** (authored where Docker was unavailable) |
-| Device enrollment, device login, shared exposure tables (M1 backend) | done, tested |
-| macOS device agent: enroll, Keychain key, heartbeats, LaunchAgent (M2, `data-plane/agent`) | done, tested; builds unsigned |
-| Dashboard: login, organization switcher, Devices page (`frontend/`) | done, tested |
-| AI tool discovery for Claude Desktop, Cursor, Claude Code, including Cursor's opened folders (M3) | done, tested |
-| Secret scanner, 10 rule types, fingerprints only (M4) | done, tested |
-| Findings upload API and token replay protection (M5 backend) | done, tested |
-| Fake Mac home folder with planted fake secrets (M6 fixtures, `synthetic-environment/device`) | done, tested |
-| Agent `discover` and `scan` commands, scan every 6 hours, findings uploader (M5 agent) | done, tested |
-| "What your AI can reach" pages and their read API (M5) | done, tested |
-| AI risk rules AI-001 to AI-004, run after each upload, shown as Risks on the device page | done, tested |
-| End-to-end run on the fake home folder | 30 of 30 secrets and documents, 9 of 9 folders, no false alarms |
-| Validation on a real test Mac (M6) | **next** |
+## Status
 
-## Run it locally
+Early development. "Built" means the code is merged. The last column says whether
+it has also run for real, outside CI and the made-up test data. The [roadmap](docs/roadmap.md)
+has the detail.
+
+| Area | State | Run for real |
+|---|---|---|
+| API: sign-in, organizations, roles, tenant isolation, audit log | Built | Yes, on a Mac |
+| Device agent: enroll, heartbeats, AI tool discovery, secret scan | Built | Yes, on a Mac |
+| Cards, ID documents, PDF/Word/Excel, photos | Built | No |
+| On-device AI checks (Apple's model, needs macOS 26) | Built and compiled, answers not checked yet | No |
+| MCP proxy: log, redact or block secrets in AI tool calls | Built | Yes, on a Mac |
+| Dashboard: devices, what AI can reach, risks, AI activity | Built | Partly |
+| Fixes: guided steps, fix queue, verified by the next scan | Built | No |
+| AWS scanner, effective access for S3, scheduled scans, Cloud pages | Built | No, simulated account only |
+| `make up` local stack | Built | No, not yet run end to end |
+| Agent as a background service, Mac installer | Built, unsigned | No |
+| Windows and Linux agents | Built, unsigned | Linux test scan passes; Windows in CI only |
+| Wider DLP, cloud content scanning, customer-hosted data plane | Not started | |
+
+## How it works
+
+```mermaid
+flowchart LR
+  agent["Device agent and MCP proxy<br/>(on each laptop, Go)"] -->|findings and events| api["Control plane API<br/>(FastAPI)"]
+  ui["Dashboard<br/>(Next.js)"] --> api
+  api --> db[("PostgreSQL<br/>row-level security")]
+  worker["AWS scan worker"] --> db
+  worker -->|read only| aws[("Your AWS account")]
+```
+
+## Quick start
 
 Needs Docker Desktop (macOS, Windows) or Docker Engine with the Compose plugin (Linux).
 
 ```bash
-cp .env.example .env          # dev-only placeholder values; make up refuses to start without it
-make up                       # builds and starts everything, waits until it answers
+cp .env.example .env    # dev-only placeholder values; make up refuses to start without it
+make up                 # builds and starts everything, waits until it answers
 ```
 
-Then open **http://localhost:3000** and sign in with the demo login that `make up` prints
-(`owner@synthetic.example` / `synthetic-demo-password`, a labeled SYNTHETIC organization).
+Open **http://localhost:3000** and sign in with the demo login:
+`owner@synthetic.example` / `synthetic-demo-password`. `analyst@` and `viewer@synthetic.example`
+use the same password. These are made-up accounts for local development only.
 
-`make up` starts PostgreSQL, Redis, the API (migrations first), the AWS scan worker and the
-dashboard, waits for the API's health check and the dashboard to answer, then loads the demo
-organization. Every port binds to 127.0.0.1 only: dashboard 3000, API 8000 (docs at
-http://localhost:8000/v1/docs), PostgreSQL 5432, Redis 6379. Code changes reload by themselves.
+The demo organization starts with no devices or cloud accounts. Add them with the next two
+sections.
 
 | Command | What it does |
 |---|---|
-| `make doctor` | Checks Docker, Compose, `.env` (and settings it lacks) and ports 3000/8000/5432/6379; prints exactly what to fix. |
-| `make logs` | Follows every service's logs (`make logs s=backend` for one). |
-| `make down` | Stops the stack and keeps the data. |
-| `make reset` | Stops the stack and deletes the local database, after a y/N question. |
-| `make seed` | Loads the demo organization again (idempotent). |
+| `make doctor` | Checks Docker, Compose, `.env` and ports 3000, 8000, 5432 and 6379, and says what to fix |
+| `make logs` | Follows every service's logs (`make logs s=backend` for one) |
+| `make down` | Stops the stack and keeps the data |
+| `make reset` | Stops the stack and deletes the local database, after asking |
+| `make seed` | Loads the demo organization again |
 
-**AWS scans.** The cloud worker uses your own AWS profile, read-only and never copied: when
-`~/.aws` exists, `make up` adds `docker-compose.aws.yml`, which mounts it read-only into the
-worker and the API (its Verify button assumes the role), and passes `AWS_PROFILE` and `AWS_REGION` from your shell
-(`AWS_PROFILE=scanner make up`). Never put AWS keys in `.env`. With SSO, run `aws sso login` on
-your computer when the login expires. Compose can't mount a folder only if it exists, which is
-why this is a separate file; by hand:
-`docker compose -f docker-compose.yml -f docker-compose.aws.yml up -d`. Your own
-`docker-compose.override.yml`, if you make one, is added too.
+Every port binds to 127.0.0.1 only. API docs are at http://localhost:8000/v1/docs. Code changes
+reload by themselves.
 
-Without Docker (needs local PostgreSQL 16 with a superuser matching `.env`, and optionally Redis):
+## Connect a Mac
+
+1. In the dashboard, as an owner or admin, open **Devices** and choose **Add device**. Copy the
+   one-time token.
+2. Build and enroll the agent (Intel Macs use the `-amd64` file):
 
 ```bash
-cd backend && pip install -e ".[dev]"
-cd ..
-make backend-dev              # migrate + run API with autoreload
-make test                     # 141 backend tests, real PostgreSQL
-cd data-plane/agent && make test   # Go agent tests
-cd frontend && npm ci && npm test  # dashboard tests
-make lint
+cd data-plane/agent
+make build-macos
+./dist/datashield-agent-darwin-arm64 enroll --server http://localhost:8000 --token <token>
+./dist/datashield-agent-darwin-arm64 scan --dry-run   # shows counts, sends nothing
+./dist/datashield-agent-darwin-arm64 scan             # uploads the findings
 ```
 
-Demo logins (synthetic, dev-only): `owner@` / `analyst@` / `viewer@synthetic.example`,
-password `synthetic-demo-password`.
+3. To keep it scanning every 6 hours, run `service install` with the same program. Put it in a
+   lasting place first.
 
-## How tenant isolation works (read `docs/security-model.md`)
+| Command | What it does |
+|---|---|
+| `discover` | Lists the AI tools and the folders they can reach. Sends nothing |
+| `scan` | Scans those folders and uploads the result |
+| `status` | Shows whether the server accepts this device |
+| `service install` | Starts the agent at login |
+| `mcp install --tool <tool> --all` | Routes the tool's local MCP servers through the proxy |
+| `fix list` | Lists the fixes for this computer's AI tool settings |
 
-1. The API connects as `datashield_app`: not a superuser, **no BYPASSRLS**.
-2. Each request is one transaction. After verifying the JWT and the caller's **membership**, the
-   server sets `app.current_user_id` / `app.current_org_id` with `set_config(..., is_local => true)`.
-3. RLS policies on every tenant table filter on those settings. A client-supplied org id is only a
-   *request*; non-members get `404`.
-4. `audit_logs` is append-only (trigger + no UPDATE/DELETE grants).
+The proxy only logs by default; `redact` and `block` are settings. See the
+[agent guide](data-plane/agent/README.md) for every option, including Windows and Linux.
+
+## Connect an AWS account
+
+1. Set `AWS_SCANNER_PRINCIPAL_ARN` in `.env` to the ARN of the identity DataShield scans with.
+   The placeholder value makes the first scan fail.
+2. Start with that AWS profile: `AWS_PROFILE=scanner make up`.
+3. On the **Cloud** page, choose **Connect AWS account**, create the read-only role from the policy
+   or CloudFormation template shown, paste its ARN, then **Verify** and **Scan now**.
+
+Never put AWS keys in `.env`. When `~/.aws` exists, `make up` mounts it read-only into the API and
+the scan worker. With SSO, run `aws sso login` on your computer when the login expires. Without
+`make`, add `-f docker-compose.aws.yml` to your `docker compose` command.
+
+## What it finds
+
+**Secrets and sensitive files** in the folders AI tools can reach: API keys, passwords, private
+keys, card numbers, Aadhaar, PAN and passport numbers.
+
+**AI tool risks** (Claude Desktop, Cursor, Claude Code):
+
+| Rule | Risk |
+|---|---|
+| AI-001 | Secret reachable by an AI tool |
+| AI-002 | AI tool can read your whole home folder |
+| AI-003 | AI tool can change a folder that holds secrets |
+| AI-004 | Secret reachable by an AI tool that can send data out |
+| AI-005 | Secret sent to an AI tool that can send data out |
+| AI-006 | Secret blocked before reaching an AI tool |
+
+**AWS risks:** 19 rules across S3, IAM, RDS, KMS and CloudTrail.
+
+## What leaves your computer
+
+- **Never sent:** secret values, the lines they are on, file contents, and the arguments,
+  environment variables, headers or URL paths in AI tool settings.
+- **Sent:** AI tool and server names, the program or host each server runs, **real folder and file
+  paths** (which can include your user name and project names), line numbers, rule ids, severity
+  and a keyed fingerprint of each secret.
+- Explanations use built-in wording. If you set `EXPLAIN_PROVIDER=anthropic`, a hosted model
+  receives finding details only, never file text, values, file names or paths.
+- The AWS scanner is read-only. DataShield never changes your AWS account.
+
+## Tenant isolation
+
+Details in the [security model](docs/security-model.md).
+
+1. The API connects as `datashield_app`: not a superuser, and it cannot bypass row-level security.
+2. Each request is one transaction. After checking the token and the caller's membership, the
+   server sets the current user and organization for that transaction only.
+3. Row-level security policies on every tenant table filter on those settings. An organization id
+   from the client is only a request; non-members get `404`.
+4. `audit_logs` is append-only.
+
+## Development
+
+Without Docker you need PostgreSQL 16 with a superuser matching `.env`, and optionally Redis.
+
+```bash
+cd backend && pip install -e ".[dev]" && cd ..
+make backend-dev                          # migrate and run the API with autoreload
+make cloud-worker                         # run the AWS scan worker
+make test                                 # backend tests, real PostgreSQL
+make lint                                 # Ruff and Bandit
+cd data-plane/agent && make test          # agent tests
+cd ../../frontend && npm ci && npm test   # dashboard tests
+```
+
+CI runs the backend, local stack, dashboard and agent checks (macOS, Linux, Windows) on every pull
+request and on pushes to `main` and `develop`.
+
+## Repository layout
+
+| Path | What it holds |
+|---|---|
+| `backend/` | Control plane API, risk rules, AWS scanner |
+| `frontend/` | Dashboard ([guide](frontend/README.md)) |
+| `data-plane/agent/` | Device agent and MCP proxy ([guide](data-plane/agent/README.md)) |
+| `synthetic-environment/` | Made-up Mac home folder and AWS account for tests |
+| `infrastructure/` | Dockerfiles; AWS and Terraform are placeholders |
+| `docs/` | Design, contracts and product documents |
+| `scripts/` | Local stack checks |
+| `workers/`, `ml/` | Placeholders for later phases |
+| `.github/workflows/` | CI |
 
 ## Documentation
 
-- [System design and bottlenecks: the full design doc, with M1/M2 designs and diagrams](docs/product/system-design-and-bottlenecks.md)
-- [Run DataShield on your Mac (backend, dashboard, agent) and the M6 check](docs/product/system-design-and-bottlenecks.md#run-datashield-on-your-mac-m6-check)
-- [Two-track architecture (current direction)](docs/product/architecture-two-tracks.md)
-- [AI device exposure feature specification (MVP)](docs/product/features/ai-device-exposure.md)
-- [Technical implementation blueprint](docs/product/technical-blueprint.md)
-- [Cloud discovery feature specification](docs/product/features/cloud-discovery.md)
-- [Product decisions and chat summary](docs/product/chat-summary.md)
-- [Security model](docs/security-model.md)
+**Start here**
+
+- [System design and bottlenecks](docs/product/system-design-and-bottlenecks.md)
+- [Run DataShield on your Mac](docs/product/system-design-and-bottlenecks.md#run-datashield-on-your-mac-m6-check)
+- [Two-track architecture](docs/product/architecture-two-tracks.md)
 - [Development roadmap](docs/roadmap.md)
+- [Security model](docs/security-model.md)
 
-## Layout
+**Features and contracts**
 
-`backend/` control-plane API · `frontend/` (dashboard) · `data-plane/` (device agent in `data-plane/agent`) · `workers/`, `ml/` (later phases) ·
-`infrastructure/` · `synthetic-environment/` · `docs/` · `.github/workflows/`
+- [AI device exposure](docs/product/features/ai-device-exposure.md)
+- [Cloud discovery](docs/product/features/cloud-discovery.md) and [AWS scanner v1](docs/product/features/aws-scanner-v1.md)
+- [Wave 2](docs/product/features/wave-2-contract.md) and [wave 3](docs/product/features/wave-3-contract.md)
+- [Device findings upload](docs/contracts/device-findings-v1.md) and [MCP events upload](docs/contracts/device-mcp-events-v1.md)
+
+**Background**
+
+- [Technical blueprint](docs/product/technical-blueprint.md)
+- [Product decisions and chat summary](docs/product/chat-summary.md)

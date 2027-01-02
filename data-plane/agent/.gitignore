@@ -1,2 +1,7 @@
 dist/
 *.test
+# Built programs and Swift build folders
+/datashield-agent
+/datashield-ml
+/datashield-vision
+.build/
