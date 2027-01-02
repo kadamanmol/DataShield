@@ -19,33 +19,62 @@ i { font-style: normal; display: block; } svg { flex: none; display: block; }
 h1, h2, h3, p, ol, ul, dl, dd { margin: 0; } code { font-family: inherit; overflow-wrap: anywhere; }
 button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible, [tabindex]:focus-visible { outline: 2px solid #F3C6F0; outline-offset: 2px; }
 .nv:hover { background: rgba(255,225,255,.08); color: #fff; }
-.pill { border: 1px solid rgba(255,230,255,.42); border-radius: 999px; padding: 8px 15px; font-size: 13.5px; font-weight: 500; white-space: nowrap; }
+.pill { min-height: 32px; border: 1px solid rgba(255,230,255,.42); border-radius: 999px; padding: 7px 15px; font-size: 13.5px; font-weight: 500; white-space: nowrap; }
 .pill:hover { background: rgba(255,225,255,.1); }
-.pill[aria-pressed="true"], .pill[aria-selected="true"] { background: linear-gradient(95deg, #EDB6E4, #B98BC4); border-color: transparent; color: #1A0E1C; font-weight: 600; }
-.btn { display: inline-block; padding: 10px 18px; border-radius: 999px; background: #E3A6DA; color: #1A0E1C; font-size: 14.5px; font-weight: 600; text-align: center; white-space: nowrap; } .btn:hover { background: #F0BEE8; color: #1A0E1C; }
-.btn[aria-disabled="true"] { background: #3A323E; color: #C9BCCB; cursor: default; }
-.btn2 { display: inline-block; padding: 6px 13px; border-radius: 999px; border: 1px solid rgba(255,230,255,.42); font-size: 13.5px; font-weight: 500; text-align: center; white-space: nowrap; } .btn2:hover { background: rgba(255,225,255,.12); }
+.pill[aria-pressed="true"] { background: linear-gradient(95deg, #EDB6E4, #B98BC4); border-color: transparent; color: #1A0E1C; font-weight: 600; }
+.btn { display: inline-block; min-height: 40px; padding: 10px 18px; border-radius: 999px; background: #E3A6DA; color: #1A0E1C; font-size: 14.5px; font-weight: 600; text-align: center; } .btn:hover { background: #F0BEE8; color: #1A0E1C; }
+.btn[aria-disabled="true"], .btn:disabled { background: #3A323E; color: #C9BCCB; cursor: default; }
+.btn2 { display: inline-block; min-height: 32px; padding: 6px 13px; border-radius: 999px; border: 1px solid rgba(255,230,255,.42); font-size: 13.5px; font-weight: 500; text-align: center; white-space: nowrap; } .btn2:hover { background: rgba(255,225,255,.12); }
+.btn2:disabled { color: #C9BCCB; border-color: rgba(255,230,255,.2); background: none; cursor: default; }
 .danger { border-color: #FFA0AE; color: #FFB3BE; }
 .card { min-width: 0; padding: 18px; border-radius: 20px; background: #0B080D; border: 1px solid rgba(255,225,255,.1); }
-.tr { border-top: 1px solid rgba(255,225,255,.1); } .tr:hover { background: #151118; }
-.field { width: 100%; padding: 11px 13px; border-radius: 12px; border: 1px solid rgba(255,230,255,.42); background: #1B171F; color: #F7EFF8; font: inherit; font-size: 15px; } .field::placeholder { color: #B5A8B8; } .field option { background: #1B171F; color: #F7EFF8; }
+.tr { border-top: 1px solid rgba(255,225,255,.1); }
+.field { width: 100%; min-height: 40px; padding: 10px 13px; border-radius: 12px; border: 1px solid rgba(255,230,255,.42); background: #1B171F; color: #F7EFF8; font: inherit; font-size: 15px; } .field::placeholder { color: #B5A8B8; } .field option { background: #1B171F; color: #F7EFF8; } .field:disabled { color: #C9BCCB; border-color: rgba(255,230,255,.2); } .field[aria-invalid="true"] { border-color: #FFA0AE; }
 .v-high { --s: #FFA0AE; } .v-medium { --s: #FFCB85; } .v-low { --s: #A9CBFF; }
 .x-open { --s: #E8DCE9; } .x-in_progress { --s: #FFCB85; } .x-fixed_pending_verify { --s: #D9C3FF; } .x-verified { --s: #8EE0B4; } .x-dismissed { --s: #BDB0BF; }
 .tag { display: inline-flex; align-items: center; gap: 6px; color: var(--s); font-size: 13.5px; font-weight: 600; white-space: nowrap; }
+.chip { display: inline-block; padding: 1px 8px; border-radius: 999px; border: 1px solid rgba(169,203,255,.6); color: #C4DBFF; font-size: 12px; font-weight: 600; line-height: 1.5; white-space: nowrap; }
+.syn { border-color: #FFCB85; color: #FFCB85; }
 .mut { color: #C9BCCB; }
+.lnk { min-height: 32px; font-weight: 600; text-decoration: underline; text-decoration-color: rgba(243,198,240,.5); text-underline-offset: 3px; } .lnk:hover { text-decoration-color: #F3C6F0; }
 .hid { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.scroll { overflow-x: auto; margin: 0 -18px; padding: 0 18px; }
-@media (max-width: 1320px) and (min-width: 861px) { .side { width: 64px !important; padding: 18px 10px !important; } .side .lbl { display: none; } }
-@media (max-width: 860px) { .page { padding: 0 !important; } .frame { flex-direction: column; border-radius: 0 !important; } .side { width: auto !important; gap: 14px !important; } .side nav { flex-direction: row !important; flex-wrap: wrap; } .cols { grid-template-columns: minmax(0,1fr) !important; } .cols > * { grid-column: 1 !important; grid-row: auto !important; } .wide { display: none !important; } }
+.code { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: 12px; background: #221C26; } .code code { flex: 1; min-width: 0; padding-top: 6px; font-size: 13px; line-height: 1.42; user-select: all; } .code .btn2 { flex: none; max-width: 45%; white-space: normal; }
+.main { flex: 1; min-width: 0; container: main / inline-size; display: flex; flex-direction: column; gap: 14px; }
+/* a table that turns each row into a card when its own box is narrow */
+.tw { container: tb / inline-size; }
+.rw { display: grid; column-gap: 14px; align-items: center; padding: 11px 0; border-top: 1px solid rgba(255,225,255,.1); font-size: 14px; line-height: 1.34; } .rw:hover { background: #151118; }
+.hd { display: grid; column-gap: 14px; align-items: center; padding: 8px 0; font-size: 13px; color: #C9BCCB; }
+.rw > *, .hd > * { min-width: 0; } .any { overflow-wrap: anywhere; }
+.sub { display: block; font-size: 13px; font-weight: 400; color: #C9BCCB; }
+@container tb (max-width: 879px) {
+  .hd { display: none !important; }
+  .rw { grid-template-columns: repeat(4, minmax(0,1fr)) !important; gap: 12px 16px; align-items: start; padding: 16px 0; }
+  .rw > .w2 { grid-column: span 2; }
+  .rw > [data-l]::before { content: attr(data-l); display: block; flex-basis: 100%; font-size: 12.5px; font-weight: 400; line-height: 1.5; color: #C9BCCB; }
+  .rw > .tag { display: flex; flex-wrap: wrap; row-gap: 0; white-space: normal; }
+}
+@container tb (max-width: 599px) { .rw { grid-template-columns: repeat(2, minmax(0,1fr)) !important; } }
+@container main (max-width: 959px) { .cols { grid-template-columns: minmax(0,1fr) !important; } .c4 { grid-template-columns: repeat(2, minmax(0,1fr)) !important; } .wide { display: none !important; } }
+@container main (max-width: 519px) { .c4 { grid-template-columns: minmax(0,1fr) !important; } .c4.sm { grid-template-columns: repeat(2, minmax(0,1fr)) !important; gap: 10px !important; } .c4.sm > .card { padding: 14px; } }
+.acct { position: sticky; bottom: 14px; z-index: 5; background: #0B080D; }
+.pop { position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 30; width: 268px; padding: 14px; border-radius: 16px; background: #1F1923; border: 1px solid rgba(255,225,255,.28); box-shadow: 0 18px 44px rgba(0,0,0,.55); }
+.org { width: 100%; min-height: 44px; padding: 8px; border-radius: 12px; } .org:hover { background: rgba(255,225,255,.08); }
+.orow { width: 100%; min-height: 44px; padding: 8px 10px; border-radius: 11px; } .orow:hover { background: rgba(255,225,255,.1); } .orow[aria-pressed="true"] { background: #3A2740; }
+.bar { height: 8px; border-radius: 4px; background: #2C2531; overflow: hidden; }
+.skel { border-radius: 20px; background: #17121A; border: 1px solid rgba(255,225,255,.08); }
+.gear { display: none; }
+@media (max-width: 1320px) and (min-width: 861px) { .side { width: 64px !important; padding: 18px 10px !important; } .side .lbl { display: none; } .gear { display: block; margin: 0 auto; } }
+@media (max-width: 860px) { .page { padding: 0 !important; } .frame { flex-direction: column; border-radius: 0 !important; } .side { width: auto !important; gap: 12px !important; } .side nav { flex-direction: row !important; flex-wrap: wrap; } .side nav .nv { padding: 9px 11px !important; gap: 8px !important; } .acct { position: static; } .pop { position: static; width: auto; } .main { flex: none; width: 100%; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
-.fx { display: grid; grid-template-columns: 178px 82px minmax(0,1.3fr) minmax(0,1.5fr) minmax(0,1.05fr) 108px; column-gap: 14px; align-items: center; min-width: 940px; }
+.fx { grid-template-columns: 172px 80px minmax(0,1.3fr) minmax(0,1.5fr) minmax(0,1.05fr) 104px; }
 .cnt { transition: border-color .2s; } .cnt:hover { border-color: rgba(243,198,240,.6); } .cnt[aria-pressed="true"] { border-color: #F3C6F0; background: #3A2740; }
-.lnk { font-weight: 600; text-decoration: underline; text-decoration-color: rgba(243,198,240,.5); text-underline-offset: 3px; } .lnk:hover { text-decoration-color: #F3C6F0; }
+.c5 { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 14px; }
+@container main (max-width: 899px) { .c5 { grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 10px; } .cnt { padding: 14px; } }
 </style>
 </helmet>
 <div class="page" style="min-height: max(900px, 100vh); padding: 20px; display: flex; background: radial-gradient(50% 60% at 0% 45%, #3A1F3C 0%, rgba(58,31,60,0) 100%), radial-gradient(45% 60% at 100% 60%, #2C1830 0%, rgba(44,24,48,0) 100%), #08050A">
   <div class="frame" style="flex: 1; min-width: 0; display: flex; gap: 14px; padding: 14px; border-radius: 30px; background: linear-gradient(150deg, #57495A, #3B303F 45%, #4A3A4D); box-shadow: 0 0 0 1px rgba(255,235,255,.12)">
-    <div class="side" style="flex: none; width: 210px; padding: 20px 14px; border-radius: 20px; background: #0B080D; display: flex; flex-direction: column; gap: 26px">
+    <div class="side" style="position: relative; flex: none; width: 210px; padding: 20px 14px 14px; border-radius: 20px; background: #0B080D; display: flex; flex-direction: column; gap: 26px">
       <div style="display: flex; align-items: center; gap: 10px; padding: 0 8px; font-size: 19px; font-weight: 600"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.8l8 3.1v5.6c0 5-3.3 8.5-8 10-4.7-1.5-8-5-8-10V5.9ZM8 12h8M12 8v8"></path></svg><span class="lbl">DataShield</span></div>
       <nav aria-label="Sections" style="display: flex; flex-direction: column; gap: 4px; color: #D3C8D5">
         <a class="nv" href="Overview.dc.html" title="Overview" aria-label="Overview" style="display: flex; align-items: center; gap: 12px; padding: 11px 12px; border-radius: 12px; font-size: 15px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h7v7H4ZM13 4h7v4h-7ZM13 11h7v9h-7ZM4 14h7v6H4Z"></path></svg><span class="lbl">Overview</span></a>
@@ -56,73 +85,111 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
         <a class="nv" href="Cloud.dc.html" title="Cloud" aria-label="Cloud" style="display: flex; align-items: center; gap: 12px; padding: 11px 12px; border-radius: 12px; font-size: 15px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18.5a4.2 4.2 0 0 1-.4-8.4 5.8 5.8 0 0 1 11-.6 4.5 4.5 0 0 1-.4 9Z"></path></svg><span class="lbl">Cloud</span></a>
         <a class="nv" href="Activity.dc.html" title="Activity" aria-label="Activity" style="display: flex; align-items: center; gap: 12px; padding: 11px 12px; border-radius: 12px; font-size: 15px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"></path></svg><span class="lbl">Activity</span></a>
       </nav>
-      <div style="margin-top: auto; padding: 0 8px; font-size: 13px; line-height: 1.5; color: #BDB0BF"><span class="lbl"><strong style="display: block; font-size: 14.5px; font-weight: 600; color: #F7EFF8">Northmere Logistics</strong>24 laptops, 3 AI tools<br>Last scan today, 09:40</span></div>
+      <div class="acct" onKeyDown="{{ sh.keys }}" style="margin-top: auto; font-size: 13px; line-height: 1.5; color: #C9BCCB">
+        <sc-if value="{{ sh.open }}" hint-placeholder-val="{{ false }}"><div class="pop" role="group" aria-label="Organization and account">
+          <p style="padding: 0 10px 6px; font-size: 13px">Organization</p>
+          <sc-for list="{{ sh.orgs }}" as="o" hint-placeholder-count="2"><button class="orow" type="button" aria-pressed="{{ o.on }}" onClick="{{ o.pick }}"><span style="display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; font-size: 14.5px; font-weight: 600; color: #F7EFF8">{{ o.name }}<sc-if value="{{ o.synth }}" hint-placeholder-val="{{ false }}"><span class="chip syn" title="Test data, not a real organization">Synthetic</span></sc-if></span><span>{{ o.role }}</span></button></sc-for>
+          <div style="margin-top: 10px; padding: 10px 10px 0; border-top: 1px solid rgba(255,225,255,.18)"><p class="any">Signed in as {{ sh.email }}</p><a class="btn2" href="SignIn.dc.html" style="margin-top: 9px">Sign out</a></div>
+        </div></sc-if>
+        <button class="org" type="button" aria-expanded="{{ sh.expanded }}" aria-label="Organization and account: {{ sh.name }}. {{ sh.role }}" title="Organization and account" onClick="{{ sh.toggle }}"><span class="gear"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V6l8-3v17M12 9l8 2v9M2.5 20h19M7.5 9.5v.1M7.5 13v.1M7.5 16.5v.1M16 14v.1M16 17v.1"></path></svg></span><span class="lbl"><span style="display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 14.5px; font-weight: 600; color: #F7EFF8">{{ sh.name }}<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5-5 5 5M7 14l5 5 5-5"></path></svg></span>{{ sh.role }}<br>{{ sh.stats }}<br>{{ sh.scan }}<sc-if value="{{ sh.synth }}" hint-placeholder-val="{{ false }}"><span class="chip syn" title="Test data, not a real organization" style="display: table; margin-top: 4px">Synthetic</span></sc-if></span></button>
+      </div>
     </div>
-    <main style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px">
+    <main class="main">
       <header style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 4px 4px 2px"><h1 style="font-size: 30px; line-height: 1.15; font-weight: 500">Fixes</h1><p style="margin: 0 auto 0 4px; font-size: 15px; color: #E4DAE5">Every finding someone has started to fix</p><span style="padding: 7px 13px; border-radius: 999px; border: 1px dashed #D9C5DB; font-size: 13px">Sample data</span></header>
-      <div class="cols" role="group" aria-label="Filter by state" style="display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 14px">
+      <sc-if value="{{ s.partial }}" hint-placeholder-val="{{ false }}"><div role="alert" class="card" style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding: 12px 18px; border-color: #FFCB85; font-size: 14.5px; line-height: 1.42"><span class="v-medium" style="color: var(--s)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.8 21.2 12 12 21.2 2.8 12ZM12 8.3v4.4M12 15.6v.1"></path></svg></span><p style="flex: 1 1 260px">{{ s.partText }}</p><button class="btn2" type="button" onClick="{{ s.retry }}">Try again</button></div></sc-if>
+      <sc-if value="{{ s.loading }}" hint-placeholder-val="{{ false }}">
+        <section class="card" role="status" style="padding: 22px 24px"><p style="font-size: 16px; font-weight: 600">{{ s.loadText }}</p><div class="bar" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ s.now }}" style="margin-top: 12px; max-width: 420px"><i style="width: {{ s.now }}%; height: 8px; border-radius: 4px; background: #E3A6DA"></i></div><sc-if value="{{ s.perLap }}" hint-placeholder-val="{{ false }}"><p class="mut" style="margin-top: 10px; font-size: 14px">Each laptop is loaded on its own, so one that fails doesn’t hold up the rest.</p></sc-if></section>
+        <div aria-hidden="true" class="cols" style="display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 14px"><div class="skel" style="height: 128px"></div><div class="skel" style="height: 128px"></div><div class="skel" style="height: 128px"></div></div>
+        <div aria-hidden="true" class="skel" style="flex: 1; min-height: 240px"></div>
+      </sc-if>
+      <sc-if value="{{ s.bad }}" hint-placeholder-val="{{ false }}">
+        <section class="card" role="status" style="flex: 1; min-height: 360px; padding: 32px 24px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center">
+          <h2 style="font-size: 24px; line-height: 1.2; font-weight: 600">{{ s.title }}</h2><p style="margin-top: 9px; max-width: 520px; font-size: 15.5px; line-height: 1.48; color: #E4DAE5">{{ s.text }}</p>
+          <sc-if value="{{ s.hasSteps }}" hint-placeholder-val="{{ false }}"><ol style="margin-top: 20px; max-width: 580px; padding-left: 22px; text-align: left; display: flex; flex-direction: column; gap: 9px; font-size: 14.5px; line-height: 1.48"><sc-for list="{{ s.steps }}" as="t" hint-placeholder-count="3"><li class="any">{{ t.text }}</li></sc-for></ol></sc-if>
+          <div style="margin-top: 20px; display: flex; flex-wrap: wrap; justify-content: center; gap: 10px">
+            <sc-if value="{{ s.canRetry }}" hint-placeholder-val="{{ false }}"><button class="btn" type="button" onClick="{{ s.retry }}">Try again</button></sc-if>
+            <sc-if value="{{ s.signIn }}" hint-placeholder-val="{{ false }}"><a class="btn" href="SignIn.dc.html">Sign in again</a></sc-if>
+            <sc-if value="{{ s.pickOrg }}" hint-placeholder-val="{{ false }}"><button class="btn" type="button" onClick="{{ s.menu }}">Choose another organization</button></sc-if>
+            <sc-if value="{{ s.goDevices }}" hint-placeholder-val="{{ false }}"><a class="btn" href="Devices.dc.html">Go to Devices</a></sc-if>
+          </div>
+        </section>
+      </sc-if>
+      <sc-if value="{{ s.ok }}" hint-placeholder-val="{{ true }}">
+      <div class="c5" role="group" aria-label="Filter by state">
         <sc-for list="{{ counts }}" as="c" hint-placeholder-count="5"><button class="card cnt" type="button" aria-pressed="{{ c.on }}" aria-label="{{ c.aria }}" onClick="{{ c.pick }}"><span class="{{ c.cls }}" style="display: flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 600; color: var(--s)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ c.icon }}"></path></svg>{{ c.label }}</span><span style="display: block; margin-top: 9px; font-size: 32px; line-height: 1; font-weight: 600">{{ c.n }}</span><span class="mut" style="display: block; margin-top: 9px; font-size: 13px">{{ c.split }}</span></button></sc-for>
       </div>
       <section class="card" aria-label="Fix queue" style="flex: 1">
         <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; padding-bottom: 14px">
           <div role="group" aria-label="Where" style="display: flex; flex-wrap: wrap; gap: 6px"><sc-for list="{{ places }}" as="p" hint-placeholder-count="3"><button class="pill" type="button" aria-pressed="{{ p.on }}" onClick="{{ p.pick }}">{{ p.label }}</button></sc-for></div>
           <button class="pill" type="button" aria-pressed="{{ mine }}" onClick="{{ toggleMine }}">Assigned to me</button>
-          <p class="mut" style="margin-left: auto; font-size: 13.5px">{{ shownText }}</p>
+          <p class="mut" role="status" style="margin-left: auto; font-size: 13.5px">{{ shownText }}</p>
         </div>
         <sc-if value="{{ empty }}" hint-placeholder-val="{{ false }}"><div class="tr" style="padding: 44px 0; text-align: center"><p style="font-size: 16px; font-weight: 600">No fixes match these filters</p><button class="btn2" type="button" onClick="{{ clear }}" style="margin-top: 12px">Clear filters</button></div></sc-if>
         <sc-if value="{{ any }}" hint-placeholder-val="{{ true }}">
-          <div class="scroll"><div role="table" aria-label="Fixes">
-            <div role="row" class="fx mut" style="padding: 8px 0; font-size: 13px"><span role="columnheader">State</span><span role="columnheader">Severity</span><span role="columnheader">Finding</span><span role="columnheader">Where</span><span role="columnheader">Assigned to</span><span role="columnheader">Updated</span></div>
+          <div class="tw"><div role="table" aria-label="Fixes">
+            <div role="row" class="hd fx"><span role="columnheader">State</span><span role="columnheader">Severity</span><span role="columnheader">Finding</span><span role="columnheader">Where</span><span role="columnheader">Assigned to</span><span role="columnheader">Updated</span></div>
             <sc-for list="{{ rows }}" as="r" hint-placeholder-count="10">
-              <div role="row" class="fx tr" style="padding: 11px 0; font-size: 14px; line-height: 1.34">
-                <span role="cell"><span class="tag {{ r.stCls }}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ r.stIcon }}"></path></svg>{{ r.stLabel }}</span><span class="mut" style="display: block; font-size: 13px">{{ r.reasonText }}</span></span>
-                <span role="cell" class="tag {{ r.sevCls }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ r.sevIcon }}"></path></svg>{{ r.sevLabel }}</span>
-                <span role="cell" style="min-width: 0"><button class="lnk" type="button" aria-label="{{ r.openAria }}" onClick="{{ r.open }}">{{ r.title }}</button><span class="mut" style="display: block; font-size: 13px">{{ r.ruleText }}</span><sc-if value="{{ r.hasNote }}" hint-placeholder-val="{{ false }}"><span style="display: block; margin-top: 2px; font-size: 13px; color: #E4DAE5; overflow-wrap: anywhere">{{ r.note }}</span></sc-if></span>
-                <span role="cell" style="min-width: 0; overflow-wrap: anywhere">{{ r.where }}<span class="mut" style="display: block; font-size: 13px">{{ r.spot }}</span></span>
-                <span role="cell" style="min-width: 0; font-size: 13.5px; overflow-wrap: anywhere">{{ r.who }}</span>
-                <span role="cell" class="mut" style="font-size: 13.5px">{{ r.up }}</span>
+              <div role="row" class="rw fx">
+                <span role="cell" data-l="State"><span class="tag {{ r.stCls }}" style="white-space: normal"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ r.stIcon }}"></path></svg>{{ r.stLabel }}</span><span class="sub">{{ r.reasonText }}</span></span>
+                <span role="cell" data-l="Severity" class="tag {{ r.sevCls }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ r.sevIcon }}"></path></svg>{{ r.sevLabel }}</span>
+                <span role="cell" data-l="Finding" class="w2"><button class="lnk" type="button" aria-label="{{ r.openAria }}" onClick="{{ r.open }}">{{ r.title }}</button><span class="sub">{{ r.ruleText }}</span><sc-if value="{{ r.hasNote }}" hint-placeholder-val="{{ false }}"><span class="any" style="display: block; margin-top: 2px; font-size: 13px; color: #E4DAE5">{{ r.fixNote }}</span></sc-if></span>
+                <span role="cell" data-l="Where" class="any w2">{{ r.where }}<span class="sub">{{ r.spot }}</span></span>
+                <span role="cell" data-l="Assigned to" class="any" style="font-size: 13.5px">{{ r.who }}</span>
+                <span role="cell" data-l="Updated" class="mut" style="font-size: 13.5px">{{ r.up }}</span>
               </div>
             </sc-for>
           </div></div>
           <sc-if value="{{ more }}" hint-placeholder-val="{{ true }}"><button class="btn2" type="button" onClick="{{ showAll }}" style="margin-top: 12px">{{ moreText }}</button></sc-if>
+          <sc-if value="{{ capped }}" hint-placeholder-val="{{ false }}"><div class="tr" style="margin-top: 14px; padding-top: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px"><p style="font-size: 14px; line-height: 1.45">{{ capText }}</p><sc-if value="{{ canLoad }}" hint-placeholder-val="{{ false }}"><button class="btn2" type="button" onClick="{{ load }}">Load up to 500</button></sc-if></div></sc-if>
         </sc-if>
         <p class="mut" style="margin-top: 14px; font-size: 13.5px">A fix counts as verified only when the next scan no longer finds the problem.</p>
       </section>
+      </sc-if>
     </main>
 
   </div>
 <sc-if value="{{ d.open }}" hint-placeholder-val="{{ false }}">
   <div style="position: fixed; inset: 0; z-index: 20; display: flex; justify-content: flex-end; background: rgba(8,5,10,.66)">
     <button type="button" tabIndex="-1" aria-label="Close the fix" onClick="{{ d.shut }}" style="flex: 1; cursor: default"></button>
-    <div role="dialog" aria-modal="true" aria-labelledby="fix-title" onKeyDown="{{ d.keys }}" style="width: 480px; max-width: 100%; height: 100%; overflow-y: auto; padding: 24px; background: radial-gradient(90% 30% at 50% 0%, #533158 0%, rgba(60,38,66,.5) 55%, rgba(20,15,23,0) 100%), #140F17; border-left: 1px solid rgba(255,225,255,.2); display: flex; flex-direction: column; gap: 22px; font-size: 14.5px; line-height: 1.42">
+    <div role="dialog" aria-modal="true" aria-labelledby="fix-title" onKeyDown="{{ d.keys }}" style="width: 480px; max-width: 100%; height: 100%; overflow-y: auto; overflow-x: hidden; padding: 24px; background: radial-gradient(90% 30% at 50% 0%, #533158 0%, rgba(60,38,66,.5) 55%, rgba(20,15,23,0) 100%), #140F17; border-left: 1px solid rgba(255,225,255,.2); display: flex; flex-direction: column; gap: 22px; font-size: 14.5px; line-height: 1.42">
+      <sc-if value="{{ d.asking }}" hint-placeholder-val="{{ false }}"><div role="alertdialog" aria-labelledby="ask-t" style="position: sticky; top: -8px; z-index: 2; padding: 15px 16px; border-radius: 16px; background: #3A2740; border: 1px solid #F3C6F0"><p id="ask-t" style="font-weight: 600">Discard your unsaved changes?</p><div style="margin-top: 11px; display: flex; flex-wrap: wrap; gap: 9px"><button ref="{{ focusIn }}" class="btn2" type="button" onClick="{{ d.keep }}">Keep editing</button><button class="btn2 danger" type="button" onClick="{{ d.leave }}">Discard changes</button></div></div></sc-if>
       <div>
-        <div style="display: flex; align-items: center; gap: 12px"><span class="tag {{ d.sevCls }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ d.sevIcon }}"></path></svg>{{ d.sevLabel }}</span><span class="mut" style="font-size: 13.5px">{{ d.ruleText }}</span><button ref="{{ focusIn }}" class="btn2" type="button" onClick="{{ d.shut }}" style="margin-left: auto">Close</button></div>
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px"><span class="tag {{ d.sevCls }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ d.sevIcon }}"></path></svg>{{ d.sevLabel }}</span><span class="mut" style="font-size: 13.5px">{{ d.ruleText }}</span><sc-if value="{{ d.ai }}" hint-placeholder-val="{{ false }}"><span class="chip">{{ d.note }}</span></sc-if><button ref="{{ focusIn }}" class="btn2" type="button" onClick="{{ d.shut }}" style="margin-left: auto">Close</button></div>
         <h2 id="fix-title" style="margin-top: 12px; font-size: 24px; line-height: 1.16; font-weight: 600">{{ d.title }}</h2>
         <p style="margin-top: 7px; color: #E4DAE5; overflow-wrap: anywhere">{{ d.spotText }}</p>
         <p class="mut" style="margin-top: 3px; font-size: 13.5px">{{ d.detail }}</p>
       </div>
+      <sc-if value="{{ d.hasWhy }}" hint-placeholder-val="{{ false }}"><section aria-label="Why it matters"><h3 style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 9px; font-size: 16px; font-weight: 600">Why it matters <span class="chip">{{ d.whyBy }}</span></h3><p style="margin-top: 7px; color: #E4DAE5">{{ d.why }}</p></section></sc-if>
       <section aria-label="Steps">
         <h3 style="font-size: 16px; font-weight: 600">{{ d.guide }}</h3>
         <ol style="margin-top: 9px; padding-left: 21px; display: flex; flex-direction: column; gap: 7px; color: #E4DAE5"><sc-for list="{{ d.stepList }}" as="s" hint-placeholder-count="3"><li>{{ s.text }}</li></sc-for></ol>
+        <sc-if value="{{ d.hasAgent }}" hint-placeholder-val="{{ false }}">
+          <h3 style="margin-top: 18px; font-size: 16px; font-weight: 600">Let the agent do it</h3>
+          <p class="mut" style="margin-top: 5px; font-size: 13.5px">Run this in Terminal on the laptop. The agent changes only the AI tool’s settings, never a file with a secret in it, and saves a backup first; it prints how to undo the change.</p>
+          <div class="code" style="margin-top: 9px"><code>{{ d.agent }}</code><button class="btn2" type="button" aria-label="Copy agent command" onClick="{{ d.copyAgent }}">{{ d.agentLabel }}</button></div>
+        </sc-if>
         <sc-if value="{{ d.hasCmds }}" hint-placeholder-val="{{ false }}">
           <h3 style="margin-top: 18px; font-size: 16px; font-weight: 600">AWS commands</h3>
           <p style="margin-top: 5px; color: #FFCB85; font-size: 13.5px">DataShield never changes your AWS account; run these yourself.</p>
-          <sc-for list="{{ d.cmdList }}" as="c" hint-placeholder-count="1"><div style="margin-top: 9px; display: flex; align-items: flex-start; gap: 10px; padding: 11px 12px; border-radius: 12px; background: #221C26"><code style="flex: 1; min-width: 0; font-size: 13px">{{ c.text }}</code><button class="btn2" type="button" onClick="{{ c.copy }}">{{ c.label }}</button></div></sc-for>
+          <sc-for list="{{ d.cmdList }}" as="c" hint-placeholder-count="1"><div class="code" style="margin-top: 9px"><code>{{ c.text }}</code><button class="btn2" type="button" aria-label="{{ c.aria }}" onClick="{{ c.copy }}">{{ c.label }}</button></div></sc-for>
         </sc-if>
-        <p class="mut" style="margin-top: 11px; font-size: 13px">DataShield marks this fix verified when the next scan no longer finds the problem.</p>
+        <p class="mut" style="margin-top: 11px; font-size: 13px">{{ d.verify }}</p>
       </section>
       <section aria-label="Who is fixing it" style="padding-top: 20px; border-top: 1px solid rgba(255,225,255,.16); display: flex; flex-direction: column; gap: 15px">
         <h3 style="font-size: 16px; font-weight: 600">Who is fixing it</h3>
         <sc-if value="{{ d.isVerified }}" hint-placeholder-val="{{ false }}"><p class="x-verified" style="color: var(--s)">Verified: the last scan no longer found this problem.</p></sc-if>
+        <sc-if value="{{ d.readOnly }}" hint-placeholder-val="{{ false }}"><p>State: <strong style="font-weight: 600">{{ d.stateText }}</strong></p><p class="any">Assigned to: <strong style="font-weight: 600">{{ d.whoText }}</strong></p><sc-if value="{{ d.hasReason }}" hint-placeholder-val="{{ false }}"><p>Why dismissed: {{ d.reasonText }}</p></sc-if><sc-if value="{{ d.hasNote }}" hint-placeholder-val="{{ false }}"><p class="any">Note: {{ d.fixNote }}</p></sc-if><p class="mut" style="font-size: 13.5px">{{ d.lockText }}</p></sc-if>
+        <sc-if value="{{ d.edit }}" hint-placeholder-val="{{ true }}">
         <div><span id="fix-state" style="display: block; margin-bottom: 7px; font-size: 13.5px; font-weight: 600">State</span><div role="group" aria-labelledby="fix-state" style="display: flex; flex-wrap: wrap; gap: 6px"><sc-for list="{{ d.states }}" as="o" hint-placeholder-count="4"><button class="pill" type="button" aria-pressed="{{ o.on }}" onClick="{{ o.pick }}" style="padding: 7px 13px">{{ o.label }}</button></sc-for></div></div>
         <sc-if value="{{ d.isDismiss }}" hint-placeholder-val="{{ false }}">
           <div><span id="fix-reason" style="display: block; margin-bottom: 7px; font-size: 13.5px; font-weight: 600">Why dismiss it?</span><div role="group" aria-labelledby="fix-reason" style="display: flex; flex-wrap: wrap; gap: 6px"><sc-for list="{{ d.reasons }}" as="o" hint-placeholder-count="3"><button class="pill" type="button" aria-pressed="{{ o.on }}" onClick="{{ o.pick }}" style="padding: 7px 13px">{{ o.label }}</button></sc-for></div>
             <sc-if value="{{ d.missing }}" hint-placeholder-val="{{ false }}"><p role="alert" style="margin-top: 8px; color: #FFA0AE">Choose why you’re dismissing this fix.</p></sc-if>
             <p class="mut" style="margin-top: 8px; font-size: 13px">Dismissing hides the finding from the open list until someone reopens it.</p></div>
         </sc-if>
-        <div><label for="fix-who" style="display: block; margin-bottom: 7px; font-size: 13.5px; font-weight: 600">Assigned to</label><select id="fix-who" class="field" value="{{ d.whoValue }}" onChange="{{ d.onWho }}"><option value="">Nobody</option><option value="ines.holt@northmere.example">Ines Holt, me</option><option value="tom.reyes@northmere.example">Tom Reyes</option><option value="mika.sato@northmere.example">Mika Sato</option></select></div>
-        <div><label for="fix-note" style="display: block; margin-bottom: 7px; font-size: 13.5px; font-weight: 600">Note</label><textarea id="fix-note" class="field" rows="3" value="{{ d.noteValue }}" onChange="{{ d.onNote }}" style="resize: vertical; display: block"></textarea><p class="mut" style="margin-top: 6px; font-size: 13px">{{ d.noteCount }}</p></div>
+        <div><label for="fix-who" style="display: block; margin-bottom: 7px; font-size: 13.5px; font-weight: 600">Assigned to</label><select id="fix-who" class="field" disabled="{{ d.noAssign }}" value="{{ d.whoValue }}" onChange="{{ d.onWho }}"><option value="">Nobody</option><option value="ines.holt@northmere.example">Ines Holt, me</option><option value="tom.reyes@northmere.example">Tom Reyes</option><option value="mika.sato@northmere.example">Mika Sato</option></select><sc-if value="{{ d.noAssign }}" hint-placeholder-val="{{ false }}"><p class="mut" style="margin-top: 6px; font-size: 13px">Only owners and admins can assign a fix.</p></sc-if></div>
+        <div><label for="fix-note" style="display: block; margin-bottom: 7px; font-size: 13.5px; font-weight: 600">Note</label><textarea id="fix-note" class="field" rows="3" aria-invalid="{{ d.warn }}" aria-describedby="{{ d.warnId }}" value="{{ d.noteValue }}" onChange="{{ d.onNote }}" style="resize: vertical; display: block"></textarea><sc-if value="{{ d.warn }}" hint-placeholder-val="{{ false }}"><p id="note-warn" role="alert" style="margin-top: 7px; color: #FFA0AE">This looks like a password, key or card number. Take it out before you save: everyone in the organization can read notes.</p></sc-if><p id="note-count" class="mut" style="margin-top: 6px; font-size: 13px">{{ d.noteCount }}</p></div>
         <div style="display: flex; align-items: center; justify-content: flex-end; gap: 14px"><span role="status" class="mut">{{ d.savedText }}</span><button class="btn" type="button" aria-disabled="{{ d.off }}" onClick="{{ d.save }}">{{ d.saveText }}</button></div>
+        </sc-if>
       </section>
       <section aria-label="History" style="padding-top: 20px; border-top: 1px solid rgba(255,225,255,.16)">
         <h3 style="font-size: 16px; font-weight: 600">History</h3>
@@ -134,200 +201,233 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
 </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"state":{"editor":"enum","options":["ready","loading","unreachable","session expired","forbidden","not found","rate limited","empty"],"default":"ready","section":"Preview","tsType":"string"},"role":{"editor":"enum","options":["owner","admin","analyst","viewer"],"default":"owner","section":"Preview","tsType":"string"},"sample":{"editor":"enum","options":["normal","heavy"],"default":"normal","section":"Preview","tsType":"string"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
-  state = Component.app.init({ only: '', src: '', mine: false, all: false });
+  state = Component.app.init({ only: '', src: '', mine: false, shown: 11, limit: 200 });
   static app = (() => {
-    /* ---------- Sample data, shared by every app screen and the AI access screen ---------- */
+    /* ---------- Sample data, shaped like the API: only reached folders and files that hold a finding ---------- */
     const TOOLS = [
-      { id: 'cd', name: 'Claude Desktop', laptops: 18, sender: 'Slack', first: 'aws',
-        servers: [['Filesystem', 'Reads files'], ['Slack', 'Can send data out']],
-        folders: [
-          { id: 'home', path: '~/', short: 'Home folder', laptop: 'NM-004', write: false, rule: 'AI-002', files: [
-            { id: 'aws', name: '.aws/credentials', rule: 'AI-004', f: [['AWS access key', 2]] },
-            { id: 'ssh', name: '.ssh/id_ed25519', rule: 'AI-004', f: [['Private key', 1]] } ] },
-          { id: 'contracts', path: '~/Documents/Contracts', short: 'Contracts', laptop: 'NM-004', write: false, rule: 'AI-002', fixKey: 'cd:home', files: [
-            { id: 'rates', name: 'carrier-rates-2027.docx', rule: 'AI-002', fixKey: 'cd:home', f: [['Confidential document', 1]] },
-            { id: 'lease', name: 'depot-lease.pdf', rule: 'AI-002', fixKey: 'cd:home', f: [['Confidential document', 12]] } ] },
-          { id: 'payroll', path: '~/Documents/Payroll', short: 'Payroll', laptop: 'NM-007', write: false, files: [
-            { id: 'ids', name: 'staff-ids.csv', rule: 'AI-004', f: [['ID number', 2], ['ID number', 41]] },
-            { id: 'card', name: 'expenses-card.xlsx', rule: 'AI-004', f: [['Card number', 8]] } ] },
-          { id: 'downloads', path: '~/Downloads', short: 'Downloads', laptop: 'NM-004', write: false, files: [
-            { id: 'notes', name: 'meeting-notes.txt', f: [] },
-            { id: 'quote', name: 'quote-request.pdf', f: [] } ] } ] },
-      { id: 'cur', name: 'Cursor', laptops: 14, sender: 'GitHub', first: 'env',
-        servers: [['Filesystem', 'Reads and writes files'], ['GitHub', 'Can send data out']],
-        folders: [
-          { id: 'booking', path: '~/Projects/booking-api', short: 'booking-api', laptop: 'NM-016', write: true, rule: 'AI-003', files: [
-            { id: 'env', name: '.env', rule: 'AI-004', f: [['AWS access key', 4], ['Password', 9]] },
-            { id: 'pem', name: 'deploy/server.pem', rule: 'AI-004', f: [['Private key', 1]] },
-            { id: 'routes', name: 'src/routes.ts', f: [] } ] },
-          { id: 'tracking', path: '~/Projects/tracking-web', short: 'tracking-web', laptop: 'NM-019', write: true, rule: 'AI-003', files: [
-            { id: 'local', name: '.env.local', rule: 'AI-005', f: [['API token', 3]] },
-            { id: 'pkg', name: 'package.json', f: [] } ] },
-          { id: 'infra', path: '~/Projects/infra', short: 'infra', laptop: 'NM-021', write: true, rule: 'AI-003', files: [
-            { id: 'tfvars', name: 'terraform.tfvars', rule: 'AI-004', f: [['AWS access key', 7], ['Password', 12]] },
-            { id: 'readme', name: 'README.md', f: [] } ] } ] },
-      { id: 'cc', name: 'Claude Code', laptops: 9, sender: '', first: 'env',
-        servers: [['Filesystem', 'Reads and writes files'], ['Postgres', 'Stays on the network']],
-        folders: [
-          { id: 'booking', path: '~/Projects/booking-api', short: 'booking-api', laptop: 'NM-016', write: true, rule: 'AI-003', files: [
-            { id: 'env', name: '.env', rule: 'AI-001', f: [['AWS access key', 4], ['Password', 9]] },
-            { id: 'pem', name: 'deploy/server.pem', rule: 'AI-001', f: [['Private key', 1]] },
-            { id: 'routes', name: 'src/routes.ts', f: [] } ] },
-          { id: 'planner', path: '~/Projects/route-planner', short: 'route-planner', laptop: 'NM-009', write: true, rule: 'AI-003', files: [
-            { id: 'secrets', name: 'config/secrets.yml', rule: 'AI-006', f: [['API token', 5]] },
-            { id: 'plan', name: 'src/planner.py', f: [] } ] },
-          { id: 'reports', path: '~/Projects/reports', short: 'reports', laptop: 'NM-021', write: false, files: [
-            { id: 'db', name: 'db.ini', rule: 'AI-001', f: [['Password', 6]] },
-            { id: 'sql', name: 'weekly.sql', f: [] } ] } ] }
+      { id: 'cd', tid: 'claude-desktop', name: 'Claude Desktop', laptops: 18, sender: 'Slack', first: 'aws', servers: [['Filesystem', 0], ['Slack', 1]], folders: [
+        { id: 'home', path: '~/', short: 'Home folder', laptop: 'NM-004', write: false, rule: 'AI-002', sev: 'high', files: [
+          { id: 'aws', name: '.aws/credentials', rule: 'AI-004', sev: 'high', f: [['AWS access key', 2]], why: 'ai' },
+          { id: 'ssh', name: '.ssh/id_ed25519', rule: 'AI-004', sev: 'high', f: [['Private key', 1]] } ] },
+        { id: 'contracts', path: '~/Documents/Contracts', short: 'Contracts', laptop: 'NM-004', write: false, rule: 'AI-002', sev: 'high', fixKey: 'cd:home', files: [
+          { id: 'rates', name: 'carrier-rates-2027.docx', rule: 'AI-002', sev: 'high', fixKey: 'cd:home', f: [['Confidential document', 1, 'Found by AI']] },
+          { id: 'lease', name: 'depot-lease.pdf', rule: 'AI-002', sev: 'high', fixKey: 'cd:home', f: [['Confidential document', 1, 'Found by AI']] } ] },
+        { id: 'payroll', path: '~/Documents/Payroll', short: 'Payroll', laptop: 'NM-007', write: false, files: [
+          { id: 'ids', name: 'staff-ids.csv', rule: 'AI-004', sev: 'medium', f: [['ID number', 2], ['ID number', 41]] },
+          { id: 'card', name: 'expenses-card.xlsx', rule: 'AI-004', sev: 'medium', f: [['Card number', 8]] } ] },
+        { id: 'downloads', path: '~/Downloads', short: 'Downloads', laptop: 'NM-004', write: false, files: [] } ] },
+      { id: 'cur', tid: 'cursor', name: 'Cursor', laptops: 14, sender: 'GitHub', first: 'env', servers: [['Filesystem', 0], ['GitHub', 1]], folders: [
+        { id: 'booking', path: '~/Projects/booking-api', short: 'booking-api', laptop: 'NM-016', write: true, rule: 'AI-003', sev: 'high', files: [
+          { id: 'env', name: '.env', rule: 'AI-004', sev: 'high', f: [['AWS access key', 4], ['Password', 9]] },
+          { id: 'pem', name: 'deploy/server.pem', rule: 'AI-004', sev: 'high', f: [['Private key', 1]] } ] },
+        { id: 'tracking', path: '~/Projects/tracking-web', short: 'tracking-web', laptop: 'NM-019', write: true, rule: 'AI-003', sev: 'medium', files: [
+          { id: 'local', name: '.env.local', rule: 'AI-005', sev: 'high', f: [['API token', 3]] } ] },
+        { id: 'infra', path: '~/Projects/infra', short: 'infra', laptop: 'NM-021', write: true, rule: 'AI-003', sev: 'medium', files: [
+          { id: 'tfvars', name: 'terraform.tfvars', rule: 'AI-004', sev: 'high', f: [['AWS access key', 7], ['Password', 12]] } ] } ] },
+      { id: 'cc', tid: 'claude-code', name: 'Claude Code', laptops: 9, sender: '', first: 'env', servers: [['Filesystem', 0], ['Postgres', 0]], folders: [
+        { id: 'booking', path: '~/Projects/booking-api', short: 'booking-api', laptop: 'NM-016', write: true, rule: 'AI-003', sev: 'medium', files: [
+          { id: 'env', name: '.env', rule: 'AI-001', sev: 'medium', f: [['AWS access key', 4], ['Password', 9]] },
+          { id: 'pem', name: 'deploy/server.pem', rule: 'AI-001', sev: 'medium', f: [['Private key', 1]] } ] },
+        { id: 'planner', path: '~/Projects/route-planner', short: 'route-planner', laptop: 'NM-009', write: true, rule: 'AI-003', sev: 'medium', files: [
+          { id: 'secrets', name: 'config/secrets.yml', rule: 'AI-006', sev: 'low', f: [['API token', 5]] } ] },
+        { id: 'reports', path: '~/Projects/reports', short: 'reports', laptop: 'NM-021', write: false, files: [
+          { id: 'db', name: 'db.ini', rule: 'AI-001', sev: 'low', f: [['Password', 6, 'AI: likely an example']] } ] } ] }
     ];
     const RULES = {
-      'AI-001': ['Secret reachable by an AI tool', 'soon'],
-      'AI-002': ['AI tool can read your whole home folder', 'soon'],
-      'AI-003': ['AI tool can change a folder that holds secrets', 'soon'],
-      'AI-004': ['Secret reachable by an AI tool that can send data out', 'act'],
-      'AI-005': ['Secret sent to an AI tool that can send data out', 'act'],
-      'AI-006': ['Secret blocked before reaching an AI tool', 'blocked']
-    };
-    const steps = (rule, tool, folder, file) => {
-      const name = file ? file.name : folder.short;
-      const what = file && file.f[0] ? file.f[0][0].toLowerCase().replace('aws', 'AWS').replace('api', 'API').replace('id ', 'ID ') : 'secret';
-      switch (rule) {
-        case 'AI-001': return ['Move the secret out of reach', ['Move ' + name + ' outside ' + folder.short + '.', 'Replace the ' + what + ', in case it was already read.', 'Run a scan to confirm ' + tool.name + ' can’t reach it.']];
-        case 'AI-002': return ['Give ' + tool.name + ' fewer folders', ['Open the Filesystem settings in ' + tool.name + '.', 'Replace the home folder with only what it needs.', 'Run a scan to confirm the new limits.']];
-        case 'AI-003': return ['Make the folder read-only', ['Open the folder settings in ' + tool.name + '.', 'Change ' + folder.short + ' to read-only.', 'Run a scan to confirm the change.']];
-        case 'AI-004': return ['Separate the file from ' + tool.sender, ['Move ' + name + ' outside ' + folder.short + '.', 'Or turn off the ' + tool.sender + ' server in ' + tool.name + '.', 'Run a scan to confirm the way out is closed.']];
-        case 'AI-005': return ['Replace the exposed secret', ['Replace the ' + what + ' where it was issued.', 'Set the MCP proxy to block secrets for ' + tool.name + '.', 'Run a scan to confirm the file is clean.']];
-        case 'AI-006': return ['Already stopped by the proxy', ['The MCP proxy blocked this ' + what + ' on Tuesday.', 'Move ' + name + ' elsewhere to remove the risk.']];
-        default: return ['Nothing to fix', ['The next scan checks this again.']];
-      }
-    };
+      'AI-001': 'Secret reachable by an AI tool', 'AI-002': 'AI tool can read your whole home folder', 'AI-003': 'AI tool can change a folder that holds secrets',
+      'AI-004': 'Secret reachable by an AI tool that can send data out', 'AI-005': 'Secret sent to an AI tool that can send data out', 'AI-006': 'Secret blocked before reaching an AI tool' };
+    /* the fix catalogue's steps, word for word */
+    const UNDO = 'The command backs up the tool’s config first; undo it with datashield-agent fix undo --backup and the backup path it prints.', RESTART = 'Restart the AI tool to use the change. The next scan marks the fix verified.', NEVER = 'DataShield never changes your AWS account: run the command yourself. The next scan marks the fix verified.';
+    const STEPS = {
+      'AI-001': ['Move the secret out of the folder, for example into the Keychain or a secret manager.', 'Or give the tool only the folders it needs, so the file is out of its reach.', 'The next scan checks again and marks the fix verified when no tool can read the secret.'],
+      'AI-002': ['Give the server only the project folders it needs instead of your whole home folder.', 'Run the DataShield command below on this computer, after replacing YOUR-PROJECT-FOLDER with the folder to keep (it must already exist).', UNDO, RESTART],
+      'AI-003': ['Move the secrets out of the folder, or give the server only the subfolders it needs to change.', 'To narrow the server, run the DataShield command below on this computer after replacing YOUR-PROJECT-FOLDER with a subfolder that holds no secrets.', UNDO, RESTART],
+      'AI-004': ['Move the secret out of reach, for example into the Keychain or a secret manager.', 'If the tool may already have read it, rotate the secret with the service that issued it.', 'Run the DataShield command below on this computer to route the server through the DataShield MCP proxy, which logs, redacts or blocks secrets.', 'Restart the AI tool to use the change. The next scan marks the fix verified when no tool that can send data out reaches the secret.'],
+      'AI-005': ['Rotate the secret now: the server could have sent it off this computer.', 'Keep secrets out of prompts and files you give the tool.', 'Switch the DataShield MCP proxy to block mode for this server, or remove the server if you don’t need it.', 'The risk is verified when the proxy sees no such request for 30 days.'],
+      'AI-006': ['Nothing leaked: the DataShield MCP proxy stopped the request.', 'Keep secrets out of prompts and files you give the tool, so its work is not interrupted.', 'The risk is verified when the proxy sees no such request for 30 days.'],
+      'AWS-S3-001': ['Check whether the bucket really has to be public; most don’t.', 'Turn on all four S3 Block Public Access settings for the bucket with the command below, or remove the public statement from its policy or ACL.', 'The next scan marks the fix verified when the bucket is no longer public.'],
+      'AWS-S3-002': ['Turn on all four S3 Block Public Access settings for the bucket, or for the whole account.', 'The next scan marks the fix verified when public access is fully blocked.'],
+      'AWS-S3-003': ['Turn on versioning so overwritten or deleted objects can be recovered.', 'Versioning keeps old copies, so consider a lifecycle rule that expires them.', NEVER],
+      'AWS-S3-004': ['Send the bucket’s access logs to a separate logging bucket you own.', 'Replace YOUR-LOG-BUCKET in the command below with that bucket’s name; it must allow the S3 logging service to write to it.', NEVER],
+      'AWS-IAM-001': ['List the policies that give this identity full admin access with the commands below.', 'Replace them with policies that allow only what the identity needs, then detach the admin policy.', 'Keep full admin for a small number of break-glass identities with MFA.'],
+      'AWS-IAM-004': ['Create a new key for the user, move every program that uses the old key to the new one, then deactivate the old key.', 'Better still, replace long-term keys with roles or short-lived credentials.', 'Replace KEY-ID-ENDING-IN in the last command with the old key’s full id from the first command.'],
+      'AWS-IAM-005': ['Ask the user to add an MFA device in the AWS console (Security credentials), or add one for them.', 'If the user doesn’t need the console, remove their console password instead.', 'The next scan marks the fix verified when the user has MFA or no console password.'] };
+    const BPA = (b) => ['aws s3api put-public-access-block --bucket ' + b + ' --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true'];
+    const CMDS = { 'AWS-S3-001': BPA, 'AWS-S3-002': BPA, 'AWS-S3-003': (b) => ['aws s3api put-bucket-versioning --bucket ' + b + ' --versioning-configuration Status=Enabled'],
+      'AWS-S3-004': (b) => ["aws s3api put-bucket-logging --bucket " + b + " --bucket-logging-status 'LoggingEnabled={TargetBucket=YOUR-LOG-BUCKET,TargetPrefix=" + b + "/}'"],
+      'AWS-IAM-001': (u) => ['aws iam list-attached-user-policies --user-name ' + u, 'aws iam list-user-policies --user-name ' + u, 'aws iam list-groups-for-user --user-name ' + u],
+      'AWS-IAM-004': (u) => ['aws iam list-access-keys --user-name ' + u, 'aws iam create-access-key --user-name ' + u, 'aws iam update-access-key --user-name ' + u + ' --access-key-id KEY-ID-ENDING-IN-7Q2M --status Inactive'],
+      'AWS-IAM-005': (u) => ['aws iam list-mfa-devices --user-name ' + u] };
+    const WHAT = { 'AWS access key': 'This is a cloud account key. Anyone who gets it can use or run up costs on that cloud account.', 'Private key': 'This is a private key. Anyone who gets it can log in to the servers or sign as its owner.', 'Card number': 'This is a payment card number. With it, someone can attempt online payments or fraud.', 'ID number': 'This is an ID number that can be misused for identity fraud.', 'Confidential document': 'This document looks confidential, such as pay, medical, legal or company information.' };
+    const ANY = 'This is a password, token or secret in a settings file. Anyone who gets it may be able to log in to the service it belongs to.';
     const ME = 'ines.holt@northmere.example', TOM = 'tom.reyes@northmere.example', MIKA = 'mika.sato@northmere.example';
     const ICON = {
-      high: 'M12 3.5 21.5 20h-19ZM12 10v4.5M12 17.2v.1', medium: 'M12 2.8 21.2 12 12 21.2 2.8 12ZM12 8.3v4.4M12 15.6v.1', low: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16ZM8.5 12h7',
+      high: 'M12 3.5 21.5 20h-19ZM12 10v4.5M12 17.2v.1', medium: 'M12 2.8 21.2 12 12 21.2 2.8 12ZM12 8.3v4.4M12 15.6v.1', low: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16ZM8.5 12h7', blocked: 'M12 3l7.5 3v5.5c0 4.6-3.1 7.9-7.5 9.5-4.4-1.6-7.5-4.9-7.5-9.5V6ZM9 12h6',
       open: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16Z', in_progress: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 7.5V12l3 2', fixed_pending_verify: 'M7 3h10M7 21h10M8 3v4l4 5 4-5V3M8 21v-4l4-5 4 5v4',
-      verified: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM8 12.3l2.7 2.7L16 9.6', dismissed: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM5.8 5.8l12.4 12.4' };
-    const SEV = { high: 'High', medium: 'Medium', low: 'Low' };
+      verified: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM8 12.3l2.7 2.7L16 9.6', dismissed: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM5.8 5.8l12.4 12.4', folder: 'M3.5 6.5h6l2 2.5h9v10h-17Z', read: 'M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12ZM12 9.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6Z', write: 'M4 20l1-4.5L16.5 4 20 7.5 8.5 19ZM14 6.5l3.5 3.5' };
+    const SEV = { high: 'High', medium: 'Medium', low: 'Low' }, RANK = { high: 0, medium: 1, low: 2 };
     const ST = { open: 'Open', in_progress: 'In progress', fixed_pending_verify: 'Waiting for next scan', verified: 'Verified', dismissed: 'Dismissed' };
     const ORDER = ['open', 'in_progress', 'fixed_pending_verify', 'verified', 'dismissed'];
+    /* who may go where: the server refuses anything else */
+    const NEXT = { open: ['open', 'in_progress', 'fixed_pending_verify', 'dismissed'], in_progress: ['open', 'in_progress', 'fixed_pending_verify', 'dismissed'], fixed_pending_verify: ['open', 'in_progress', 'fixed_pending_verify', 'dismissed'], verified: ['open'], dismissed: ['open', 'in_progress', 'dismissed'] };
     const REASON = { accepted_risk: 'We accept the risk', false_positive: 'Not a real problem (false positive)', other: 'Other reason' };
-    const SEVOF = { 'AI-001': 'medium', 'AI-002': 'medium', 'AI-003': 'medium', 'AI-004': 'high', 'AI-005': 'high', 'AI-006': 'low' };
     const SECSEV = { 'AWS access key': 'high', 'Private key': 'high', Password: 'high', 'API token': 'high', 'Card number': 'medium', 'ID number': 'medium', 'Confidential document': 'medium' };
-    const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
-    const FIRST = ['14 Dec 2026', '18 Dec 2026', '21 Dec 2026', '9 Dec 2026', '28 Dec 2026', '23 Dec 2026'];
-
-    /* device risks: built from the same tools, folders and files as the AI access map */
-    const RISKS = [], SECRETS = [];
+    const plural = (n, w, m) => n.toLocaleString('en-US') + ' ' + (n === 1 ? w : m || w + 's');
+    const split = (l) => ['high', 'medium', 'low'].map((s) => [l.filter((r) => r.sev === s).length, s]).filter((x) => x[0]).map((x) => x.join(' ')).join(', ');
+    const spot = (type, name, line) => { if (type === 'Confidential document') return 'Whole file'; const x = (name.toLowerCase().match(/\.([a-z]+)$/) || [])[1]; return ({ pdf: 'Page ', docx: 'Paragraph ', xlsx: 'Row ' }[x] || 'Line ') + line; };
+    const low = (s) => s.charAt(0).toLowerCase() + s.slice(1);
+    const FIRST = ['2 Dec 2026', '18 Dec 2026', '21 Dec 2026', '9 Dec 2026', '28 Dec 2026', '23 Dec 2026'];
     const join = (d, x) => (x ? (d.path === '~/' ? '~/' : d.path + '/') + x.name : d.path);
-    const addRisk = (t, d, x, past) => { const o = x || d, guide = steps(o.rule, t, d, x), n = RISKS.length;
-      RISKS.push({ id: t.id + ':' + o.id, src: 'device', rule: o.rule, title: RULES[o.rule][0], sev: SEVOF[o.rule], where: join(d, x), place: d.laptop, laptop: d.laptop, tool: t.name, toolId: t.id, server: o.rule === 'AI-005' ? t.sender : 'Filesystem',
-        detail: x ? x.f.map((q) => q[0] + ', line ' + q[1]).join('; ') : (d.write ? 'Can change files here' : 'Can read everything here'), access: d.write ? 'Can write' : 'Read-only', sends: t.sender ? 'can send data out' : '',
-        guide: guide[0], steps: guide[1], cmds: [], first: FIRST[n % FIRST.length], last: past || '2 Jan 2027' }); };
-    TOOLS.forEach((t) => t.folders.forEach((d) => { if (d.rule && !d.fixKey) addRisk(t, d, null); d.files.forEach((x) => { if (x.rule && !x.fixKey) addRisk(t, d, x); }); }));
-    TOOLS.forEach((t) => t.folders.forEach((d) => d.files.forEach((x) => x.f.forEach((q, i) => { const path = join(d, x), old = SECRETS.find((s) => s.path === path && s.line === q[1]);
-      if (old) { old.by.push(t.name); return; }
-      SECRETS.push({ id: t.id + ':' + x.id + ':' + i, risk: x.fixKey || t.id + ':' + x.id, secret: q[0], sev: SECSEV[q[0]], path, line: q[1], laptop: d.laptop, by: [t.name], sends: !!t.sender, write: d.write, first: FIRST[SECRETS.length % FIRST.length], last: '2 Jan 2027' }); }))));
-    /* earlier risks: nine verified by a scan, two dismissed */
-    const T = (id) => TOOLS.find((t) => t.id === id);
-    [['cd', '~/Documents/Invoices', 'NM-007', false, 'AI-004', 'bank-export.csv', [['Card number', 3]], '31 Dec 2026'],
-      ['cur', '~/Projects/fleet-map', 'NM-019', true, 'AI-003', '', [], '31 Dec 2026'],
-      ['cc', '~/Projects/tariff-loader', 'NM-009', false, 'AI-001', 'loader.env', [['Password', 2]], '31 Dec 2026'],
-      ['cd', '~/', 'NM-012', false, 'AI-002', '', [], '31 Dec 2026'], ['cd', '~/', 'NM-007', false, 'AI-002', '', [], '31 Dec 2026'],
-      ['cur', '~/Projects/tracking-web', 'NM-019', true, 'AI-004', 'ci/deploy.key', [['Private key', 1]], '31 Dec 2026'],
-      ['cc', '~/Projects/customs-forms', 'NM-003', true, 'AI-003', '', [], '31 Dec 2026'],
-      ['cc', '~/Projects/customs-forms', 'NM-003', true, 'AI-001', 'settings.py', [['API token', 18]], '31 Dec 2026'],
-      ['cur', '~/Projects/warehouse-sync', 'NM-014', true, 'AI-003', '', [], '31 Dec 2026'],
-      ['cc', '~/Projects/booking-api', 'NM-016', true, 'AI-001', 'tests/sample.env', [['Password', 5]], '2 Jan 2027'],
-      ['cur', '~/Projects/infra', 'NM-021', true, 'AI-004', 'examples/demo.tfvars', [['AWS access key', 4]], '2 Jan 2027']
-    ].forEach((p, i) => { const t = T(p[0]), d = { id: 'past' + i, path: p[1], short: p[1] === '~/' ? 'Home folder' : p[1].split('/').pop(), laptop: p[2], write: p[3], rule: p[4] }, x = p[5] ? { id: 'past' + i, name: p[5], rule: p[4], f: p[6] } : null;
-      addRisk(t, d, x, p[7]); if (x) p[6].forEach((q, j) => SECRETS.push({ id: 'past' + i + j, risk: t.id + ':past' + i, secret: q[0], sev: SECSEV[q[0]], path: join(d, x), line: q[1], laptop: d.laptop, by: i < 9 ? [] : [t.name], sends: !!t.sender, write: d.write, first: FIRST[i % 6], last: p[7] })); });
-    /* ---------- Cloud ---------- */
-    const mk = (id, account, sev, title, kind, name, detail, guide, st, cmds) => ({ id, src: 'cloud', rule: '', sev, title, where: name, kind, place: account, account, detail, guide, steps: st, cmds: cmds || [], first: '27 Dec 2026', last: '2 Jan 2027' });
-    const BPA = 'BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true';
+    const GUIDE = { 'AI-001': 'Move the secret out of reach', 'AI-002': 'Give the tool fewer folders', 'AI-003': 'Narrow the folder access', 'AI-004': 'Move the secret, or route the server through the proxy', 'AI-005': 'Rotate the secret now', 'AI-006': 'Already stopped by the proxy' };
+    const agentCmd = (rule, t, d, server) => rule === 'AI-002' || rule === 'AI-003' ? 'datashield-agent fix narrow-folders --tool ' + t.tid + ' --server ' + server + ' --keep ' + d.path.replace(/\/$/, '') + '/YOUR-PROJECT-FOLDER' : rule === 'AI-004' ? 'datashield-agent fix wrap-server --tool ' + t.tid + ' --server ' + server : '';
+
+    const AWS = (id, account, sev, rule, title, kind, name, detail) => ({ id, src: 'cloud', rule, sev, title, where: name, kind, place: account, account, detail, guide: 'Steps', steps: STEPS[rule], cmds: CMDS[rule](name), agent: '', why: '', first: '27 Dec 2026', last: '2 Jan 2027' });
     const CLOUD = [
-      mk('aws:public', 'Production', 'high', 'S3 bucket is public', 'Bucket', 'northmere-shipment-labels', 'Anyone on the internet can read it', 'Turn on Block Public Access', ['Check that no public page needs this bucket.', 'Turn on Block Public Access for the bucket.', 'Scan the account again.'], ['aws s3api put-public-access-block --bucket northmere-shipment-labels --public-access-block-configuration ' + BPA]),
-      mk('aws:admin', 'Production', 'high', 'IAM user has full admin access', 'User', 'ops-admin', 'AdministratorAccess is attached', 'Give the user only what it needs', ['Attach a policy with only the access this user needs.', 'Detach AdministratorAccess from the user.', 'Scan the account again.'], ['aws iam detach-user-policy --user-name ops-admin --policy-arn arn:aws:iam::aws:policy/AdministratorAccess']),
-      mk('aws:mfa', 'Production', 'medium', 'User can sign in without MFA', 'User', 'jl-warehouse', 'Has a password and no MFA device', 'Turn on MFA', ['Ask the user to add an MFA device in the AWS console.', 'Scan the account again.']),
-      mk('aws:key', 'Production', 'medium', 'Access key is too old', 'User', 'ci-deploy', 'Key ending 7Q2M is 214 days old', 'Replace the access key', ['Create a new key and switch the deploy job to it.', 'Turn off the old key, ending 7Q2M.', 'Scan the account again.'], ['aws iam list-access-keys --user-name ci-deploy']),
-      mk('aws:bpa', 'Production', 'medium', 'Block Public Access is off', 'Bucket', 'northmere-invoices', 'Not public now, but a policy could open it', 'Turn on Block Public Access', ['Turn on Block Public Access for the bucket.', 'Scan the account again.'], ['aws s3api put-public-access-block --bucket northmere-invoices --public-access-block-configuration ' + BPA]),
-      mk('aws:ver', 'Production', 'low', 'Versioning is off', 'Bucket', 'northmere-exports', 'Deleted files can’t be restored', 'Turn on versioning', ['Turn on versioning for the bucket.', 'Scan the account again.'], ['aws s3api put-bucket-versioning --bucket northmere-exports --versioning-configuration Status=Enabled']),
-      mk('aws:log', 'Production', 'low', 'Access logging is off', 'Bucket', 'northmere-exports', 'Nobody can see who opened a file', 'Turn on access logging', ['Choose a bucket for the logs.', 'Turn on server access logging.', 'Scan the account again.']),
-      mk('aws:smfa', 'Staging', 'medium', 'User can sign in without MFA', 'User', 'qa-tester', 'Has a password and no MFA device', 'Turn on MFA', ['Ask the user to add an MFA device in the AWS console.', 'Scan the account again.']),
-      mk('aws:slog', 'Staging', 'low', 'Access logging is off', 'Bucket', 'northmere-staging-assets', 'Nobody can see who opened a file', 'Turn on access logging', ['Choose a bucket for the logs.', 'Turn on server access logging.', 'Scan the account again.']),
-      mk('aws:v1', 'Production', 'medium', 'Access key is too old', 'User', 'report-export', 'The key was deleted', 'Replace the access key', ['Delete the old key.']),
-      mk('aws:v2', 'Production', 'high', 'S3 bucket is public', 'Bucket', 'northmere-rate-cards', 'Block Public Access is now on', 'Turn on Block Public Access', ['Turn on Block Public Access for the bucket.']),
-      mk('aws:dis', 'Production', 'low', 'Access logging is off', 'Bucket', 'northmere-web-assets', 'Nobody can see who opened a file', 'Turn on access logging', ['Choose a bucket for the logs.', 'Turn on server access logging.', 'Scan the account again.']) ];
-    const ALL = RISKS.concat(CLOUD);
-    /* ---------- Who is fixing what ---------- */
-    const FX = {};
-    const fx = (id, state, who, up, note, reason) => { const ev = [{ at: '28 Dec 2026, 10:15', who: ME, to: 'open' }]; const add = (at, w, from, to) => ev.push({ at, who: w, from, to });
-      if (state === 'in_progress' || state === 'fixed_pending_verify' || state === 'verified') add('30 Dec 2026, 14:02', who || ME, 'open', 'in_progress');
-      if (state === 'fixed_pending_verify' || state === 'verified') add(state === 'verified' ? '31 Dec 2026, 16:30' : '2 Jan 2027, 09:46', who || ME, 'in_progress', 'fixed_pending_verify');
-      if (state === 'verified') add('1 Jan 2027, 09:40', 'DataShield', 'fixed_pending_verify', 'verified');
-      if (state === 'dismissed') add('31 Dec 2026, 11:20', who || ME, 'open', 'dismissed');
-      FX[id] = { state, who: who || '', up, note: note || '', reason: reason || '', ev }; };
-    fx('cur:local', 'in_progress', ME, '20 minutes ago', 'New token issued. Updating the build next.'); fx('cur:env', 'in_progress', TOM, '1 hour ago'); fx('aws:admin', 'in_progress', TOM, '1 hour ago', 'Writing a smaller policy first.');
-    fx('cd:home', 'in_progress', ME, '3 hours ago'); fx('cur:booking', 'in_progress', MIKA, 'yesterday');
-    fx('cd:card', 'fixed_pending_verify', ME, '6 minutes ago'); fx('cur:infra', 'fixed_pending_verify', TOM, '6 minutes ago'); fx('cc:booking', 'fixed_pending_verify', MIKA, '6 minutes ago'); fx('cc:db', 'fixed_pending_verify', MIKA, '6 minutes ago'); fx('aws:key', 'fixed_pending_verify', TOM, '6 minutes ago');
-    ['cd:aws', 'cd:ssh', 'cd:ids', 'cur:pem', 'cur:tracking', 'cur:tfvars', 'cc:env', 'cc:pem', 'cc:planner', 'aws:public', 'aws:mfa'].forEach((id, i) => fx(id, 'open', [ME, '', TOM, '', MIKA][i % 5], '5 days ago'));
-    RISKS.filter((r) => /past[0-8]$/.test(r.id)).forEach((r, i) => fx(r.id, 'verified', [TOM, ME, MIKA][i % 3], 'yesterday')); fx('aws:v1', 'verified', TOM, 'yesterday'); fx('aws:v2', 'verified', TOM, 'yesterday');
-    fx('cc:past9', 'dismissed', MIKA, '2 days ago', 'Made-up value used by the tests.', 'false_positive'); fx('cur:past10', 'dismissed', TOM, '2 days ago', '', 'accepted_risk'); fx('aws:dis', 'dismissed', TOM, '2 days ago', 'Only holds the public logo files.', 'accepted_risk');
+      AWS('aws:public', 'Production', 'high', 'AWS-S3-001', 'Bucket is public', 'Bucket', 'northmere-shipment-labels', 'Anyone on the internet can read it'),
+      AWS('aws:admin', 'Production', 'high', 'AWS-IAM-001', 'Full admin access', 'User', 'ops-admin', 'AdministratorAccess is attached'),
+      AWS('aws:mfa', 'Production', 'medium', 'AWS-IAM-005', 'Console user without MFA', 'User', 'jl-warehouse', 'Has a password and no MFA device'),
+      AWS('aws:bpa', 'Production', 'medium', 'AWS-S3-002', 'Public access not fully blocked', 'Bucket', 'northmere-invoices', 'Not public now, but a policy could open it'),
+      AWS('aws:key', 'Production', 'low', 'AWS-IAM-004', 'Old access key', 'User', 'ci-deploy', 'Key ending 7Q2M is 214 days old'),
+      AWS('aws:ver', 'Production', 'low', 'AWS-S3-003', 'Versioning off', 'Bucket', 'northmere-exports', 'Deleted files can’t be restored'),
+      AWS('aws:log', 'Production', 'low', 'AWS-S3-004', 'Access logging off', 'Bucket', 'northmere-exports', 'Nobody can see who opened a file'),
+      AWS('aws:smfa', 'Staging', 'medium', 'AWS-IAM-005', 'Console user without MFA', 'User', 'qa-tester', 'Has a password and no MFA device'),
+      AWS('aws:slog', 'Staging', 'low', 'AWS-S3-004', 'Access logging off', 'Bucket', 'northmere-staging-assets', 'Nobody can see who opened a file'),
+      AWS('aws:v1', 'Production', 'low', 'AWS-IAM-004', 'Old access key', 'User', 'report-export', 'The key was deleted'),
+      AWS('aws:v2', 'Production', 'high', 'AWS-S3-001', 'Bucket is public', 'Bucket', 'northmere-rate-cards', 'Block Public Access is now on'),
+      AWS('aws:dis', 'Production', 'low', 'AWS-S3-004', 'Access logging off', 'Bucket', 'northmere-web-assets', 'Nobody can see who opened a file') ];
+    const ON = { cd: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 22], cur: [2, 5, 6, 8, 10, 11, 13, 14, 16, 19, 20, 21, 23, 24], cc: [3, 5, 8, 9, 13, 16, 20, 21, 23] };
+    /* each laptop's MCP servers: tool, server, then logged, redacted and blocked in 7 days (none: not wrapped) */
+    const SEEN7 = { 4: [['cd', 'Filesystem', 0, 5, 0], ['cd', 'Slack', 1, 9, 0]], 7: [['cd', 'Filesystem', 0, 4, 0], ['cd', 'Slack', 0, 2, 0]], 16: [['cur', 'Filesystem', 1, 5, 0], ['cur', 'GitHub', 1, 3, 0], ['cc', 'Filesystem', 0, 1, 0], ['cc', 'Postgres']], 19: [['cur', 'Filesystem', 1, 3, 0], ['cur', 'GitHub', 2, 2, 0]], 21: [['cur', 'Filesystem', 0, 2, 0], ['cur', 'GitHub', 0, 1, 0], ['cc', 'Filesystem', 0, 0, 0], ['cc', 'Postgres']], 9: [['cc', 'Filesystem', 0, 0, 1], ['cc', 'Postgres']] };
+    const AIOFF = { 9: 'this Mac can’t run Apple’s on-device model (it needs Apple silicon and macOS 26 or later).', 21: 'Apple Intelligence is turned off in System Settings.' };
+    const PAST = [['cd', '~/Documents/Invoices', 'NM-007', false, 'AI-004', 'high', 'bank-export.csv', [['Card number', 3]]], ['cur', '~/Projects/fleet-map', 'NM-019', true, 'AI-003', 'medium', '', []],
+      ['cc', '~/Projects/tariff-loader', 'NM-009', false, 'AI-001', 'medium', 'loader.env', [['Password', 2]]], ['cd', '~/', 'NM-012', false, 'AI-002', 'high', '', []], ['cd', '~/', 'NM-007', false, 'AI-002', 'medium', '', []],
+      ['cur', '~/Projects/tracking-web', 'NM-019', true, 'AI-004', 'high', 'ci/deploy.key', [['Private key', 1]]], ['cc', '~/Projects/customs-forms', 'NM-003', true, 'AI-003', 'medium', '', []], ['cc', '~/Projects/customs-forms', 'NM-003', true, 'AI-001', 'medium', 'settings.py', [['API token', 18]]],
+      ['cur', '~/Projects/warehouse-sync', 'NM-014', true, 'AI-003', 'medium', '', []], ['cc', '~/Projects/booking-api', 'NM-016', true, 'AI-001', 'low', 'tests/sample.env', [['Password', 5, 'AI: likely an example']]], ['cur', '~/Projects/infra', 'NM-021', true, 'AI-004', 'medium', 'examples/demo.tfvars', [['AWS access key', 4]]]];
+    const pad = (k) => 'NM-' + String(k).padStart(3, '0');
+
+    /* turns tools into everything the screens list; kind "heavy" grows it to hundreds of laptops */
+    const make = (kind, gone) => {
+      let tools = TOOLS; const heavy = kind === 'heavy', size = heavy ? 320 : 24, FX = {}, RISKS = [], SECRETS = [];
+      if (kind === 'no AI tools') tools = []; if (kind === 'no folders') tools = TOOLS.map((t) => ({ ...t, folders: [] }));
+      if (heavy) { tools = TOOLS.map((t) => ({ ...t, laptops: t.laptops * 13, folders: t.folders.slice() }));
+        for (let i = 0; i < 12; i++) { const s = 'customer-billing-reconciliation-service-' + ['eu-west', 'eu-north', 'us-east', 'us-west', 'ap-south', 'ap-east', 'sa-east', 'me-south', 'af-south', 'ca-west', 'eu-south', 'ap-north'][i];
+          tools[1].folders.push({ id: 'f' + i, path: '~/Projects/platform/services/' + s, short: s, laptop: pad(30 + i), write: i % 2 === 0, rule: 'AI-003', sev: ['medium', 'low', 'high'][i % 3], files: [0, 1, 2, 3].slice(0, 2 + (i % 3)).map((j) => ({ id: 'x' + i + '_' + j, name: 'deploy/environments/production/region-' + i + '/secrets-' + ['api', 'database', 'queue', 'mail'][j] + '.yaml', rule: 'AI-004', sev: ['high', 'medium', 'medium'][j % 3], f: [['Password', 12 + j]] })) }); }
+        ['Windsurf', 'VS Code Copilot', 'Zed', 'JetBrains AI Assistant', 'Gemini CLI'].forEach((name, i) => tools.push({ ...TOOLS[i % 3], id: 'm' + i, tid: name.toLowerCase().replace(/\W+/g, '-'), name, laptops: 40 - i * 6, folders: TOOLS[i % 3].folders.slice(0, 2).map((d) => ({ ...d, fixKey: undefined, laptop: pad(60 + i), files: d.files.map((x) => ({ ...x, fixKey: undefined })) })) })); }
+      const risk = (t, d, x) => { const o = x || d, n = RISKS.length, first = x && x.f[0], tail = t.name + ' can read this file' + (t.sender ? ' and can send data off this Mac, so the file could leave it.' : d.write ? ' and change it.' : '.'), server = o.rule === 'AI-005' ? t.sender || t.servers[0][0] : t.servers[0][0];
+        RISKS.push({ id: t.id + ':' + o.id, src: 'device', rule: o.rule, title: RULES[o.rule] || o.rule, sev: o.sev || 'medium', where: join(d, x), place: d.laptop, laptop: d.laptop, tool: t.name, toolId: t.id, server, folder: d.id,
+          detail: x ? x.f.map((q) => q[0] + ', ' + low(spot(q[0], x.name, q[1]))).join('; ') : plural(d.files.reduce((a, y) => a + y.f.length, 0), 'open secret') + ' under it', access: d.write ? 'Can change files' : 'Read-only', sends: t.sender ? 'can send data out' : '',
+          guide: GUIDE[o.rule] || 'Steps', steps: STEPS[o.rule] || [], cmds: [], agent: agentCmd(o.rule, t, d, server), why: first ? (WHAT[first[0]] || ANY) + ' ' + tail + (first[2] && /example/.test(first[2]) ? ' The on-device check thinks this is probably an example, so check it before acting.' : '') : '', whyBy: x && x.why === 'ai' ? 'Written by AI' : 'Standard text', note: first && first[2] || '', first: FIRST[n % 6], last: '2 Jan 2027' }); };
+      const secret = (t, d, x, rid, n) => x.f.forEach((q, i) => { const path = join(d, x), old = SECRETS.find((s) => s.path === path && s.lineNo === q[1] && s.laptop === d.laptop); if (old) { old.by.push(t.name); return; }
+        SECRETS.push({ id: rid + ':' + i, risk: rid, secret: q[0], sev: q[2] && /example/.test(q[2]) ? 'low' : SECSEV[q[0]] || 'medium', ai: q[2] || '', path, lineNo: q[1], line: spot(q[0], x.name, q[1]), laptop: d.laptop, by: n ? [] : [t.name], sends: !!t.sender, write: d.write, first: FIRST[SECRETS.length % 6], last: '2 Jan 2027' }); });
+      tools.forEach((t) => t.folders.forEach((d) => { if (d.rule && !d.fixKey) risk(t, d, null); d.files.forEach((x) => { if (x.rule && !x.fixKey) risk(t, d, x); }); }));
+      tools.forEach((t) => t.folders.forEach((d) => d.files.forEach((x) => secret(t, d, x, x.fixKey || t.id + ':' + x.id))));
+      const ev = (at, who, from, to) => ({ at, who, from, to }), fx = (id, state, who, up, note, reason) => { const l = [ev('28 Dec 2026, 10:15', ME, '', 'open')], p = who || ME;
+        if (['in_progress', 'fixed_pending_verify', 'verified'].includes(state)) l.push(ev('30 Dec 2026, 14:02', p, 'open', 'in_progress')); if (['fixed_pending_verify', 'verified'].includes(state)) l.push(ev(state === 'verified' ? '31 Dec 2026, 16:30' : '2 Jan 2027, 09:46', p, 'in_progress', 'fixed_pending_verify'));
+        if (state === 'verified') l.push(ev('1 Jan 2027, 09:40', 'DataShield', 'fixed_pending_verify', 'verified')); if (state === 'dismissed') l.push(ev('31 Dec 2026, 11:20', p, 'open', 'dismissed')); FX[id] = { state, who: who || '', up, note: note || '', reason: reason || '', ev: l }; };
+      if (tools.length && kind !== 'no folders') {
+        PAST.forEach((p, i) => { const t = TOOLS.find((x) => x.id === p[0]), d = { id: 'past' + i, path: p[1], laptop: p[2], write: p[3], rule: p[4], sev: p[5], files: [] }, x = p[6] ? { id: 'past' + i, name: p[6], rule: p[4], sev: p[5], f: p[7] } : null; if (!t) return; risk(t, d, x); RISKS[RISKS.length - 1].last = i < 9 ? '31 Dec 2026' : '2 Jan 2027'; if (!x) RISKS[RISKS.length - 1].detail = d.write ? 'Could change files here' : 'Could read everything here'; else secret(t, d, x, t.id + ':past' + i, i < 9); });
+        fx('cur:local', 'in_progress', ME, '20 minutes ago', 'New token issued. Updating the build next.'); fx('cur:env', 'in_progress', TOM, '1 hour ago'); fx('cd:home', 'in_progress', ME, '3 hours ago'); fx('cur:booking', 'in_progress', MIKA, 'yesterday');
+        fx('cd:card', 'fixed_pending_verify', ME, '6 minutes ago'); fx('cur:infra', 'fixed_pending_verify', TOM, '6 minutes ago'); fx('cc:booking', 'fixed_pending_verify', MIKA, '6 minutes ago'); fx('cc:db', 'fixed_pending_verify', MIKA, '6 minutes ago');
+        ['cd:aws', 'cd:ssh', 'cd:ids', 'cur:pem', 'cur:tracking', 'cur:tfvars', 'cc:env', 'cc:pem', 'cc:planner'].forEach((id, i) => fx(id, 'open', [ME, '', TOM, '', MIKA][i % 5], '5 days ago'));
+        RISKS.filter((r) => /past[0-8]$/.test(r.id)).forEach((r, i) => fx(r.id, 'verified', [TOM, ME, MIKA][i % 3], 'yesterday')); fx('cc:past9', 'dismissed', MIKA, '2 days ago', 'Made-up value used by the tests.', 'false_positive'); fx('cur:past10', 'dismissed', TOM, '2 days ago', '', 'accepted_risk'); }
+      fx('aws:admin', 'in_progress', TOM, '1 hour ago', 'Writing a smaller policy first.'); fx('aws:key', 'fixed_pending_verify', TOM, '6 minutes ago'); fx('aws:public', 'open', MIKA, '5 days ago'); fx('aws:mfa', 'open', ME, '5 days ago'); fx('aws:v1', 'verified', TOM, 'yesterday'); fx('aws:v2', 'verified', TOM, 'yesterday'); fx('aws:dis', 'dismissed', TOM, '2 days ago', 'Only holds the public logo files.', 'accepted_risk');
+      if (heavy) for (let i = 0; i < 600; i++) { const b = RISKS[i % 17], laptop = pad(25 + ((i * 7) % 296)), id = 'h' + i; RISKS.push({ ...b, id, laptop, place: laptop, sev: ['medium', 'low', 'high', 'medium'][i % 4], first: FIRST[i % 6] }); if (b.why) SECRETS.push({ ...SECRETS[i % 15], id: id + 's', risk: id, laptop }); fx(id, ORDER[[0, 0, 1, 2, 3, 3, 4][i % 7]], [ME, TOM, '', MIKA][i % 4], '3 days ago'); }
+      FX._ = 0; delete FX._;
+      const lost = (r) => gone && gone.includes(r.laptop), R = RISKS.filter((r) => !lost(r)), S = SECRETS.filter((s) => !lost(s)), ALL = R.concat(CLOUD), byId = {}, byLap = {}, secLap = {};
+      ALL.forEach((r) => { byId[r.id] = r; if (r.laptop) (byLap[r.laptop] = byLap[r.laptop] || []).push(r); }); S.forEach((s) => (secLap[s.laptop] = secLap[s.laptop] || []).push(s));
+      return { kind, TOOLS: tools.map((t) => (gone ? { ...t, folders: t.folders.filter((d) => !gone.includes(d.laptop)) } : t)), RISKS: R, SECRETS: S, CLOUD, ALL, FX, byId, byLap, secLap, size, folders: new Set(tools.flatMap((t) => t.folders.filter((d) => !gone || !gone.includes(d.laptop)).map((d) => d.laptop + d.path))).size }; };
+
+    /* ---------- Preview settings: state, role and sample size come from the artboard's tweaks ---------- */
+    const GONE = ['NM-009', 'NM-019', 'NM-021'], cache = {};
+    const prop = (comp, k, d) => (comp.props && comp.props[k]) || d;
+    const state = (comp) => { const S = comp.state; if (S.org === 'lab') return 'empty'; if (S.busy) return 'loading'; const s = prop(comp, 'state', 'ready'); return S.cleared === s ? 'ready' : s; };
+    const role = (comp) => (comp.state.org === 'lab' ? 'viewer' : prop(comp, 'role', 'owner')), manager = (comp) => ['owner', 'admin'].includes(role(comp));
+    const ds = (comp) => { const kind = prop(comp, 'sample', 'normal'), part = state(comp) === 'partial', k = kind + (part ? '!' : ''); return cache[k] || (cache[k] = make(kind, part ? GONE : null)); };
+    const whole = (comp) => { const k = prop(comp, 'sample', 'normal'); return cache[k] || (cache[k] = make(k, null)); }; /* the fix queue has its own request, so a laptop that fails doesn't change it */
+    const fxOf = (comp, id) => (comp.state.fx || {})[id] || ds(comp).FX[id];
+    const init = (extra) => ({ fx: {}, org: '', menu: false, drawer: null, form: null, asking: false, saved: false, missing: false, copied: '', busy: false, cleared: '', ...extra });
+    const later = (comp, fn, ms) => { comp.timers = comp.timers || []; comp.timers.push(setTimeout(fn, ms)); };
+    const copy = (comp, key, text) => () => { const done = (v) => comp.setState({ copied: v }); try { if (typeof navigator !== 'undefined' && navigator.clipboard) navigator.clipboard.writeText(text).then(() => done(key), () => done('!' + key)); else done('!' + key); } catch (e) { done('!' + key); } };
+    const copyText = (S, key) => (S.copied === key ? 'Copied' : S.copied === '!' + key ? 'Select the text to copy it' : 'Copy');
+    const EMPTY = {
+      Overview: ['No laptops yet', 'Enroll your first Mac to see which AI tools on it can reach which folders.'], Console: ['No AI tools to show yet', 'Results show up here after a laptop’s first scan.'], Findings: ['No laptop has uploaded a scan yet', 'Risks and secrets show up here after a laptop’s first scan.'],
+      Fixes: ['No fixes yet', 'Press Fix on a finding on a laptop or cloud account to start one.'], Devices: ['No devices yet', 'Enroll your first Mac to see which AI tools on it can reach which folders.'], Cloud: ['No cloud accounts yet', 'Connect an AWS account to see its S3 buckets, its IAM users and roles, and what to fix first.'], Activity: ['No MCP activity yet', 'Events show up here once a laptop runs an MCP server through DataShield’s proxy.'] };
+    const SCAN = ['On the laptop, run datashield-agent scan. It finds the AI tools and the folders they can reach, looks there for secrets and uploads the result.', 'The agent running in the background (datashield-agent run) also scans when it starts and every 6 hours.'];
+    const status = (comp, page) => { const s = state(comp), d = ds(comp), retry = () => { const was = prop(comp, 'state', 'ready'); comp.setState({ busy: true }); later(comp, () => comp.setState({ busy: false, cleared: was }), 900); };
+      const base = { ok: s === 'ready' || s === 'partial', partial: s === 'partial', loading: s === 'loading', bad: false, retry, title: '', text: '', steps: [], hasSteps: false, canRetry: false, signIn: false, pickOrg: false, goDevices: false, menu: () => comp.setState({ menu: true }), perLap: ['Overview', 'Console', 'Findings'].includes(page) };
+      base.loadText = base.perLap ? 'Loading laptops: 17 of 24' : 'Loading…'; base.now = base.perLap ? 71 : 40; base.partText = plural(GONE.length, 'laptop') + ' couldn’t be loaded: ' + GONE.join(', ') + '. Risks and findings below cover the other ' + (d.size - GONE.length) + '.';
+      if (base.ok || base.loading) return base; const say = (title, text, more) => ({ ...base, bad: true, title, text, ...more });
+      if (s === 'unreachable') return say('Can’t reach the DataShield server', 'Check your connection and try again.', { canRetry: true });
+      if (s === 'rate limited') return say('Too many requests', 'Please wait a moment and try again.', { canRetry: true });
+      if (s === 'session expired') return say('Your session has ended', 'Please sign in again.', { signIn: true });
+      if (s === 'forbidden') return say('You can’t see this page', 'You don’t have permission to see this in ' + orgName(comp) + '. Ask an owner or admin.', { pickOrg: true });
+      if (s === 'not found') return say('Organization not found', 'It doesn’t exist or you aren’t a member.', { pickOrg: true });
+      const e = EMPTY[page] || EMPTY.Overview, adm = manager(comp);
+      const steps = page === 'Cloud' ? [adm ? 'Press Connect AWS account and enter the 12-digit account ID.' : 'Ask an organization admin or owner to connect your AWS account.', 'Create the read-only role DataShield shows you, in that account, and paste its ARN.', 'Verify the role, then start the first scan.'] : page === 'Fixes' ? [] : page === 'Activity' ? ['On the Mac, run datashield-agent mcp install --tool claude-desktop --all in Terminal for each AI tool. It keeps a backup of the tool’s settings.', 'Restart the AI tool.'] : page === 'Overview' || page === 'Devices' ? [adm ? 'Press Add device on the Devices page to get a one-time enrollment token.' : 'Ask an organization admin or owner for a one-time enrollment token.', 'On the Mac, run datashield-agent enroll with the server address and the token.'].concat(SCAN) : SCAN;
+      return say(e[0], e[1], { steps: steps.map((t) => ({ text: t })), hasSteps: steps.length > 0, goDevices: page !== 'Devices' && page !== 'Cloud' }); };
+    const orgName = (comp) => (comp.state.org === 'lab' ? 'Northmere Test Lab' : 'Northmere Logistics');
+    const shell = (comp) => { const S = comp.state, d = ds(comp), bare = state(comp) === 'empty', orgs = [['', 'Northmere Logistics', prop(comp, 'role', 'owner'), false], ['lab', 'Northmere Test Lab', 'viewer', true]];
+      return { name: orgName(comp), role: 'Your role: ' + role(comp), synth: S.org === 'lab', stats: bare ? 'No laptops yet' : plural(d.size, 'laptop') + ', ' + (d.TOOLS.length ? plural(d.TOOLS.length, 'AI tool') : 'no AI tools'), scan: bare ? 'Never scanned' : 'Last scan today, 09:40', open: S.menu, expanded: S.menu ? 'true' : 'false', toggle: () => comp.setState({ menu: !S.menu }), email: ME,
+        keys: (e) => { if (e.key === 'Escape' && comp.state.menu) { e.stopPropagation(); comp.setState({ menu: false }); } }, orgs: orgs.map((o) => ({ name: o[1], role: 'Your role: ' + o[2], synth: o[3], on: S.org === o[0] ? 'true' : 'false', tick: S.org === o[0], pick: () => comp.setState({ org: o[0], menu: false, drawer: null, form: null }) })) }; };
+    /* what people must not paste into a note: known key shapes, password lines, card numbers, long random strings */
+    const looksSecret = (t) => /\b(AKIA|ASIA)[A-Z0-9]{12,}|-----BEGIN [A-Z ]*PRIVATE KEY|\bgh[pousr]_\w{16,}|\bgithub_pat_\w{16,}|\bxox[abeoprs]-[\w-]{8,}|\b[sr]k_(live|test)_\w{8,}|\bsk-[\w-]{16,}|\bAIza[\w-]{20,}|\beyJ[\w-]{10,}\.[\w-]{8,}/.test(t) || /\b(pass(word|wd|phrase)?|pwd|secret|token|api[ _-]?key|access[ _-]?key)\b\s*(=|:|\bis\b)\s*["']?(?=\S*[\d!@#$%^&*])\S{5,}/i.test(t) || (t.match(/\b[A-Za-z0-9+/_=-]{32,}\b/g) || []).some((w) => /\d/.test(w) && /[a-z]/.test(w) && /[A-Z]/.test(w)) ||
+      (t.match(/\b(?:\d[ -]?){13,19}\b/g) || []).some((w) => { const n = w.replace(/\D/g, ''); let s = 0; for (let i = 0; i < n.length; i++) { let v = +n[n.length - 1 - i]; if (i % 2) { v *= 2; if (v > 9) v -= 9; } s += v; } return s % 10 === 0; });
 
     /* ---------- Shared behaviour ---------- */
-    const init = (extra) => ({ fx: FX, drawer: null, form: null, saved: false, missing: false, copied: '', ...extra });
-    const copy = (comp, key, text) => () => { try { if (typeof navigator !== 'undefined' && navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {}); } catch (e) { /* not allowed here */ } comp.setState({ copied: key }); };
-    const isOpen = (comp, r) => { const s = (comp.state.fx[r.id] || {}).state; return s !== 'verified' && s !== 'dismissed' && r.rule !== 'AI-006'; };
-    const secretOpen = (comp, s) => { const r = ALL.find((x) => x.id === s.risk); return r.rule === 'AI-006' || isOpen(comp, r); };
-    const open = (comp, id) => () => { comp.back = typeof document !== 'undefined' ? document.activeElement : null; const f = comp.state.fx[id] || {};
-      comp.setState({ drawer: id, saved: false, missing: false, copied: '', form: { state: f.state || 'open', who: f.who || '', note: f.note || '', reason: f.reason || '' } }); };
-    const close = (comp, patch) => () => { comp.setState(patch || { drawer: null, form: null }); const b = comp.back; comp.back = null; if (b && b.focus) b.focus(); };
+    const isOpen = (comp, r) => { const f = fxOf(comp, r.id), s = f && f.state; return s !== 'verified' && s !== 'dismissed' && r.rule !== 'AI-006'; };
+    const secretOpen = (comp, s) => { const r = ds(comp).byId[s.risk]; return !r || r.rule === 'AI-006' || isOpen(comp, r); };
+    const mayChange = (comp, id) => { const f = fxOf(comp, id); return manager(comp) || !!(f && f.who === ME); };
+    const open = (comp, id) => () => { comp.back = typeof document !== 'undefined' ? document.activeElement : null; const f = fxOf(comp, id) || {};
+      comp.setState({ drawer: id, saved: false, missing: false, asking: false, copied: '', form: { state: f.state || 'open', who: f.who || '', note: f.note || '', reason: f.reason || '' } }); };
+    const close = (comp, patch) => () => { comp.setState(patch || { drawer: null, form: null, asking: false }); const b = comp.back; comp.back = null; if (b && b.focus) b.focus(); };
     const focusIn = (el) => { if (el && el.focus) el.focus({ preventScroll: true }); };
     const keys = (shut) => (e) => { if (e.key === 'Escape') { e.stopPropagation(); shut(); return; } if (e.key !== 'Tab') return;
-      const all = e.currentTarget.querySelectorAll('button:not([tabindex="-1"]), select, textarea, input, a[href]'); if (!all.length) return; const a = all[0], z = all[all.length - 1];
+      const all = e.currentTarget.querySelectorAll('button:not([tabindex="-1"]):not([disabled]), select:not([disabled]), textarea, input, a[href]'); if (!all.length) return; const a = all[0], z = all[all.length - 1];
       if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); } else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); } };
-    const row = (comp, r) => { const f = comp.state.fx[r.id], s = f ? f.state : 'open', live = isOpen(comp, r);
-      return { ...r, sevLabel: SEV[r.sev], sevIcon: ICON[r.sev], sevCls: 'v-' + r.sev, started: !!f, state: s, stLabel: f ? ST[s] : 'Not started', stIcon: ICON[s], stCls: 'x-' + s, reasonText: f && s === 'dismissed' ? REASON[f.reason] || '' : '',
-        who: f && f.who ? f.who : 'Nobody', note: f ? f.note : '', hasNote: !!(f && f.note), up: f ? f.up : '', live, status: live ? 'Open' : s === 'dismissed' ? 'Dismissed' : 'Resolved', canFix: s !== 'verified' && r.rule !== 'AI-006',
-        ruleText: r.rule, spotText: r.src === 'cloud' ? r.kind + ' ' + r.where + ' in ' + r.place : r.where + ' on ' + r.place, placeText: r.place + ', ' + (r.kind ? r.kind.toLowerCase() + ' ' : '') + r.where, srcLabel: r.src === 'cloud' ? 'Cloud' : 'Device', reach: r.tool ? r.tool + ', ' + r.server : '', how: [r.access, r.sends].filter(Boolean).join(', '),
-        open: open(comp, r.id), fixAria: 'Fix: ' + r.title + ' (' + r.where + ')' }; };
-    const drawer = (comp) => { const S = comp.state, r = S.drawer && ALL.find((x) => x.id === S.drawer); if (!r) return { open: false };
-      const v = row(comp, r), f = S.fx[r.id] || { ev: [] }, F = S.form, set = (p) => comp.setState((s) => ({ form: { ...s.form, ...p }, saved: false, missing: false })), shut = close(comp);
-      const was = { state: f.state || 'open', who: f.who || '', note: f.note || '', reason: f.reason || '' };
-      const dirty = F.state !== was.state || F.who !== was.who || F.note !== was.note || (F.state === 'dismissed' && F.reason !== was.reason);
-      return { ...v, open: true, shut, keys: keys(shut), isVerified: was.state === 'verified', hasCmds: r.cmds.length > 0,
-        cmdList: r.cmds.map((c, i) => ({ text: c, label: S.copied === 'c' + i ? 'Copied' : 'Copy', copy: copy(comp, 'c' + i, c) })), stepList: r.steps.map((s) => ({ text: s })),
-        states: ['open', 'in_progress', 'fixed_pending_verify', 'dismissed'].map((s) => ({ label: s === 'open' && was.state === 'dismissed' ? 'Open (reopen)' : ST[s], on: F.state === s ? 'true' : 'false', pick: () => set({ state: s }) })),
-        isDismiss: F.state === 'dismissed', reasons: Object.keys(REASON).map((k) => ({ label: REASON[k], on: F.reason === k ? 'true' : 'false', pick: () => set({ reason: k }) })), missing: S.missing,
-        whoValue: F.who, onWho: (e) => set({ who: e.target.value }), noteValue: F.note, onNote: (e) => set({ note: e.target.value.slice(0, 2000) }), noteCount: F.note.length + ' of 2000 characters. Don’t paste a secret here.',
-        off: !dirty, saveText: F.state === 'dismissed' && was.state !== 'dismissed' ? 'Dismiss' : 'Save', savedText: S.saved ? 'Saved.' : '',
-        save: () => { if (!dirty) return; if (F.state === 'dismissed' && !F.reason) { comp.setState({ missing: true }); return; }
-          comp.setState((s) => { const old = s.fx[r.id] || { ev: [] }, ev = old.ev.concat([{ at: '2 Jan 2027, 09:52', who: ME, from: old.state, to: F.state }]);
-            return { saved: true, missing: false, fx: { ...s.fx, [r.id]: { state: F.state, who: F.who, note: F.note, reason: F.state === 'dismissed' ? F.reason : '', up: 'just now', ev } } }; }); },
-        history: f.ev.map((e) => ({ when: e.at, who: e.who, text: e.from && e.from !== e.to ? ST[e.from] + ' to ' + ST[e.to].toLowerCase() : e.from ? 'Details changed' : ST[e.to] })), hasHistory: f.ev.length > 0, noHistory: f.ev.length === 0 }; };
-    const counts = (comp) => ORDER.map((s) => { const on = ALL.filter((r) => comp.state.fx[r.id] && comp.state.fx[r.id].state === s), c = on.filter((r) => r.src === 'cloud').length; return { id: s, label: ST[s], icon: ICON[s], cls: 'x-' + s, n: on.length, dev: on.length - c, cloud: c, split: (on.length - c) + ' on devices, ' + c + ' in cloud' }; });
+    const row = (comp, r) => { const f = fxOf(comp, r.id), s = f ? f.state : 'open', live = isOpen(comp, r), blocked = r.rule === 'AI-006', may = mayChange(comp, r.id);
+      return { ...r, sevLabel: SEV[r.sev] || r.sev, sevIcon: ICON[r.sev] || ICON.medium, sevCls: 'v-' + r.sev, started: !!f, state: s, stLabel: blocked ? 'Blocked' : f ? ST[s] : 'Not started', stIcon: blocked ? ICON.blocked : ICON[s], stCls: blocked ? 'v-low' : 'x-' + s, reasonText: f && s === 'dismissed' ? REASON[f.reason] || '' : '', hasReason: !!(f && s === 'dismissed' && f.reason),
+        who: f && f.who ? f.who : 'Nobody', note: r.note || '', fixNote: f ? f.note : '', hasNote: !!(f && f.note), ai: !!r.note, up: f ? f.up : '', live, status: live ? 'Open' : blocked ? 'Blocked' : s === 'dismissed' ? 'Dismissed' : 'Resolved', canFix: s !== 'verified', may, fixText: may && !blocked ? 'Fix' : 'View',
+        ruleText: r.rule, spotText: r.src === 'cloud' ? r.kind + ' ' + r.where + ' in ' + r.place : r.where + ' on ' + r.place, srcLabel: r.src === 'cloud' ? 'Cloud' : 'Device', reach: r.tool ? r.tool + ', ' + r.server : '', how: [r.access, r.sends].filter(Boolean).join(', '),
+        open: open(comp, r.id), fixAria: (may && !blocked ? 'Fix: ' : 'View: ') + r.title + ' (' + r.where + ')' }; };
+    const drawer = (comp) => { const S = comp.state, r = S.drawer && ds(comp).byId[S.drawer]; if (!r || !S.form) return { open: false };
+      const v = row(comp, r), f = fxOf(comp, r.id) || { ev: [] }, F = S.form, set = (p) => comp.setState((s) => ({ form: { ...s.form, ...p }, saved: false, missing: false })), leave = close(comp);
+      const was = { state: f.state || 'open', who: f.who || '', note: f.note || '', reason: f.reason || '' }, edit = mayChange(comp, r.id) && r.rule !== 'AI-006', warn = F.note !== was.note && looksSecret(F.note);
+      const dirty = edit && (F.state !== was.state || F.who !== was.who || F.note !== was.note || (F.state === 'dismissed' && F.reason !== was.reason)), shut = () => { if (dirty && !comp.state.asking) comp.setState({ asking: true }); else if (comp.state.asking) comp.setState({ asking: false }); else leave(); };
+      return { ...v, open: true, shut, leave, keep: () => comp.setState({ asking: false }), asking: !!S.asking, keys: keys(shut), isVerified: was.state === 'verified', hasCmds: r.cmds.length > 0, hasAgent: !!r.agent, agentLabel: copyText(S, 'agent'), copyAgent: copy(comp, 'agent', r.agent), hasWhy: !!r.why,
+        cmdList: r.cmds.map((c, i) => ({ text: c, label: copyText(S, 'c' + i), aria: 'Copy AWS command ' + (i + 1), copy: copy(comp, 'c' + i, c) })), stepList: r.steps.map((s) => ({ text: s })), verify: r.rule === 'AI-005' || r.rule === 'AI-006' ? 'DataShield marks this verified when the proxy sees no such request for 30 days.' : 'DataShield marks this fix verified when the next scan no longer finds the problem.',
+        edit, readOnly: !edit, lockText: r.rule === 'AI-006' ? 'Nothing to fix: the proxy already stopped this.' : 'Only owners, admins and the person it’s assigned to can change this fix.', reasonText: REASON[was.reason] || '', whoText: was.who || 'Nobody', stateText: r.rule === 'AI-006' ? 'Blocked' : ST[was.state], noAssign: !manager(comp),
+        states: NEXT[was.state].map((s) => ({ label: s === 'open' && (was.state === 'dismissed' || was.state === 'verified') ? 'Open (reopen)' : ST[s], on: F.state === s ? 'true' : 'false', pick: () => set({ state: s }) })),
+        isDismiss: F.state === 'dismissed', reasons: Object.keys(REASON).map((k) => ({ label: REASON[k], on: F.reason === k ? 'true' : 'false', pick: () => set({ reason: k }) })), missing: S.missing, warn, warnId: warn ? 'note-warn' : 'note-count',
+        whoValue: F.who, onWho: (e) => set({ who: e.target.value }), noteValue: F.note, onNote: (e) => set({ note: e.target.value.slice(0, 2000) }), noteCount: F.note.length + ' of 2000 characters. Plain text; don’t paste a secret here.',
+        off: !dirty || warn, saveText: F.state === 'dismissed' && was.state !== 'dismissed' ? 'Dismiss' : 'Save', savedText: S.saved ? 'Saved.' : '',
+        save: () => { if (!dirty || warn) return; if (F.state === 'dismissed' && !F.reason) { comp.setState({ missing: true }); return; } put(comp, r.id, { state: F.state, who: F.who, note: F.note, reason: F.state === 'dismissed' ? F.reason : '' }); comp.setState({ saved: true, missing: false }); },
+        history: f.ev.map((e) => ({ when: e.at, who: e.who, text: e.from && e.from !== e.to ? ST[e.from] + ' to ' + low(ST[e.to]) : e.from ? 'Details changed' : ST[e.to] })), noHistory: f.ev.length === 0 }; };
+    const put = (comp, id, p) => { const old = fxOf(comp, id) || { ev: [], who: '', note: '', reason: '' }, ev = (old.ev || []).concat([{ at: '2 Jan 2027, 09:52', who: ME, from: old.state || '', to: p.state }]); comp.setState((s) => ({ fx: { ...s.fx, [id]: { ...old, ...p, up: 'just now', ev } } })); };
+    const counts = (comp) => ORDER.map((s) => { const on = whole(comp).ALL.filter((r) => { const f = fxOf(comp, r.id); return f && f.state === s; }), c = on.filter((r) => r.src === 'cloud').length; return { id: s, label: ST[s], icon: ICON[s], cls: 'x-' + s, n: on.length, dev: on.length - c, cloud: c, split: (on.length - c) + ' on devices, ' + c + ' in cloud' }; });
     /* ---------- Laptops ---------- */
-    const ON = { cd: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 22], cur: [2, 5, 6, 8, 10, 11, 13, 14, 16, 19, 20, 21, 23, 24], cc: [3, 5, 8, 9, 13, 16, 20, 21, 23] };
     const SEEN = ['2 minutes ago', '6 minutes ago', '14 minutes ago', '28 minutes ago', '1 hour ago', 'yesterday', '3 hours ago'];
-    const laptops = (comp) => Array.from({ length: 24 }, (_, i) => { const k = i + 1, name = 'NM-' + String(k).padStart(3, '0'), rs = RISKS.filter((r) => r.laptop === name && isOpen(comp, r)), high = rs.filter((r) => r.sev === 'high').length;
-      const f = SECRETS.filter((s) => s.laptop === name && secretOpen(comp, s)).length, tools = TOOLS.filter((t) => ON[t.id].includes(k));
-      return { name, k, platform: 'macOS', os: k % 5 === 0 ? '15.1' : '15.2', agent: k % 7 === 0 ? '0.3.1' : '0.3.2', seen: SEEN[(k * 5) % SEEN.length], enrolled: (1 + (k % 7)) + ' Dec 2026', risks: rs.length, high, medium: rs.length - high, finds: f,
-        riskText: rs.length ? String(rs.length) : 'None', riskSplit: rs.length ? [high && high + ' high', rs.length - high && (rs.length - high) + ' medium'].filter(Boolean).join(', ') : '', findText: f ? String(f) : 'None', toolCount: tools.length, toolNames: tools.map((t) => t.name).join(', '),
-        reach: tools.map((t) => { const fs = t.folders.filter((d) => d.laptop === name); return { name: t.name, sends: t.sender ? 'Can send data out through ' + t.sender : 'No way to send data out', none: fs.length === 0,
-          folders: fs.map((d) => { const c = d.files.reduce((a, x) => a + x.f.length, 0); return { path: d.path, access: d.write ? 'Can write' : 'Read-only', finds: c ? plural(c, 'open finding') : 'No open findings', cls: c ? 'v-high' : 'x-verified', icon: c ? ICON.high : ICON.verified }; }) }; }) }; });
-    /* ---------- MCP proxy, last 7 days ---------- */
-    const DAYS = [['Sun', 92, 2], ['Mon', 241, 8], ['Tue', 268, 9], ['Wed', 254, 7], ['Thu', 214, 6], ['Fri', 118, 3], ['Sat', 97, 2]];
-    const proxy = (comp) => { const red = comp.state.metric === 'redacted', j = red ? 2 : 1, top = red ? 10 : 300, pts = DAYS.map((p, i) => [i * 100 + 50, 100 - (p[j] / top) * 100]); let line = 'M' + pts[0].join(' ');
-      for (let i = 1; i < 7; i++) { const m = (pts[i - 1][0] + pts[i][0]) / 2; line += 'C' + m + ' ' + pts[i - 1][1] + ' ' + m + ' ' + pts[i][1] + ' ' + pts[i].join(' '); }
-      return { days: DAYS.map((p) => ({ day: p[0], v: p[j], title: p[0] + ': ' + p[1] + ' checked, ' + p[2] + ' redacted' })), line, area: line + 'L650 100L50 100Z', top, mid: top / 2, pC: red ? 'false' : 'true', pR: red ? 'true' : 'false', showC: () => comp.setState({ metric: 'checked' }), showR: () => comp.setState({ metric: 'redacted' }) }; };
-    const SERVERS = [['Claude Desktop', 'Filesystem', 0, 412, 9, 0, '12 minutes ago'], ['Claude Desktop', 'Slack', 1, 236, 11, 0, '31 minutes ago'], ['Cursor', 'Filesystem', 0, 331, 8, 0, '4 minutes ago'], ['Cursor', 'GitHub', 1, 178, 6, 0, '1 hour ago'], ['Claude Code', 'Filesystem', 0, 89, 3, 1, '3 hours ago'], ['Claude Code', 'Postgres', 0, 0, 0, 0, 'never']]
-      .map((s) => ({ tool: s[0], name: s[1], sends: !!s[2], logged: s[3].toLocaleString('en-US'), red: s[4], blocked: s[5], n: [s[3], s[4], s[5]], last: s[6], wrapped: s[6] !== 'never', proxyText: s[6] !== 'never' ? 'Checked by DataShield' : 'Not wrapped', cls: s[6] !== 'never' ? 'x-verified' : 'v-medium', icon: s[6] !== 'never' ? ICON.verified : ICON.medium }));
-    const WHERE = [['Claude Desktop', 'Slack', 'send_message', 'AWS access key', 1], ['Cursor', 'Filesystem', 'read_file', 'Password', 0], ['Claude Desktop', 'Filesystem', 'read_file', 'ID number', 0], ['Cursor', 'GitHub', 'create_issue', 'API token', 1], ['Claude Desktop', 'Slack', 'send_message', 'Card number', 1], ['Cursor', 'Filesystem', 'read_file', 'AWS access key', 0]];
-    const EVENTS = ['Today, 09:12', 'Today, 08:47', 'Fri 1 Jan, 17:20', 'Fri 1 Jan, 11:05', 'Fri 1 Jan, 09:31', 'Thu 31 Dec, 18:02', 'Thu 31 Dec, 16:44', 'Thu 31 Dec, 15:10', 'Thu 31 Dec, 12:26', 'Thu 31 Dec, 10:58', 'Thu 31 Dec, 09:15', 'Wed 30 Dec, 17:49', 'Wed 30 Dec, 16:13', 'Wed 30 Dec, 14:37', 'Wed 30 Dec, 13:20', 'Wed 30 Dec, 11:42', 'Wed 30 Dec, 10:08', 'Wed 30 Dec, 09:02'].map((at, i) => { const w = WHERE[i % 6]; return { at, tool: w[0], server: w[1], call: w[2], found: w[3], dir: w[4] ? 'Sent to the server' : 'Came back from the server', act: 'redacted' }; });
-    EVENTS.splice(14, 0, { at: 'Wed 30 Dec, 13:51', tool: 'Cursor', server: 'GitHub', call: 'create_pull_request', found: 'API token', dir: 'Sent to the server', act: 'logged' });
-    EVENTS.push({ at: 'Tue 29 Dec, 18:52', tool: 'Claude Code', server: 'Filesystem', call: 'read_file', found: 'API token', dir: 'Came back from the server', act: 'blocked' });
-    const ACT = { logged: ['Logged only', 'v-medium', ICON.medium], redacted: ['Redacted', 'x-verified', ICON.verified], blocked: ['Blocked', 'v-low', 'M12 3l7.5 3v5.5c0 4.6-3.1 7.9-7.5 9.5-4.4-1.6-7.5-4.9-7.5-9.5V6ZM9 12h6'] };
-    const events = EVENTS.map((e) => ({ ...e, label: ACT[e.act][0], cls: ACT[e.act][1], icon: ACT[e.act][2] }));
+    const laptops = (comp) => { const d = ds(comp); return Array.from({ length: d.size }, (_, i) => { const k = i + 1, name = pad(k), rs = (d.byLap[name] || []).filter((r) => isOpen(comp, r)), f = (d.secLap[name] || []).filter((s) => secretOpen(comp, s)).length, high = rs.filter((r) => r.sev === 'high').length;
+      return { name, k, platform: 'macOS', os: k % 5 === 0 ? '15.1' : '15.2', agent: k % 7 === 0 ? '0.3.1' : '0.3.2', seen: SEEN[(k * 5) % 7], enrolled: (1 + (k % 7)) + ' Dec 2026', risks: rs.length, high, medium: rs.filter((r) => r.sev === 'medium').length, lows: rs.filter((r) => r.sev === 'low').length, finds: f, failed: state(comp) === 'partial' && GONE.includes(name), riskText: rs.length ? String(rs.length) : 'None', riskSplit: split(rs), findText: f ? String(f) : 'None' }; }); };
+    const worst = (a, b) => b.risks - a.risks || b.high - a.high || a.k - b.k;
+    const reachOf = (comp, name) => { const d = ds(comp), k = +name.slice(3); return d.TOOLS.filter((t) => t.folders.some((x) => x.laptop === name) || (ON[t.id] || []).includes(((k - 1) % 24) + 1)).map((t) => { const fs = t.folders.filter((x) => x.laptop === name); return { name: t.name, sends: t.sender ? 'Can send data out through ' + t.sender : 'No way to send data out', none: fs.length === 0,
+      folders: fs.map((x) => { const c = x.files.reduce((a, y) => a + y.f.length, 0); return { path: x.path, access: x.write ? 'Can change files' : 'Read-only', finds: c ? plural(c, 'open finding') : 'No open findings', cls: c ? 'v-high' : 'x-verified', icon: c ? ICON.high : ICON.verified }; }) }; }); };
+    /* ---------- MCP proxy: only messages that held a secret are recorded ---------- */
+    const serversOf = (comp, k) => { const d = ds(comp), t = (id) => d.TOOLS.find((x) => x.id === id) || TOOLS.find((x) => x.id === id) || { name: id, tid: id, sender: '', servers: [] }, base = ((k - 1) % 24) + 1;
+      const raw = SEEN7[k] || TOOLS.filter((x) => (ON[x.id] || []).includes(base)).flatMap((x) => x.servers.map((s) => [x.id, s[0]])); return raw.map((s) => { const x = t(s[0]), w = s.length > 2, extra = d.kind === 'heavy' && !SEEN7[k] && k % 3 === 0; const n = w ? s.slice(2) : extra ? [k % 2, k % 11, 0] : [0, 0, 0], wr = w || extra;
+        return { tool: x.name, tid: x.tid, name: s[1], sends: s[1] === x.sender, wrapped: wr, n, logged: n[0], red: n[1], blocked: n[2], last: n[0] + n[1] + n[2] ? ['12 minutes ago', '31 minutes ago', '1 hour ago', '3 hours ago', 'yesterday'][k === 9 ? 4 : s[1] === 'Filesystem' ? Math.min(3, k % 4 + 1) : k % 4] : 'never', proxyText: wr ? 'Checked by DataShield' : 'Not wrapped', cls: wr ? 'x-verified' : 'v-medium', icon: wr ? ICON.verified : ICON.medium }; }); };
+    const activity = (comp) => { const d = ds(comp); return Array.from({ length: d.size }, (_, i) => { const k = i + 1, l = serversOf(comp, k), n = [0, 1, 2].map((j) => l.reduce((a, s) => a + s.n[j], 0)), w = l.filter((s) => s.wrapped).length; return { k, name: pad(k), wrapped: w, total: n[0] + n[1] + n[2], logged: n[0], red: n[1], blocked: n[2], last: n[0] + n[1] + n[2] ? ['12 minutes ago', '31 minutes ago', '1 hour ago', '3 hours ago', 'yesterday'][k === 9 ? 4 : k % 4] : 'never', wrapText: w ? w + ' of ' + l.length : 'None' }; }).sort((a, b) => b.red + b.logged - a.red - a.logged || b.blocked - a.blocked || a.k - b.k); };
+    const mcp = (comp) => { const l = activity(comp), sum = (k) => l.reduce((a, x) => a + x[k], 0), top = l.filter((x) => x.total).slice(0, 5), most = top.length ? top[0].total : 1; return { logged: sum('logged'), red: sum('red'), blocked: sum('blocked'), total: sum('total'), none: !top.length, any: !!top.length, top: top.map((x) => ({ name: x.name, n: x.total, pct: Math.max(4, (x.total / most) * 100) })) }; };
+    const FOUND = { Filesystem: [['read_file', 'Password'], ['read_file', 'AWS access key'], ['read_text_file', 'ID number']], Slack: [['send_message', 'AWS access key'], ['send_message', 'Card number']], GitHub: [['create_issue', 'API token'], ['create_pull_request', 'API token']] };
+    const WHEN = ['Today, 09:12', 'Today, 08:47', 'Fri 1 Jan, 17:20', 'Fri 1 Jan, 11:05', 'Thu 31 Dec, 18:02', 'Thu 31 Dec, 16:44', 'Thu 31 Dec, 10:58', 'Wed 30 Dec, 17:49', 'Wed 30 Dec, 14:37', 'Wed 30 Dec, 11:42', 'Wed 30 Dec, 09:02', 'Tue 29 Dec, 18:52', 'Tue 29 Dec, 15:10', 'Mon 28 Dec, 16:31', 'Mon 28 Dec, 10:20', 'Sun 27 Dec, 19:03'];
+    const ACT = { logged: ['Logged', 'v-medium', ICON.medium], redacted: ['Redacted', 'x-verified', ICON.verified], blocked: ['Blocked', 'v-low', ICON.blocked] };
+    const events = (comp, k) => { const out = []; serversOf(comp, k).forEach((s) => ['logged', 'redacted', 'blocked'].forEach((a, j) => { for (let i = 0; i < s.n[j]; i++) { const q = (FOUND[s.name] || FOUND.Filesystem)[i % (FOUND[s.name] || FOUND.Filesystem).length]; out.push({ tool: s.tool, server: s.name, call: q[0], found: j === 2 ? 'API token' : q[1], dir: s.sends ? 'Sent to the server' : 'Returned by the server', act: a, w: (i * 7 + j * 5 + s.name.length) % 31 }); } }));
+      out.sort((a, b) => a.w - b.w); return out.slice(0, 50).map((e, i) => ({ ...e, at: out.length === 1 ? WHEN[11] : WHEN[Math.min(15, Math.floor((i * 16) / Math.max(out.length, 8)))], label: ACT[e.act][0], cls: ACT[e.act][1], icon: ACT[e.act][2] })); };
+    /* what every screen needs */
+    const common = (comp, page) => ({ focusIn, sh: shell(comp), s: status(comp, page), d: drawer(comp), adm: manager(comp), notAdm: !manager(comp) });
+    /* a long name as a head that may shorten and an end that always shows */
+    const ends = (t, keep) => { if (t.length <= keep + 6) return { a: t, z: '' }; const from = t.length - keep - 5, at = t.slice(from, -4).search(/[-_/]/), cut = at < 0 ? t.length - keep : from + at; return { a: t.slice(0, cut), z: t.slice(cut) }; };
     /* ---------- AWS inventory ---------- */
     const who = (name, kind, read, write, how, cond) => ({ name, kind, access: read && write ? 'Read and write' : write ? 'Write' : 'Read', write, how, cond: !!cond });
     const ADMIN = who('ops-admin', 'User', 1, 1, 'Granted by the identity policy');
@@ -346,13 +446,17 @@ class Component extends DCLogic {
       { n: 2200, r: 0.7, amp: 0.38, freq: 1.2, speed: 0.19, spin: 0.13, tilt: 0.1, size: 1.55, alpha: 0.95, thread: 0.08, base: 0.5, skin: 0.28, sk: ['#F03BB0', '#E04BC0'], a: ['#FF4BB8', '#FF63C8', '#FFA0DE', '#FFFFFF'], b: ['#F04BD8', '#FF6BE0', '#E0A0FF', '#FFF4FD'], rim: [['#FF5FC8', '#C04BE8', 34, 0.18], ['#FFA6E4', '#FF7BD4', 13, 0.45], ['#FFFFFF', '#FFC4EE', 1.5, 0.85]] } ] };
     const STRINGS = [['#B65CFF', '#D07BE0', '#FFD3F2']];
 
-    return { TOOLS, RULES, RISKS, SECRETS, CLOUD, ALL, FX, ICON, SEV, ST, ORDER, SERVERS, events, BUCKETS, IDS, ON, ORB, STRINGS, ME, plural, init, copy, isOpen, open, close, keys, focusIn, row, drawer, counts, laptops, proxy };
+    return { TOOLS, RULES, ICON, SEV, RANK, ST, ORDER, AIOFF, CLOUD, BUCKETS, IDS, ON, ORB, STRINGS, ME, GONE, plural, split, init, ds, state, role, manager, fxOf, put, mayChange, copy, copyText, isOpen, secretOpen, open, close, keys, focusIn, row, drawer, counts, laptops, worst, reachOf, serversOf, activity, mcp, events, common, ends, later, looksSecret, pad };
   })();
+  timers = [];
+  componentWillUnmount() { this.timers.forEach(clearTimeout); this.timers = []; }
   renderVals() {
-    const A = Component.app, S = this.state, go = (p) => () => this.setState({ all: false, ...p }), rank = { in_progress: 0, open: 1, fixed_pending_verify: 2, verified: 3, dismissed: 4 }, sv = { high: 0, medium: 1, low: 2 };
-    const list = A.ALL.map((r) => A.row(this, r)).filter((r) => r.started && (!S.only || r.state === S.only) && (!S.src || r.src === S.src) && (!S.mine || r.who === A.ME)).sort((a, b) => rank[a.state] - rank[b.state] || sv[a.sev] - sv[b.sev]);
-    const rows = (S.all ? list : list.slice(0, 11)).map((r) => ({ ...r, spot: r.srcLabel + ', ' + r.place, openAria: 'Open the fix for ' + r.title + ' (' + r.where + ')' }));
-    return { focusIn: A.focusIn, d: A.drawer(this), rows, empty: !list.length, any: !!list.length, more: list.length > rows.length, moreText: 'Show all ' + list.length + ' fixes', showAll: () => this.setState({ all: true }), shownText: A.plural(list.length, 'fix').replace('fixs', 'fixes'),
+    const A = Component.app, S = this.state, D = A.ds(this), go = (p) => () => this.setState({ shown: 11, limit: 200, ...p }), rank = { in_progress: 0, open: 1, fixed_pending_verify: 2, verified: 3, dismissed: 4 };
+    const list = D.ALL.map((r) => ({ r, f: A.fxOf(this, r.id) })).filter((x) => x.f && (!S.only || x.f.state === S.only) && (!S.src || x.r.src === S.src) && (!S.mine || x.f.who === A.ME)).sort((a, b) => rank[a.f.state] - rank[b.f.state] || A.RANK[a.r.sev] - A.RANK[b.r.sev]);
+    /* the server sends at most 200 fixes, or 500 when asked; the counts above always cover all of them */
+    const sent = list.slice(0, S.limit), rows = sent.slice(0, S.shown).map((x) => A.row(this, x.r)).map((r) => ({ ...r, spot: r.srcLabel + ', ' + r.place, openAria: 'Open the fix for ' + r.title + ' (' + r.where + ')' })), step = sent.length <= 60 ? sent.length : Math.min(sent.length, S.shown + 50);
+    return { ...A.common(this, 'Fixes'), rows, empty: !list.length, any: !!list.length, more: sent.length > rows.length, moreText: step === sent.length ? 'Show all ' + sent.length + ' fixes' : 'Show 50 more', showAll: () => this.setState({ shown: step }), shownText: A.plural(list.length, 'fix', 'fixes'),
+      capped: list.length > sent.length && rows.length === sent.length, canLoad: S.limit < 500, load: () => this.setState({ limit: 500 }), capText: 'These are the first ' + sent.length + ' of ' + list.length + ' fixes.' + (S.limit < 500 ? '' : ' Use the filters above to reach the rest.'),
       counts: A.counts(this).map((c) => ({ ...c, on: S.only === c.id ? 'true' : 'false', aria: 'Show ' + c.label.toLowerCase() + ' fixes, ' + c.n + ': ' + c.split, pick: go({ only: S.only === c.id ? '' : c.id }) })),
       places: [['', 'Devices and cloud'], ['device', 'Devices'], ['cloud', 'Cloud']].map((p) => ({ label: p[1], on: S.src === p[0] ? 'true' : 'false', pick: go({ src: p[0] }) })), mine: S.mine ? 'true' : 'false', toggleMine: go({ mine: !S.mine }), clear: go({ only: '', src: '', mine: false }) };
   }

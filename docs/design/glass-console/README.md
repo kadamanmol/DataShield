@@ -21,4 +21,6 @@ These are Claude Design source files. They load a `support.js` runtime that the 
 
 - Overview is a new page.
 - Findings and Activity cover all devices together. The app shows them per device, so organisation-wide views need API support.
-- The screens have not been checked in a real browser for text fit, motion performance or phone layout.
+- The screens were checked in Chromium at 1440, 820 and 390 px wide: no script errors and no sideways scrolling. Safari, Firefox, real phones and screen readers have not been tried.
+- Each screen carries its own sample data. The real pages need one shared source.
+- The check that stops a secret being saved in a note runs only in the page. The server needs its own.

@@ -19,26 +19,54 @@ i { font-style: normal; display: block; } svg { flex: none; display: block; }
 h1, h2, h3, p, ol, ul, dl, dd { margin: 0; } code { font-family: inherit; overflow-wrap: anywhere; }
 button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible, [tabindex]:focus-visible { outline: 2px solid #F3C6F0; outline-offset: 2px; }
 .nv:hover { background: rgba(255,225,255,.08); color: #fff; }
-.pill { border: 1px solid rgba(255,230,255,.42); border-radius: 999px; padding: 8px 15px; font-size: 13.5px; font-weight: 500; white-space: nowrap; }
+.pill { min-height: 32px; border: 1px solid rgba(255,230,255,.42); border-radius: 999px; padding: 7px 15px; font-size: 13.5px; font-weight: 500; white-space: nowrap; }
 .pill:hover { background: rgba(255,225,255,.1); }
-.pill[aria-pressed="true"], .pill[aria-selected="true"] { background: linear-gradient(95deg, #EDB6E4, #B98BC4); border-color: transparent; color: #1A0E1C; font-weight: 600; }
-.btn { display: inline-block; padding: 10px 18px; border-radius: 999px; background: #E3A6DA; color: #1A0E1C; font-size: 14.5px; font-weight: 600; text-align: center; white-space: nowrap; } .btn:hover { background: #F0BEE8; color: #1A0E1C; }
-.btn[aria-disabled="true"] { background: #3A323E; color: #C9BCCB; cursor: default; }
-.btn2 { display: inline-block; padding: 6px 13px; border-radius: 999px; border: 1px solid rgba(255,230,255,.42); font-size: 13.5px; font-weight: 500; text-align: center; white-space: nowrap; } .btn2:hover { background: rgba(255,225,255,.12); }
+.pill[aria-pressed="true"] { background: linear-gradient(95deg, #EDB6E4, #B98BC4); border-color: transparent; color: #1A0E1C; font-weight: 600; }
+.btn { display: inline-block; min-height: 40px; padding: 10px 18px; border-radius: 999px; background: #E3A6DA; color: #1A0E1C; font-size: 14.5px; font-weight: 600; text-align: center; } .btn:hover { background: #F0BEE8; color: #1A0E1C; }
+.btn[aria-disabled="true"], .btn:disabled { background: #3A323E; color: #C9BCCB; cursor: default; }
+.btn2 { display: inline-block; min-height: 32px; padding: 6px 13px; border-radius: 999px; border: 1px solid rgba(255,230,255,.42); font-size: 13.5px; font-weight: 500; text-align: center; white-space: nowrap; } .btn2:hover { background: rgba(255,225,255,.12); }
+.btn2:disabled { color: #C9BCCB; border-color: rgba(255,230,255,.2); background: none; cursor: default; }
 .danger { border-color: #FFA0AE; color: #FFB3BE; }
 .card { min-width: 0; padding: 18px; border-radius: 20px; background: #0B080D; border: 1px solid rgba(255,225,255,.1); }
-.tr { border-top: 1px solid rgba(255,225,255,.1); } .tr:hover { background: #151118; }
-.field { width: 100%; padding: 11px 13px; border-radius: 12px; border: 1px solid rgba(255,230,255,.42); background: #1B171F; color: #F7EFF8; font: inherit; font-size: 15px; } .field::placeholder { color: #B5A8B8; } .field option { background: #1B171F; color: #F7EFF8; }
+.tr { border-top: 1px solid rgba(255,225,255,.1); }
+.field { width: 100%; min-height: 40px; padding: 10px 13px; border-radius: 12px; border: 1px solid rgba(255,230,255,.42); background: #1B171F; color: #F7EFF8; font: inherit; font-size: 15px; } .field::placeholder { color: #B5A8B8; } .field option { background: #1B171F; color: #F7EFF8; } .field:disabled { color: #C9BCCB; border-color: rgba(255,230,255,.2); } .field[aria-invalid="true"] { border-color: #FFA0AE; }
 .v-high { --s: #FFA0AE; } .v-medium { --s: #FFCB85; } .v-low { --s: #A9CBFF; }
 .x-open { --s: #E8DCE9; } .x-in_progress { --s: #FFCB85; } .x-fixed_pending_verify { --s: #D9C3FF; } .x-verified { --s: #8EE0B4; } .x-dismissed { --s: #BDB0BF; }
 .tag { display: inline-flex; align-items: center; gap: 6px; color: var(--s); font-size: 13.5px; font-weight: 600; white-space: nowrap; }
+.chip { display: inline-block; padding: 1px 8px; border-radius: 999px; border: 1px solid rgba(169,203,255,.6); color: #C4DBFF; font-size: 12px; font-weight: 600; line-height: 1.5; white-space: nowrap; }
+.syn { border-color: #FFCB85; color: #FFCB85; }
 .mut { color: #C9BCCB; }
+.lnk { min-height: 32px; font-weight: 600; text-decoration: underline; text-decoration-color: rgba(243,198,240,.5); text-underline-offset: 3px; } .lnk:hover { text-decoration-color: #F3C6F0; }
 .hid { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.scroll { overflow-x: auto; margin: 0 -18px; padding: 0 18px; }
-@media (max-width: 1320px) and (min-width: 861px) { .side { width: 64px !important; padding: 18px 10px !important; } .side .lbl { display: none; } }
-@media (max-width: 860px) { .page { padding: 0 !important; } .frame { flex-direction: column; border-radius: 0 !important; } .side { width: auto !important; gap: 14px !important; } .side nav { flex-direction: row !important; flex-wrap: wrap; } .cols { grid-template-columns: minmax(0,1fr) !important; } .cols > * { grid-column: 1 !important; grid-row: auto !important; } .wide { display: none !important; } }
+.code { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: 12px; background: #221C26; } .code code { flex: 1; min-width: 0; padding-top: 6px; font-size: 13px; line-height: 1.42; user-select: all; } .code .btn2 { flex: none; max-width: 45%; white-space: normal; }
+.main { flex: 1; min-width: 0; container: main / inline-size; display: flex; flex-direction: column; gap: 14px; }
+/* a table that turns each row into a card when its own box is narrow */
+.tw { container: tb / inline-size; }
+.rw { display: grid; column-gap: 14px; align-items: center; padding: 11px 0; border-top: 1px solid rgba(255,225,255,.1); font-size: 14px; line-height: 1.34; } .rw:hover { background: #151118; }
+.hd { display: grid; column-gap: 14px; align-items: center; padding: 8px 0; font-size: 13px; color: #C9BCCB; }
+.rw > *, .hd > * { min-width: 0; } .any { overflow-wrap: anywhere; }
+.sub { display: block; font-size: 13px; font-weight: 400; color: #C9BCCB; }
+@container tb (max-width: 879px) {
+  .hd { display: none !important; }
+  .rw { grid-template-columns: repeat(4, minmax(0,1fr)) !important; gap: 12px 16px; align-items: start; padding: 16px 0; }
+  .rw > .w2 { grid-column: span 2; }
+  .rw > [data-l]::before { content: attr(data-l); display: block; flex-basis: 100%; font-size: 12.5px; font-weight: 400; line-height: 1.5; color: #C9BCCB; }
+  .rw > .tag { display: flex; flex-wrap: wrap; row-gap: 0; white-space: normal; }
+}
+@container tb (max-width: 599px) { .rw { grid-template-columns: repeat(2, minmax(0,1fr)) !important; } }
+@container main (max-width: 959px) { .cols { grid-template-columns: minmax(0,1fr) !important; } .c4 { grid-template-columns: repeat(2, minmax(0,1fr)) !important; } .wide { display: none !important; } }
+@container main (max-width: 519px) { .c4 { grid-template-columns: minmax(0,1fr) !important; } .c4.sm { grid-template-columns: repeat(2, minmax(0,1fr)) !important; gap: 10px !important; } .c4.sm > .card { padding: 14px; } }
+.acct { position: sticky; bottom: 14px; z-index: 5; background: #0B080D; }
+.pop { position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 30; width: 268px; padding: 14px; border-radius: 16px; background: #1F1923; border: 1px solid rgba(255,225,255,.28); box-shadow: 0 18px 44px rgba(0,0,0,.55); }
+.org { width: 100%; min-height: 44px; padding: 8px; border-radius: 12px; } .org:hover { background: rgba(255,225,255,.08); }
+.orow { width: 100%; min-height: 44px; padding: 8px 10px; border-radius: 11px; } .orow:hover { background: rgba(255,225,255,.1); } .orow[aria-pressed="true"] { background: #3A2740; }
+.bar { height: 8px; border-radius: 4px; background: #2C2531; overflow: hidden; }
+.skel { border-radius: 20px; background: #17121A; border: 1px solid rgba(255,225,255,.08); }
+.gear { display: none; }
+@media (max-width: 1320px) and (min-width: 861px) { .side { width: 64px !important; padding: 18px 10px !important; } .side .lbl { display: none; } .gear { display: block; margin: 0 auto; } }
+@media (max-width: 860px) { .page { padding: 0 !important; } .frame { flex-direction: column; border-radius: 0 !important; } .side { width: auto !important; gap: 12px !important; } .side nav { flex-direction: row !important; flex-wrap: wrap; } .side nav .nv { padding: 9px 11px !important; gap: 8px !important; } .acct { position: static; } .pop { position: static; width: auto; } .main { flex: none; width: 100%; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
-@media (max-width: 860px) { .stagex { min-height: 380px !important; } }
+@media (max-width: 860px) { .stagex { flex: none !important; min-height: 330px !important; } .stagex p { font-size: 22px !important; } .signin { padding: 30px 22px !important; } }
 </style>
 </helmet>
 <div class="page" style="min-height: max(900px, 100vh); padding: 20px; display: flex; background: radial-gradient(50% 60% at 0% 45%, #3A1F3C 0%, rgba(58,31,60,0) 100%), radial-gradient(45% 60% at 100% 60%, #2C1830 0%, rgba(44,24,48,0) 100%), #08050A">
@@ -46,24 +74,25 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
     <section class="stagex" ref="{{ stageRef }}" aria-label="DataShield" style="position: relative; overflow: hidden; flex: 1; min-width: 0; min-height: 320px; padding: 28px; border-radius: 20px; background: radial-gradient(50% 56% at 50% 48%, #32183A 0%, #0B080D 78%); box-shadow: inset 0 0 0 1px rgba(255,225,255,.1); display: flex; flex-direction: column; justify-content: space-between">
       <canvas ref="{{ canvasRef }}" aria-hidden="true" style="position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none"></canvas>
       <div style="position: relative; display: flex; align-items: center; gap: 10px; font-size: 20px; font-weight: 600"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.8l8 3.1v5.6c0 5-3.3 8.5-8 10-4.7-1.5-8-5-8-10V5.9ZM8 12h8M12 8v8"></path></svg>DataShield</div>
-      <div data-node="orb" aria-hidden="true" style="position: absolute; left: 50%; top: 48%; width: 340px; height: 340px; max-width: 80%; transform: translate(-50%, -50%)"></div>
+      <div data-node="orb" aria-hidden="true" style="position: absolute; left: 50%; top: 46%; width: min(340px, 46%); min-width: 170px; aspect-ratio: 1; transform: translate(-50%, -50%)"></div>
       <p style="position: relative; max-width: 440px; font-size: 27px; line-height: 1.18; font-weight: 500; text-wrap: balance">See which files your company’s AI tools can reach, and what to fix first</p>
     </section>
-    <main style="flex: 0 1 460px; min-width: 0; padding: 44px 40px; border-radius: 20px; background: #0B080D; border: 1px solid rgba(255,225,255,.1); display: flex; flex-direction: column; justify-content: center; gap: 20px">
+    <main class="signin" style="flex: 0 1 460px; min-width: 0; padding: 44px 40px; border-radius: 20px; background: #0B080D; border: 1px solid rgba(255,225,255,.1); display: flex; flex-direction: column; justify-content: center; gap: 18px">
       <span style="align-self: flex-start; padding: 7px 13px; border-radius: 999px; border: 1px dashed #D9C5DB; font-size: 13px">Sample data</span>
       <h1 style="font-size: 30px; line-height: 1.15; font-weight: 500">Sign in to DataShield</h1>
-      <div><label for="email" style="display: block; margin-bottom: 7px; font-size: 14.5px; font-weight: 600">Email</label><input id="email" class="field" type="email" autoComplete="off" placeholder="you@northmere.example"></div>
-      <div><label for="password" style="display: block; margin-bottom: 7px; font-size: 14.5px; font-weight: 600">Password</label><input id="password" class="field" type="password" autoComplete="off" aria-describedby="mock"></div>
-      <a class="btn" href="Overview.dc.html" style="padding: 13px 18px; font-size: 15.5px">Sign in</a>
-      <p id="mock" class="mut" style="font-size: 13.5px; line-height: 1.45">This is a design preview. Leave the password empty; nothing you type is sent or saved.</p>
+      <p id="mock" style="padding: 12px 14px; border-radius: 12px; background: #221C26; font-size: 14px; line-height: 1.45">This is a design preview. Use made-up values, never your real password. Nothing you type is sent or saved.</p>
+      <sc-if value="{{ alert }}" hint-placeholder-val="{{ false }}"><p role="alert" style="padding: 12px 14px; border-radius: 12px; border: 1px solid #FFA0AE; font-size: 14.5px; line-height: 1.45; color: #FFB3BE">{{ alertText }}</p></sc-if>
+      <div><label for="email" style="display: block; margin-bottom: 7px; font-size: 14.5px; font-weight: 600">Email</label><input id="email" ref="{{ emailRef }}" class="field" type="email" autoComplete="off" placeholder="you@northmere.example" aria-invalid="{{ badEmail }}" aria-describedby="email-e" onChange="{{ tidy }}" onKeyDown="{{ enter }}"><p id="email-e" role="status" style="margin-top: 6px; font-size: 13.5px; color: #FFA0AE">{{ emailError }}</p></div>
+      <div><label for="password" style="display: block; margin-bottom: 7px; font-size: 14.5px; font-weight: 600">Password</label><input id="password" ref="{{ passRef }}" class="field" type="password" autoComplete="off" aria-invalid="{{ badPass }}" aria-describedby="password-e" onChange="{{ tidy }}" onKeyDown="{{ enter }}"><p id="password-e" role="status" style="margin-top: 6px; font-size: 13.5px; color: #FFA0AE">{{ passError }}</p></div>
+      <a class="btn" ref="{{ goRef }}" href="Overview.dc.html" onClick="{{ go }}" style="padding: 13px 18px; font-size: 15.5px">Sign in</a>
     </main>
   </div>
 
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"state":{"editor":"enum","options":["ready","wrong password","rate limited","unreachable","session expired"],"default":"ready","section":"Preview","tsType":"string"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
-  state = {};
+  state = { emailError: '', passError: '', tried: false };
   static app = (() => {
     const ORB = { glows: [['#8A2FA8', 0.5, 2.0], ['#FF5FC8', 0.45, 1.15]], shells: [
       { n: 1200, r: 1.0, amp: 0.5, freq: 1.1, speed: 0.14, spin: 0.08, tilt: 0.3, size: 1.8, alpha: 0.75, thread: 0.14, base: 0.32, skin: 0.05, sk: ['#6A2B8F', '#A05BC8'], a: ['#7A3BC8', '#9A5BE0', '#C79BFF', '#F0DCFF'], b: ['#C83BB0', '#E05BC8', '#FF9BE0', '#FFDFF5'], rim: [['#A05BFF', '#FF5BC8', 14, 0.13], ['#D9B8FF', '#FFB0E8', 0.9, 0.4]] },
@@ -241,13 +270,23 @@ class Component extends DCLogic {
   })();
   stageRef = (el) => { this.stageEl = el; };
   canvasRef = (el) => { this.canvasEl = el; };
-  componentDidMount() {
-    if (!this.stageEl || !this.canvasEl) return; const A = Component.app;
-    this.engine = new A.Engine({ stage: this.stageEl, canvas: this.canvasEl, version: () => '', orbScale: 0.385, strings: A.STRINGS, orbSpec: A.ORB, connect: () => [] });
-    this.engine.start();
+  timers = [];
+  componentDidMount() { this.sync(); }
+  componentDidUpdate() { this.sync(); if (this.engine) this.engine.refresh(); }
+  componentWillUnmount() { this.timers.forEach(clearTimeout); this.timers = []; if (this.engine) { this.engine.stop(); this.engine = null; } }
+  /* the drawing follows its stage: states without a map have none */
+  sync() { const A = Component.app; if (this.engine && this.engine.stage !== this.stageEl) { this.engine.stop(); this.engine = null; } if (!this.engine && this.stageEl && this.canvasEl) { this.engine = new A.Engine({ stage: this.stageEl, canvas: this.canvasEl, version: () => (this.mapKey ? this.mapKey() : ''), orbScale: 0.385, strings: A.STRINGS, orbSpec: A.ORB, connect: (n, R) => this.connect(n, R) }); this.engine.start(); } }
+  emailRef = (el) => { this.emailEl = el; };
+  passRef = (el) => { this.passEl = el; };
+  goRef = (el) => { this.goEl = el; };
+  connect() { return []; }
+  renderVals() {
+    const S = this.state, mode = (this.props && this.props.state) || 'ready', MSG = { 'wrong password': 'Invalid email or password.', 'rate limited': 'Too many requests. Please wait a moment and try again.', unreachable: 'Can’t reach the DataShield server. Check your connection and try again.', 'session expired': 'Your session has ended. Please sign in again.' };
+    /* the typed values are only looked at here, when Sign in is pressed; they are never kept */
+    const go = (e) => { const mail = this.emailEl ? this.emailEl.value.trim() : '', word = this.passEl ? this.passEl.value.length : 0, a = !mail ? 'Enter your email address.' : /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(mail) ? '' : 'Enter a valid email address, for example name@company.com.', b = word ? '' : 'Enter a password. Any made-up one works here.', stop = a || b || (mode !== 'ready' && mode !== 'session expired');
+      if (stop) { e.preventDefault(); e.stopPropagation(); if (a && this.emailEl) this.emailEl.focus(); else if (this.passEl) this.passEl.focus(); } else if (this.passEl) this.passEl.value = ''; this.setState({ emailError: a, passError: b, tried: true }); };
+    return { stageRef: this.stageRef, canvasRef: this.canvasRef, emailRef: this.emailRef, passRef: this.passRef, goRef: this.goRef, go, enter: (e) => { if (e.key === 'Enter') { e.preventDefault(); if (this.goEl) this.goEl.click(); } }, tidy: () => { if (S.emailError || S.passError) this.setState({ emailError: '', passError: '' }); }, badEmail: !!S.emailError, badPass: !!S.passError, emailError: S.emailError, passError: S.passError, alert: !!MSG[mode], alertText: MSG[mode] || '' };
   }
-  componentWillUnmount() { if (this.engine) { this.engine.stop(); this.engine = null; } }
-  renderVals() { return { stageRef: this.stageRef, canvasRef: this.canvasRef }; }
 }
 </script>
 </body>
