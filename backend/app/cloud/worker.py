@@ -16,6 +16,11 @@ schedule_scan_jobs() (migration 0006), which queues a 'schedule' job for each ve
 whose next_scan_at has passed and that has no queued or running job, and moves next_scan_at
 forward. `python -m app.cloud.worker --schedule-once` runs that step once and exits.
 
+The loop also deletes MCP events past their retention every CLEANUP_SECONDS
+(app.devices.mcp_events_retention): this is the one background process every install runs, also
+without AWS. A cleanup error is logged and never stops scans. `python -m app.cloud.worker
+--cleanup-once` deletes everything past its retention and exits (for cron).
+
 The AWS session (session_factory) and the scanner (scan_fn) are injectable for tests.
 Errors stored on a job are sanitised (app.cloud.connect.scan_error): an AWS operation and
 code, or a short word; never an exception message.
@@ -43,6 +48,7 @@ from app.cloud.ingest import ingest
 from app.cloud.models import CloudAccount, ScanJob
 from app.cloud.operations import run_within_budget
 from app.database.session import get_sessionmaker, set_org_context
+from app.devices import mcp_events_retention
 
 log = logging.getLogger("datashield.cloud.worker")
 
@@ -59,6 +65,8 @@ SCAN_BUDGET_SECONDS = 20 * 60  # overall wall-clock budget for one scan
 POLL_SECONDS = 5.0
 SCHEDULE_SECONDS = 60.0  # how often the loop looks for accounts due a scheduled scan
 SCHEDULE_BATCH = 100  # accounts queued per call at most
+CLEANUP_SECONDS = 10 * 60.0  # how often the loop deletes old MCP events
+CLEANUP_MAX_BATCHES = 20  # per round, so a large backlog never keeps scans waiting long
 
 ScanFn = Callable[..., dict[str, Any]]
 
@@ -313,6 +321,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="queue the scans that are due by schedule, then exit (runs no scan)",
     )
+    parser.add_argument(
+        "--cleanup-once",
+        action="store_true",
+        help="delete MCP events past their retention, then exit (runs no scan)",
+    )
     parser.add_argument("--poll-seconds", type=float, default=POLL_SECONDS)
     parser.add_argument("--schedule-seconds", type=float, default=SCHEDULE_SECONDS)
     args = parser.parse_args(argv)
@@ -320,6 +333,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.schedule_once:
         schedule_once()
+        return 0
+    if args.cleanup_once:
+        mcp_events_retention.cleanup()
         return 0
     if args.once:
         run_once()
@@ -335,7 +351,7 @@ def main(argv: list[str] | None = None) -> int:
     signal.signal(signal.SIGINT, stop)
     worker_id = default_worker_id()
     log.info("cloud scan worker %s started", worker_id)
-    next_schedule = 0.0
+    next_schedule = next_cleanup = 0.0
     while not stopping:
         if time.monotonic() >= next_schedule:
             try:
@@ -343,6 +359,12 @@ def main(argv: list[str] | None = None) -> int:
             except Exception:
                 log.exception("scheduler error")
             next_schedule = time.monotonic() + args.schedule_seconds
+        if time.monotonic() >= next_cleanup:
+            try:
+                mcp_events_retention.cleanup(max_batches=CLEANUP_MAX_BATCHES)
+            except Exception:
+                log.exception("MCP events cleanup error")
+            next_cleanup = time.monotonic() + CLEANUP_SECONDS
         try:
             job = run_once(worker_id=worker_id)
         except Exception:

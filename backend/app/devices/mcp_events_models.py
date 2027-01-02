@@ -5,8 +5,9 @@ what the proxy did, and which secret rules matched how often. Never argument or 
 
 The id comes from the agent, so a resent event is ignored: the primary key is
 (organization_id, id), which also keeps one tenant's ids from colliding with another's.
-Tenant-owned like every other table (forced RLS); events are never changed or deleted by the
-app role.
+Tenant-owned like every other table (forced RLS). The app role can't change or delete events;
+they are deleted MCP_EVENTS_RETENTION_DAYS after received_at, only through the
+delete_old_mcp_events() database function (migration 0011, app.devices.mcp_events_retention).
 """
 
 import uuid
@@ -48,6 +49,7 @@ class McpEvent(Base):
         ),
         Index("ix_mcp_events_org_device_at", "organization_id", "device_id", "at"),
         Index("ix_mcp_events_org_accessor_at", "organization_id", "accessor_id", "at"),
+        Index("ix_mcp_events_received_at", "received_at"),  # for the cleanup
     )
 
     id: Mapped[uuid.UUID]

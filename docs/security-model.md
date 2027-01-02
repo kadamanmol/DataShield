@@ -88,6 +88,28 @@ token works once. Expired rows are cleaned up as requests come in.
 `batch_id` changes nothing). Findings carry a keyed fingerprint, never the secret value. Contract:
 `docs/contracts/device-findings-v1.md`.
 
+## Data retention
+| Data | Kept |
+|---|---|
+| `mcp_events` (what the MCP proxy logged) | `MCP_EVENTS_RETENTION_DAYS` after the server received it: default 180, 0 = for ever, otherwise at least 45 |
+| `device_token_uses` | a few minutes, until the token has expired; swept as requests come in |
+| `device_upload_batches`, `scan_jobs` | not deleted (small receipts; the latest batches decide which findings are current) |
+| audit logs, findings, remediations, assets, accessors | never deleted by a retention job |
+
+- **Who deletes.** The API's role has no DELETE on `mcp_events`. It may only call
+  `delete_old_mcp_events(days, limit)` (migration `0011`), a `SECURITY DEFINER` function that
+  deletes the oldest events of every tenant, at most 10,000 per call, and returns only a count.
+- **The floor is in the database.** The function treats anything from 1 to 44 days as 45. The
+  AI-005 / AI-006 risks read the last 30 days and the activity counts the last 7, so a cleanup
+  can't change them. The dashboard's "Last event" and "Recent events" have no fixed window: they
+  cover the events still kept. The API and worker also refuse to start with a value from 1 to 44.
+- **Server time.** Age is `received_at`, not the device's `at`, so a wrong or manipulated device
+  clock can't make events vanish early or stay for ever. An event uploaded late is kept for the
+  full time from its upload.
+- **When.** The worker (`python -m app.cloud.worker`, the `cloud-worker` service) cleans up at
+  start and every 10 minutes, in batches of 5,000. Run it in device-only installs too, or run
+  `python -m app.cloud.worker --cleanup-once` from cron. Without either, nothing is deleted.
+
 ## Known gaps (deliberate, tracked)
 - No refresh tokens / OIDC yet (access token only, 15 min).
 - Sign-in limits are per email and short, so someone can keep a known address locked out by

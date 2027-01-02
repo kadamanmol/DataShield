@@ -22,7 +22,7 @@ const KNOWN_TOOLS = ["claude-desktop", "cursor", "claude-code"];
 type State = { key: string; data: McpActivity } | { key: string; error: "missing" | "failed" };
 
 function Time({ iso }: { iso: string | null }) {
-  if (!iso) return <>never</>;
+  if (!iso) return <>none on record</>; // old events are deleted, so never say "never"
   return (
     <time dateTime={iso} title={formatDateTime(iso)}>
       {formatRelative(iso)}
@@ -217,7 +217,7 @@ function ruleSummary(event: McpEvent): string {
 
 function RecentEvents({ events, tools, anyWrapped }: { events: McpEvent[]; tools: ExposureTool[]; anyWrapped: boolean }) {
   if (events.length === 0) {
-    return anyWrapped ? <p className="muted">No secrets seen in MCP traffic yet.</p> : null;
+    return anyWrapped ? <p className="muted">No secrets on record in MCP traffic.</p> : null;
   }
   return (
     <>

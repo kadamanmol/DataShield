@@ -8,8 +8,11 @@
   Events are matched to servers by (tool id, server name), so events stored before a scan
   reported their server still count.
 - events_7d: logged / redacted / blocked events of the last 7 days; last_event_at: the latest
-  event of any action at any time.
-- recent: the 50 latest events, newest first. Rule ids, severities and counts only.
+  event of any action still stored.
+- recent: the 50 latest events still stored, newest first. Rule ids, severities and counts only.
+
+Events are deleted after MCP_EVENTS_RETENTION_DAYS (never within the 7 days above). A server
+then has no last_event_at, and one that only its events named is no longer listed.
 
 Every function takes a session whose tenant context is already set (RLS) and also filters by
 organization id explicitly. A fixed handful of queries per request, whatever the size.
@@ -90,7 +93,7 @@ def device_mcp_activity(
         )
     ).all()
 
-    # 2. Event counts per server and action: last 7 days, and the latest time ever.
+    # 2. Event counts per server and action: last 7 days, and the latest one stored.
     stats = db.execute(
         select(
             McpEvent.tool_id,
