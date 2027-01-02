@@ -437,6 +437,7 @@ def _buckets(inv: Mapping[str, Any], out: _Collector) -> None:
             ),
         )
         public = _or(via_policy, via_acl)
+        blocked = _or(_fully_blocked(pab), _fully_blocked(account_pab))
         if public is True:
             out.add(
                 "AWS-S3-001",
@@ -457,12 +458,32 @@ def _buckets(inv: Mapping[str, Any], out: _Collector) -> None:
                 "AWS-S3-001", arn, "bucket", "public policy, ACL or block settings not read"
             )
 
-        blocked = _or(_fully_blocked(pab), _fully_blocked(account_pab))
         if public is not True:
             if blocked is False:
                 out.add("AWS-S3-002", "medium", arn, "bucket", dict(setting_evidence))
             elif blocked is None:
-                out.unknown("AWS-S3-002", arn, "bucket", "public access block settings not read")
+                if public is None:
+                    # Nothing that decides exposure could be read (neither the policy/ACL nor
+                    # the block settings) — typically a throttled bucket on a first scan. We
+                    # cannot tell whether it is public, so surface it as a medium finding
+                    # rather than hide it; a later clean scan resolves it if it turns out not
+                    # to be public. (A bucket known not public keeps the plain unknown.)
+                    out.add(
+                        "AWS-S3-002",
+                        "medium",
+                        arn,
+                        "bucket",
+                        {
+                            "public_access": "unknown",
+                            "policy_is_public": policy_public,
+                            "acl_public": acl_public,
+                            **setting_evidence,
+                        },
+                    )
+                else:
+                    out.unknown(
+                        "AWS-S3-002", arn, "bucket", "public access block settings not read"
+                    )
 
         versioning = b.get("versioning")
         if versioning is None:
