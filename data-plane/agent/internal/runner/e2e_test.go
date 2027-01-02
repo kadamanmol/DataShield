@@ -25,7 +25,7 @@ func TestAgainstRealBackend(t *testing.T) {
 	defer cancel()
 	c, ks := client.New(url), &keystore.Memory{}
 	cfg, err := Enroll(ctx, c, ks, filepath.Join(t.TempDir(), "agent.json"), url, token,
-		Device{Name: "e2e-mac", Platform: "macos", OSVersion: "macOS 15.2", AgentVersion: "e2e"})
+		Device{Name: "e2e-mac", Platform: "macos", OSVersion: "macOS 15.2", AgentVersion: "e2e"}, false)
 	if err != nil {
 		t.Fatalf("enroll: %v", err)
 	}
@@ -38,7 +38,7 @@ func TestAgainstRealBackend(t *testing.T) {
 	}
 	// The token is single use.
 	if _, err := Enroll(ctx, c, &keystore.Memory{}, filepath.Join(t.TempDir(), "b.json"), url, token,
-		Device{Name: "second", Platform: "macos"}); err == nil {
+		Device{Name: "second", Platform: "macos"}, false); err == nil {
 		t.Fatal("a used enrollment token was accepted twice")
 	}
 	t.Log("enrolled device", cfg.DeviceID)
@@ -57,7 +57,7 @@ func TestScanAgainstRealBackend(t *testing.T) {
 	defer cancel()
 	c, ks := client.New(url), &keystore.Memory{}
 	cfg, err := Enroll(ctx, c, ks, filepath.Join(t.TempDir(), "agent.json"), url, token,
-		Device{Name: "e2e-scan-mac", Platform: "macos", OSVersion: "macOS 15.2", AgentVersion: "e2e"})
+		Device{Name: "e2e-scan-mac", Platform: "macos", OSVersion: "macOS 15.2", AgentVersion: "e2e"}, false)
 	if err != nil {
 		t.Fatalf("enroll: %v", err)
 	}

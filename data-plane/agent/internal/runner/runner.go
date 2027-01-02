@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math/big"
 	"time"
@@ -17,9 +18,10 @@ import (
 	"datashield/agent/internal/keystore"
 )
 
-// ErrRevoked means the server refused the device's credentials twice in a row. The agent stops
-// and the user must enroll again with a new token.
-var ErrRevoked = errors.New("this device was revoked or its key is no longer accepted; enroll again with a new token")
+// ErrAlreadyEnrolled means a config already exists for this device. Enroll refuses to replace it
+// unless force is set, so a second enrollment can't silently register a duplicate server device
+// and throw the old key away.
+var ErrAlreadyEnrolled = errors.New("this device is already enrolled; run `datashield-agent enroll --force` to replace the enrollment with a new device and key")
 
 // Defaults from the M2 design.
 const (
@@ -36,12 +38,47 @@ type Device struct {
 }
 
 // Enroll makes a new key, registers it with the server, and saves the key and settings.
-// The key is saved only after the server accepts it, so a failed enrollment leaves nothing behind.
-func Enroll(ctx context.Context, c *client.Client, ks keystore.Store, cfgPath, serverURL, enrollmentToken string, d Device) (config.Config, error) {
+//
+// If a config already exists it refuses unless force is set, so re-running enroll by mistake can't
+// register a duplicate server device and discard the working key (pass force to rotate on purpose).
+//
+// Ordering keeps a partial failure from stranding an orphan server device: the key is stored
+// before the server call, because the key doesn't depend on the device ID and a keystore failure
+// (a locked Keychain, say) must happen before any device is registered. If the server then refuses
+// enrollment, the new key is rolled back (the previous key, if any, is restored) so a failed
+// enrollment leaves the earlier state intact. The only write left after the server call is the
+// config file, whose failure is also rolled back; the registered device itself can't be undone
+// from the agent, which is inherent without a server-side delete.
+func Enroll(ctx context.Context, c *client.Client, ks keystore.Store, cfgPath, serverURL, enrollmentToken string, d Device, force bool) (config.Config, error) {
+	switch _, err := config.Load(cfgPath); {
+	case err == nil:
+		if !force {
+			return config.Config{}, ErrAlreadyEnrolled
+		}
+	case errors.Is(err, config.ErrNotEnrolled):
+		// not enrolled yet: go ahead
+	default:
+		return config.Config{}, err
+	}
+
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		return config.Config{}, err
 	}
+
+	// Remember any existing key so a failed (re-)enrollment can be undone.
+	oldKey, hadKey := ks.Load()
+	restore := func() {
+		if hadKey == nil {
+			_ = ks.Save(oldKey)
+		} else {
+			_ = ks.Delete()
+		}
+	}
+	if err := ks.Save(priv); err != nil {
+		return config.Config{}, fmt.Errorf("store device key: %w", err)
+	}
+
 	resp, err := c.Enroll(ctx, client.EnrollRequest{
 		EnrollmentToken: enrollmentToken,
 		PublicKey:       base64.StdEncoding.EncodeToString(pub),
@@ -51,12 +88,11 @@ func Enroll(ctx context.Context, c *client.Client, ks keystore.Store, cfgPath, s
 		AgentVersion:    d.AgentVersion,
 	})
 	if errors.Is(err, client.ErrUnauthorized) {
+		restore()
 		return config.Config{}, errors.New("the enrollment token was not accepted (it may be wrong, used or expired); ask your admin for a new one")
 	}
 	if err != nil {
-		return config.Config{}, err
-	}
-	if err := ks.Save(priv); err != nil {
+		restore()
 		return config.Config{}, err
 	}
 	cfg := config.Config{
@@ -66,6 +102,7 @@ func Enroll(ctx context.Context, c *client.Client, ks keystore.Store, cfgPath, s
 		OrganizationID: resp.OrganizationID,
 	}
 	if err := config.Save(cfgPath, cfg); err != nil {
+		restore()
 		return config.Config{}, err
 	}
 	return cfg, nil
@@ -95,9 +132,17 @@ func (h *Heartbeater) Once(ctx context.Context) error {
 	return err
 }
 
-// Run sends a heartbeat now and then every Interval until ctx ends or the device is revoked.
-// Network and server errors are retried with growing waits (30 s, 1 min, 2 min, ... up to
-// Interval). Two 401 answers in a row mean the device was revoked.
+// Run sends a heartbeat now and then every Interval until ctx ends. Errors are retried with
+// growing waits (30 s, 1 min, 2 min, ... up to Interval); Run returns only when ctx ends.
+//
+// A 401 is never treated as a permanent, fatal revocation. The agent can't tell a real revocation
+// from a transient refusal — a clock skew (the server rejects a token whose iat is too far ahead)
+// or a token that expired in flight both look the same, and the device token lives only a couple
+// of minutes. Exiting on a 401 used to kill the background service for good (launchd/systemd saw a
+// clean exit and didn't restart it), so a brief clock skew took the agent down permanently. Now a
+// 401 just backs off and retries like any other error: if the clock, the network or the server
+// settles, the agent recovers on its own; if the device really was revoked, heartbeats keep
+// failing but the service stays alive instead of dying silently.
 func (h *Heartbeater) Run(ctx context.Context) error {
 	interval := h.Interval
 	if interval <= 0 {
@@ -112,27 +157,21 @@ func (h *Heartbeater) Run(ctx context.Context) error {
 		log = slog.Default()
 	}
 	retry := FirstRetry
-	unauthorized := 0
 	for {
 		err := h.Once(ctx)
 		wait := interval
 		switch {
+		case ctx.Err() != nil:
+			return nil // context ended: a normal stop
 		case err == nil:
-			unauthorized, retry = 0, FirstRetry
+			retry = FirstRetry
 			log.Info("heartbeat sent")
 		case errors.Is(err, client.ErrUnauthorized):
-			unauthorized++
-			if unauthorized >= 2 {
-				log.Error("device credentials refused twice; stopping")
-				return ErrRevoked
-			}
-			// One retry soon, in case it was a clock jump or a server restart.
-			wait = FirstRetry
-			log.Warn("device credentials refused; retrying once")
+			wait = jitter(retry)
+			log.Warn("device credentials refused (clock skew, an expired token, or a revoked device); will keep retrying",
+				"wait", wait.String())
+			retry = min(retry*2, interval)
 		default:
-			if ctx.Err() != nil {
-				return nil
-			}
 			wait = jitter(retry)
 			log.Warn("heartbeat failed; will retry", "error", err.Error(), "wait", wait.String())
 			retry = min(retry*2, interval)

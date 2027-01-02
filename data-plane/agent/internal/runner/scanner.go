@@ -302,7 +302,9 @@ func (s *Scanner) fingerprintKey(opt ScanOptions, out *ScanOutcome) ([]byte, err
 // two never run at the same time) until ctx ends. After each accepted upload, AfterUpload sends
 // the MCP proxy's events. Upload errors are retried
 // by the uploader with growing waits; if it still fails, the next scheduled scan makes a new
-// batch. Two 401 answers in a row return ErrRevoked.
+// batch. A refused upload (even a 401) is retried at the next scheduled scan, never fatal: as in
+// the heartbeat loop, a 401 may be a transient clock skew or an expired token rather than a real
+// revocation, so the scanner keeps running and recovers on its own.
 func (s *Scanner) Run(ctx context.Context) error {
 	sleep := s.Sleep
 	if sleep == nil {
@@ -322,8 +324,7 @@ func (s *Scanner) Run(ctx context.Context) error {
 		case ctx.Err() != nil:
 			return nil
 		case errors.Is(err, client.ErrUnauthorized):
-			log.Error("device credentials refused twice during upload; stopping")
-			return ErrRevoked
+			log.Warn("upload refused (clock skew, an expired token, or a revoked device); will try again at the next scheduled scan")
 		case err != nil:
 			log.Warn("scan failed; will try again at the next scheduled scan", "error", err.Error())
 		default:
@@ -379,8 +380,9 @@ func ScanRoots(r discovery.Report, home string) []string {
 	return roots
 }
 
-// RunAll runs the heartbeat and the scan schedule side by side until ctx ends. If either job
-// finds the device revoked, both stop and ErrRevoked is returned.
+// RunAll runs the heartbeat and the scan schedule side by side until ctx ends. Neither job exits
+// on its own any more (a 401 is retried, not fatal), so in practice both return only when ctx
+// ends; if one ever returns an error, the other is stopped and the first error is returned.
 func RunAll(ctx context.Context, h *Heartbeater, s *Scanner) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -390,9 +392,6 @@ func RunAll(ctx context.Context, h *Heartbeater, s *Scanner) error {
 	first := <-errs
 	cancel()
 	second := <-errs
-	if errors.Is(first, ErrRevoked) || errors.Is(second, ErrRevoked) {
-		return ErrRevoked
-	}
 	if first != nil {
 		return first
 	}

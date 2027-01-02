@@ -39,7 +39,7 @@ var version = "dev"
 const usage = `DataShield device agent
 
 Usage:
-  datashield-agent enroll --server URL [--token TOKEN] [--name NAME]
+  datashield-agent enroll --server URL [--token TOKEN] [--name NAME] [--force]
   datashield-agent run
   datashield-agent discover [--home DIR] [--project DIR]...
   datashield-agent scan [--dry-run] [--json] [--home DIR] [--project DIR]...
@@ -116,10 +116,6 @@ func realMain(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stderr, usage)
 		return 2
 	}
-	if errors.Is(err, runner.ErrRevoked) {
-		fmt.Fprintln(stderr, err)
-		return 0 // a clean stop: launchd must not restart a revoked agent
-	}
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
@@ -132,6 +128,7 @@ func cmdEnroll(ctx context.Context, args []string, stdout io.Writer) error {
 	server := fs.String("server", "", "control plane URL, for example https://api.example.com")
 	token := fs.String("token", "", "one-time enrollment token from your admin")
 	name := fs.String("name", "", "device name shown to admins (default: this computer's name)")
+	force := fs.Bool("force", false, "replace an existing enrollment with a new device and key")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -153,7 +150,7 @@ func cmdEnroll(ctx context.Context, args []string, stdout io.Writer) error {
 	if *name != "" {
 		d.Name = *name
 	}
-	cfg, err := runner.Enroll(ctx, client.New(serverURL), keystore.Default(), cfgPath, serverURL, *token, d)
+	cfg, err := runner.Enroll(ctx, client.New(serverURL), keystore.Default(), cfgPath, serverURL, *token, d, *force)
 	if err != nil {
 		return err
 	}
