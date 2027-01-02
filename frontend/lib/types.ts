@@ -193,20 +193,18 @@ export interface McpActionCounts {
 
 /**
  * AI-005 and AI-006: one MCP server and one secret rule, from the local MCP proxy's events.
- * Counts, times and the MCP tool name only; never an argument or result text. Every field is
- * optional because the backend shape (wave 2, P2) was fixed only in words: "counts, first and
- * last event time, tool_name, action".
+ * Counts, times and the MCP tool name only; never an argument or result text. Field names are
+ * those of McpEvidence in backend/app/exposure/schemas.py; optional so a partial answer shows.
  */
 export interface McpRiskEvidence {
-  rule_id?: string; // the secret rule, e.g. "aws-access-key-id"
-  severity?: Severity | string;
+  secret_rule_id?: string; // e.g. "aws-access-key-id"
+  secret_severity?: Severity | string;
   tool_id?: string;
   server?: string;
-  server_name?: string;
   tool_name?: string | null; // the MCP tool that was called, e.g. "fetch"
   action?: "logged" | "redacted" | "blocked" | string;
-  count?: number;
-  counts?: Partial<McpActionCounts> | null;
+  events?: number;
+  by_action?: Partial<McpActionCounts> | null;
   first_event_at?: string | null;
   last_event_at?: string | null;
 }

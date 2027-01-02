@@ -162,11 +162,11 @@ describe("MCP proxy labels (wave 2)", () => {
     expect(
       isMcpEvidence({ tool_id: "c", server: "s", folder_path: "/x", write: false, egress: false, how: "", open_secrets: 0 }),
     ).toBe(false);
-    expect(isMcpEvidence({ rule_id: "github-token", counts: { logged: 2 } })).toBe(true);
+    expect(isMcpEvidence({ secret_rule_id: "github-token", by_action: { logged: 2 } })).toBe(true);
     expect(isMcpEvidence(null)).toBe(false);
-    expect(mcpEvidenceCounts({ counts: { logged: 2, redacted: 1 } })).toEqual({ logged: 2, redacted: 1 });
-    expect(mcpEvidenceCounts({ count: 3, action: "blocked" })).toEqual({ blocked: 3 });
-    expect(mcpEvidenceCounts({ count: 3 })).toEqual({ logged: 3 });
+    expect(mcpEvidenceCounts({ by_action: { logged: 2, redacted: 1 } })).toEqual({ logged: 2, redacted: 1 });
+    expect(mcpEvidenceCounts({ events: 3, action: "blocked" })).toEqual({ blocked: 3 });
+    expect(mcpEvidenceCounts({ events: 3 })).toEqual({ logged: 3 });
     expect(mcpEvidenceCounts({})).toEqual({});
   });
 });

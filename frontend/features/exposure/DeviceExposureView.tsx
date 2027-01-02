@@ -653,12 +653,12 @@ function McpEvidence({ evidence }: { evidence: McpRiskEvidence }) {
     .filter((a) => (counts[a] ?? 0) > 0)
     .map((a) => `${counts[a]} ${mcpActionLabel(a).toLowerCase()}`);
   const total = (counts.logged ?? 0) + (counts.redacted ?? 0) + (counts.blocked ?? 0);
-  const secret = evidence.rule_id ? ruleName(evidence.rule_id) : "A secret";
+  const secret = evidence.secret_rule_id ? ruleName(evidence.secret_rule_id) : "A secret";
   return (
     <>
       <p className="risk-line">
         {secret}
-        {evidence.severity && <> ({severityLabel(evidence.severity).toLowerCase()})</>} found in what the AI tool sent
+        {evidence.secret_severity && <> ({severityLabel(evidence.secret_severity).toLowerCase()})</>} found in what the AI tool sent
         to this server{total > 0 && <>, {pluralize(total, "time")}</>}
         {parts.length > 0 && <>: {parts.join(", ")}</>}.
         {evidence.tool_name && (

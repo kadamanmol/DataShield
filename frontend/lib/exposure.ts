@@ -222,12 +222,12 @@ export function isMcpEvidence(e: ExposureRisk["evidence"] | null | undefined): e
   return e != null && typeof e === "object" && !isFileEvidence(e) && !isFolderEvidence(e);
 }
 
-/** The counts in AI-005/AI-006 evidence by action; a single `count` is put under `action`. */
+/** The counts in AI-005/AI-006 evidence by action; without them, `events` goes under `action`. */
 export function mcpEvidenceCounts(e: McpRiskEvidence): Partial<McpActionCounts> {
-  if (e.counts && typeof e.counts === "object") return e.counts;
-  if (typeof e.count === "number") {
+  if (e.by_action && typeof e.by_action === "object") return e.by_action;
+  if (typeof e.events === "number") {
     const key = e.action === "redacted" || e.action === "blocked" ? e.action : "logged";
-    return { [key]: e.count };
+    return { [key]: e.events };
   }
   return {};
 }
