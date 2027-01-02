@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sign in, DataShield</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Urbanist:wght@400;500;600;700&display=swap">
+<style>
+body { margin: 0; background: #08050A; color: #F7EFF8; font-family: 'Urbanist', system-ui, sans-serif; }
+* { box-sizing: border-box; }
+button { font: inherit; color: inherit; background: none; border: 0; margin: 0; padding: 0; text-align: left; cursor: pointer; }
+a { color: inherit; text-decoration: none; } a:hover { color: inherit; }
+i { font-style: normal; display: block; } svg { flex: none; display: block; }
+h1, h2, h3, p, ol, ul, dl, dd { margin: 0; } code { font-family: inherit; overflow-wrap: anywhere; }
+button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible, [tabindex]:focus-visible { outline: 2px solid #F3C6F0; outline-offset: 2px; }
+.nv:hover { background: rgba(255,225,255,.08); color: #fff; }
+.pill { border: 1px solid rgba(255,230,255,.42); border-radius: 999px; padding: 8px 15px; font-size: 13.5px; font-weight: 500; white-space: nowrap; }
+.pill:hover { background: rgba(255,225,255,.1); }
+.pill[aria-pressed="true"], .pill[aria-selected="true"] { background: linear-gradient(95deg, #EDB6E4, #B98BC4); border-color: transparent; color: #1A0E1C; font-weight: 600; }
+.btn { display: inline-block; padding: 10px 18px; border-radius: 999px; background: #E3A6DA; color: #1A0E1C; font-size: 14.5px; font-weight: 600; text-align: center; white-space: nowrap; } .btn:hover { background: #F0BEE8; color: #1A0E1C; }
+.btn[aria-disabled="true"] { background: #3A323E; color: #C9BCCB; cursor: default; }
+.btn2 { display: inline-block; padding: 6px 13px; border-radius: 999px; border: 1px solid rgba(255,230,255,.42); font-size: 13.5px; font-weight: 500; text-align: center; white-space: nowrap; } .btn2:hover { background: rgba(255,225,255,.12); }
+.danger { border-color: #FFA0AE; color: #FFB3BE; }
+.card { min-width: 0; padding: 18px; border-radius: 20px; background: #0B080D; border: 1px solid rgba(255,225,255,.1); }
+.tr { border-top: 1px solid rgba(255,225,255,.1); } .tr:hover { background: #151118; }
+.field { width: 100%; padding: 11px 13px; border-radius: 12px; border: 1px solid rgba(255,230,255,.42); background: #1B171F; color: #F7EFF8; font: inherit; font-size: 15px; } .field::placeholder { color: #B5A8B8; } .field option { background: #1B171F; color: #F7EFF8; }
+.v-high { --s: #FFA0AE; } .v-medium { --s: #FFCB85; } .v-low { --s: #A9CBFF; }
+.x-open { --s: #E8DCE9; } .x-in_progress { --s: #FFCB85; } .x-fixed_pending_verify { --s: #D9C3FF; } .x-verified { --s: #8EE0B4; } .x-dismissed { --s: #BDB0BF; }
+.tag { display: inline-flex; align-items: center; gap: 6px; color: var(--s); font-size: 13.5px; font-weight: 600; white-space: nowrap; }
+.mut { color: #C9BCCB; }
+.hid { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.scroll { overflow-x: auto; margin: 0 -18px; padding: 0 18px; }
+@media (max-width: 1320px) and (min-width: 861px) { .side { width: 64px !important; padding: 18px 10px !important; } .side .lbl { display: none; } }
+@media (max-width: 860px) { .page { padding: 0 !important; } .frame { flex-direction: column; border-radius: 0 !important; } .side { width: auto !important; gap: 14px !important; } .side nav { flex-direction: row !important; flex-wrap: wrap; } .cols { grid-template-columns: minmax(0,1fr) !important; } .cols > * { grid-column: 1 !important; grid-row: auto !important; } .wide { display: none !important; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+@media (max-width: 860px) { .stagex { min-height: 380px !important; } }
+</style>
+</helmet>
+<div class="page" style="min-height: max(900px, 100vh); padding: 20px; display: flex; background: radial-gradient(50% 60% at 0% 45%, #3A1F3C 0%, rgba(58,31,60,0) 100%), radial-gradient(45% 60% at 100% 60%, #2C1830 0%, rgba(44,24,48,0) 100%), #08050A">
+  <div class="frame" style="flex: 1; min-width: 0; display: flex; gap: 14px; padding: 14px; border-radius: 30px; background: linear-gradient(150deg, #57495A, #3B303F 45%, #4A3A4D); box-shadow: 0 0 0 1px rgba(255,235,255,.12)">
+    <section class="stagex" ref="{{ stageRef }}" aria-label="DataShield" style="position: relative; overflow: hidden; flex: 1; min-width: 0; min-height: 320px; padding: 28px; border-radius: 20px; background: radial-gradient(50% 56% at 50% 48%, #32183A 0%, #0B080D 78%); box-shadow: inset 0 0 0 1px rgba(255,225,255,.1); display: flex; flex-direction: column; justify-content: space-between">
+      <canvas ref="{{ canvasRef }}" aria-hidden="true" style="position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none"></canvas>
+      <div style="position: relative; display: flex; align-items: center; gap: 10px; font-size: 20px; font-weight: 600"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.8l8 3.1v5.6c0 5-3.3 8.5-8 10-4.7-1.5-8-5-8-10V5.9ZM8 12h8M12 8v8"></path></svg>DataShield</div>
+      <div data-node="orb" aria-hidden="true" style="position: absolute; left: 50%; top: 48%; width: 340px; height: 340px; max-width: 80%; transform: translate(-50%, -50%)"></div>
+      <p style="position: relative; max-width: 440px; font-size: 27px; line-height: 1.18; font-weight: 500; text-wrap: balance">See which files your company’s AI tools can reach, and what to fix first</p>
+    </section>
+    <main style="flex: 0 1 460px; min-width: 0; padding: 44px 40px; border-radius: 20px; background: #0B080D; border: 1px solid rgba(255,225,255,.1); display: flex; flex-direction: column; justify-content: center; gap: 20px">
+      <span style="align-self: flex-start; padding: 7px 13px; border-radius: 999px; border: 1px dashed #D9C5DB; font-size: 13px">Sample data</span>
+      <h1 style="font-size: 30px; line-height: 1.15; font-weight: 500">Sign in to DataShield</h1>
+      <div><label for="email" style="display: block; margin-bottom: 7px; font-size: 14.5px; font-weight: 600">Email</label><input id="email" class="field" type="email" autoComplete="off" placeholder="you@northmere.example"></div>
+      <div><label for="password" style="display: block; margin-bottom: 7px; font-size: 14.5px; font-weight: 600">Password</label><input id="password" class="field" type="password" autoComplete="off" aria-describedby="mock"></div>
+      <a class="btn" href="Overview.dc.html" style="padding: 13px 18px; font-size: 15.5px">Sign in</a>
+      <p id="mock" class="mut" style="font-size: 13.5px; line-height: 1.45">This is a design preview. Leave the password empty; nothing you type is sent or saved.</p>
+    </main>
+  </div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  state = {};
+  static app = (() => {
+    const ORB = { glows: [['#8A2FA8', 0.5, 2.0], ['#FF5FC8', 0.45, 1.15]], shells: [
+      { n: 1200, r: 1.0, amp: 0.5, freq: 1.1, speed: 0.14, spin: 0.08, tilt: 0.3, size: 1.8, alpha: 0.75, thread: 0.14, base: 0.32, skin: 0.05, sk: ['#6A2B8F', '#A05BC8'], a: ['#7A3BC8', '#9A5BE0', '#C79BFF', '#F0DCFF'], b: ['#C83BB0', '#E05BC8', '#FF9BE0', '#FFDFF5'], rim: [['#A05BFF', '#FF5BC8', 14, 0.13], ['#D9B8FF', '#FFB0E8', 0.9, 0.4]] },
+      { n: 1300, r: 0.86, amp: 0.5, freq: 1.25, speed: 0.17, spin: -0.11, tilt: -0.5, size: 1.75, alpha: 0.7, thread: 0.14, base: 0.3, skin: 0.07, sk: ['#9A2BA8', '#C05BD8'], a: ['#9A2BE0', '#B04BFF', '#C79BFF', '#F5E4FF'], b: ['#E02BB8', '#FF4BC8', '#FF8BDC', '#FFE6F8'], rim: [['#D04BE8', '#8A5BFF', 14, 0.15], ['#FFCFF5', '#CDB0FF', 1, 0.5]] },
+      { n: 2200, r: 0.7, amp: 0.38, freq: 1.2, speed: 0.19, spin: 0.13, tilt: 0.1, size: 1.55, alpha: 0.95, thread: 0.08, base: 0.5, skin: 0.28, sk: ['#F03BB0', '#E04BC0'], a: ['#FF4BB8', '#FF63C8', '#FFA0DE', '#FFFFFF'], b: ['#F04BD8', '#FF6BE0', '#E0A0FF', '#FFF4FD'], rim: [['#FF5FC8', '#C04BE8', 34, 0.18], ['#FFA6E4', '#FF7BD4', 13, 0.45], ['#FFFFFF', '#FFC4EE', 1.5, 0.85]] } ] };
+    const STRINGS = [['#B65CFF', '#D07BE0', '#FFD3F2']];
+    /* ---------- Smooth 3D noise ---------- */
+    let seed = 20270102;
+    const rnd = () => { seed |= 0; seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    const P = new Uint8Array(512);
+    for (let i = 0; i < 256; i++) P[i] = i;
+    for (let i = 255; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)), a = P[i]; P[i] = P[j]; P[j] = a; }
+    for (let i = 0; i < 256; i++) P[i + 256] = P[i];
+    const gr = (h, x, y, z) => { h &= 15; const u = h < 8 ? x : y, v = h < 4 ? y : (h === 12 || h === 14 ? x : z); return ((h & 1) ? -u : u) + ((h & 2) ? -v : v); };
+    const noise = (x, y, z) => {
+      const fx = Math.floor(x), fy = Math.floor(y), fz = Math.floor(z), X = fx & 255, Y = fy & 255, Z = fz & 255;
+      x -= fx; y -= fy; z -= fz;
+      const u = x * x * x * (x * (x * 6 - 15) + 10), v = y * y * y * (y * (y * 6 - 15) + 10), w = z * z * z * (z * (z * 6 - 15) + 10);
+      const A = P[X] + Y, AA = P[A] + Z, AB = P[A + 1] + Z, B = P[X + 1] + Y, BA = P[B] + Z, BB = P[B + 1] + Z;
+      const l = (t, a, b) => a + t * (b - a);
+      return l(w, l(v, l(u, gr(P[AA], x, y, z), gr(P[BA], x - 1, y, z)), l(u, gr(P[AB], x, y - 1, z), gr(P[BB], x - 1, y - 1, z))),
+        l(v, l(u, gr(P[AA + 1], x, y, z - 1), gr(P[BA + 1], x - 1, y, z - 1)), l(u, gr(P[AB + 1], x, y - 1, z - 1), gr(P[BB + 1], x - 1, y - 1, z - 1))));
+    };
+
+    /* ---------- Sprites ---------- */
+    const rgb = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+    const mix = (a, b, t) => [0, 1, 2].map((i) => Math.round(a[i] + (b[i] - a[i]) * t));
+    const css = (c, a) => 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + a + ')';
+    const ramp = (stops, t) => { const s = t * (stops.length - 1), i = Math.min(stops.length - 2, Math.floor(s)); return mix(rgb(stops[i]), rgb(stops[i + 1]), s - i); };
+    const sprite = (size, stops) => { const c = document.createElement('canvas'); c.width = c.height = size; const x = c.getContext('2d'), h = size / 2, g = x.createRadialGradient(h, h, 0, h, h, h);
+      stops.forEach((s) => g.addColorStop(s[0], s[1])); x.fillStyle = g; x.fillRect(0, 0, size, size); return c; };
+    const dot = (c, light) => sprite(24, light ? [[0, css(c, 1)], [0.5, css(c, 0.95)], [0.72, css(c, 0.25)], [1, css(c, 0)]] : [[0, css(mix(c, [255, 255, 255], 0.35), 1)], [0.3, css(c, 0.9)], [0.55, css(c, 0.28)], [1, css(c, 0)]]);
+    const glow = (c, a) => sprite(128, [[0, css(c, a)], [0.25, css(c, a * 0.62)], [0.55, css(c, a * 0.2)], [1, css(c, 0)]]);
+    const spark = (c, light) => sprite(64, light ? [[0, css(c, 1)], [0.3, css(c, 1)], [0.36, css(c, 0.22)], [1, css(c, 0)]] : [[0, 'rgba(255,255,255,1)'], [0.16, css(mix(c, [255, 255, 255], 0.5), 1)], [0.27, css(c, 0.75)], [0.45, css(c, 0.2)], [1, css(c, 0)]]);
+
+    /* ---------- The orb: wavy shells made of particles ---------- */
+    const K = 14, V = 5;
+    class Orb {
+      constructor(o) {
+        this.light = !!o.light; this.glows = (o.glows || []).map((g) => ({ s: glow(rgb(g[0]), g[1]), k: g[2] }));
+        this.shells = o.shells.map((d, si) => {
+          const m = Math.max(6, Math.round(Math.sqrt(d.n * Math.PI / 4))), pts = [], rings = [];
+          for (let k = 0; k < m; k++) { const th = (k + 0.5) * Math.PI / m, c = Math.max(3, Math.round(2 * m * Math.sin(th))); rings.push(c);
+            for (let j = 0; j < c; j++) { const ph = (j / c) * Math.PI * 2 + k * 0.05; const big = rnd(); pts.push(Math.sin(th) * Math.cos(ph), Math.cos(th), Math.sin(th) * Math.sin(ph), rnd() * 6.283, 0.74 + rnd() * 0.36 + (big > 0.97 ? 0.8 : 0)); } }
+          const sp = [];
+          for (let v = 0; v < V; v++) for (let k = 0; k < K; k++) sp.push(dot(mix(ramp(d.a, k / (K - 1)), ramp(d.b, k / (K - 1)), v / (V - 1)), this.light));
+          return { ...d, pts: new Float32Array(pts), rings, count: pts.length / 5, sp, off: si * 17.3 + 3.1 };
+        });
+      }
+      radius(s, x, y, z, t) { const f = s.freq, o = s.off;
+        return s.r * (1 + s.amp * noise(x * f + o, y * f + t * s.speed, z * f - t * s.speed * 0.6) + 0.022 * Math.sin(y * 7 + x * 4 - t * 1.5 + o)); }
+      draw(c, cx, cy, R, t) {
+        const light = this.light, op = light ? 'multiply' : 'lighter';
+        c.globalCompositeOperation = light ? 'source-over' : op; c.globalAlpha = 1;
+        const breathe = 1 + 0.03 * Math.sin(t * 0.7);
+        for (const g of this.glows) { const q = R * g.k * breathe; c.drawImage(g.s, cx - q, cy - q, q * 2, q * 2); }
+        c.globalCompositeOperation = op;
+        for (const s of this.shells) {
+          const a = t * s.spin + s.off, b = s.tilt + 0.25 * Math.sin(t * 0.17 + s.off), ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
+          /* translucent skin and bright rim, sampled from the same noise as the particles */
+          const N = 90, ol = new Float32Array(N), Z = [-0.55, -0.28, 0, 0.28, 0.55];
+          for (let i = 0; i < N; i++) { const q = (i / N) * 6.28318530718, co = Math.cos(q), si = Math.sin(q); let top = 0;
+            for (const vz of Z) { const h = Math.sqrt(1 - vz * vz), vx = co * h, vy = si * h, y1 = vy * cb + vz * sb, z1 = -vy * sb + vz * cb, r = this.radius(s, vx * ca - z1 * sa, y1, vx * sa + z1 * ca, t) * h; if (r > top) top = r; }
+            ol[i] = top; }
+          for (let n = 0; n < 3; n++) { let prev = ol[N - 1]; const first = ol[0]; for (let i = 0; i < N; i++) { const here = ol[i], next = i < N - 1 ? ol[i + 1] : first; ol[i] = (prev + 2 * here + next) / 4; prev = here; } }
+          c.beginPath();
+          for (let i = 0; i < N; i++) { const q = (i / N) * 6.28318530718, r = ol[i] * R, x = cx + Math.cos(q) * r, y = cy + Math.sin(q) * r; if (i) c.lineTo(x, y); else c.moveTo(x, y); }
+          c.closePath();
+          const g = c.createRadialGradient(cx, cy, 0, cx, cy, R * s.r * 1.25), A = rgb(s.sk[0]), B = rgb(s.sk[1]);
+          g.addColorStop(0, css(A, s.skin)); g.addColorStop(0.6, css(A, s.skin * 0.8)); g.addColorStop(1, css(B, s.skin * 1.25));
+          c.globalAlpha = 1; c.fillStyle = g; c.fill();
+          c.lineJoin = 'round';
+          const ra = s.off + t * 0.11, rx = Math.cos(ra) * R * s.r, ry = Math.sin(ra) * R * s.r;
+          for (const w of s.rim) { const q = c.createLinearGradient(cx - rx, cy - ry, cx + rx, cy + ry), h = rgb(w[0]), l = rgb(w[1]); q.addColorStop(0, css(h, 1)); q.addColorStop(0.3, css(h, 0.85)); q.addColorStop(0.55, css(l, 0.35)); q.addColorStop(0.8, css(h, 0.8)); q.addColorStop(1, css(h, 1));
+            c.strokeStyle = q; const m = w[2] > 4 ? 6 : 1; for (let i = m; i > 0; i--) { c.lineWidth = w[2] * (i / m) * R / 120; c.globalAlpha = w[3] / (m > 1 ? 3 : 1); c.stroke(); } }
+          const p = s.pts, size = s.size * (0.55 + R / 260);
+          c.strokeStyle = css(rgb(s.sk[1]), 1); c.lineWidth = 0.6;
+          let j = 0;
+          for (const cnt of s.rings) { const px = new Float32Array(cnt * 2);
+          for (let i = 0; i < cnt; i++, j += 5) {
+            const x = p[j], y = p[j + 1], z = p[j + 2], ph = p[j + 3];
+            const r = (this.radius(s, x, y, z, t) + 0.011 * Math.sin(t * 2.3 + ph)) * R;
+            const x1 = x * ca + z * sa, z1 = -x * sa + z * ca, vy = y * cb - z1 * sb, vz = y * sb + z1 * cb;
+            const edge = 1 - Math.abs(vz), e2 = edge * edge, k = (edge * (K - 1)) | 0;
+            let v = ((x1 * 0.75 - vy * 0.55 + 0.35 * Math.sin(t * 0.4 + s.off) + 1) * 0.5 * (V - 1) + 0.5) | 0; v = v < 0 ? 0 : v > V - 1 ? V - 1 : v;
+            const q = size * p[j + 4] * (0.86 + 0.2 * vz), ps = 1 + vz * 0.07;
+            c.globalAlpha = Math.min(1, s.alpha * (vz > 0 ? 1 : 0.5) * (s.base + (1 - s.base) * e2) * (0.85 + 0.15 * Math.sin(t * 1.6 + ph * 2)));
+            const X = cx + x1 * r * ps + Math.sin(t * 1.9 + ph * 3) * 0.5, Y = cy + vy * r * ps + Math.cos(t * 1.7 + ph) * 0.5;
+            px[i * 2] = X; px[i * 2 + 1] = Y; c.drawImage(s.sp[v * K + k], X - q, Y - q, q * 2, q * 2);
+          }
+          c.globalAlpha = s.thread; c.beginPath(); c.moveTo(px[0], px[1]); for (let i = 1; i < cnt; i++) c.lineTo(px[i * 2], px[i * 2 + 1]); c.closePath(); c.stroke(); }
+        }
+        c.globalAlpha = 1;
+      }
+    }
+
+    /* ---------- Strings: bundles of thin flowing lines, pinned at both ends ---------- */
+    const SEG = 34;
+    const side = (r, s, gap) => { gap = gap || 0; return s === 'l' ? { x: r.x - gap, y: r.y + r.h / 2, dx: -1, dy: 0 } : s === 'r' ? { x: r.x + r.w + gap, y: r.y + r.h / 2, dx: 1, dy: 0 } : s === 't' ? { x: r.x + r.w / 2, y: r.y - gap, dx: 0, dy: -1 } : { x: r.x + r.w / 2, y: r.y + r.h + gap, dx: 0, dy: 1 }; };
+    const fromOrb = (o, to, R, dir) => { const cx = o.x + o.w / 2, cy = o.y + o.h / 2, a = Math.atan2(to.y - cy, to.x - cx), x = cx + Math.cos(a) * R * 0.5, y = cy + Math.sin(a) * R * 0.5;
+      return { x, y, dx: dir === 'h' ? 1 : dir === 'v' ? 0 : Math.cos(a), dy: dir === 'h' ? 0 : dir === 'v' ? 1 : Math.sin(a) }; };
+    const link = (a, b, o) => {
+      const D = Math.hypot(b.x - a.x, b.y - a.y) || 1, pa = Math.abs((b.x - a.x) * a.dx + (b.y - a.y) * a.dy) * 0.5 + D * 0.08, pb = Math.abs((b.x - a.x) * b.dx + (b.y - a.y) * b.dy) * 0.5 + D * 0.08;
+      const x1 = a.x + a.dx * pa, y1 = a.y + a.dy * pa, x2 = b.x + b.dx * pb, y2 = b.y + b.dy * pb, base = new Float32Array((SEG + 1) * 5);
+      for (let i = 0; i <= SEG; i++) { const u = i / SEG, v = 1 - u, j = i * 5;
+        const tx = 3 * v * v * (x1 - a.x) + 6 * v * u * (x2 - x1) + 3 * u * u * (b.x - x2), ty = 3 * v * v * (y1 - a.y) + 6 * v * u * (y2 - y1) + 3 * u * u * (b.y - y2), l = Math.hypot(tx, ty) || 1;
+        base[j] = v * v * v * a.x + 3 * v * v * u * x1 + 3 * v * u * u * x2 + u * u * u * b.x; base[j + 1] = v * v * v * a.y + 3 * v * v * u * y1 + 3 * v * u * u * y2 + u * u * u * b.y;
+        base[j + 2] = -ty / l; base[j + 3] = tx / l; base[j + 4] = i === 0 || i === SEG ? 0 : Math.pow(Math.sin(Math.PI * u), o.pinch || 0.9); }
+      return { n: 4, spread: 10, amp: 5, twist: 3.2, freq: 4, seed: 0, alpha: 0.7, width: 1.1, dot: 7, pulses: 1, strays: 0, ...o, a, b, base };
+    };
+    const at = (L, f, u, t, out) => { const s = u * SEG, i = Math.min(SEG - 1, Math.floor(s)), q = s - i, j = i * 5, B = L.base, k = (m) => B[j + m] + (B[j + 5 + m] - B[j + m]) * q;
+      const w = (f * L.spread * Math.cos(u * L.twist + L.seed + t * 0.3) + L.amp * Math.sin(u * L.freq - t * 0.85 + f * 1.1 + L.seed * 2)) * k(4);
+      out.x = k(0) + k(2) * w; out.y = k(1) + k(3) * w; return out; };
+    const tmp = { x: 0, y: 0 };
+    const trace = (c, L, f, end, t) => { c.beginPath(); const m = Math.max(1, Math.ceil(SEG * end)); for (let i = 0; i <= m; i++) { at(L, f, Math.min(end, i / SEG), t, tmp); if (i) c.lineTo(tmp.x, tmp.y); else c.moveTo(tmp.x, tmp.y); } };
+
+    /* ---------- Draw loop: measures real elements, so strings stay attached ---------- */
+    class Engine {
+      constructor(o) { Object.assign(this, o); this.t = 9; this.tick = 0; this.sig = ''; this.nodes = {}; this.links = []; this.grow = 1; this.hot = 0; this.raf = 0; this.seen = true;
+        this.orb = new Orb(o.orbSpec); this.sparks = o.strings.map((p) => spark(rgb(p[p.length - 1]), o.light)); this.ctx = o.canvas.getContext('2d');
+        this.loop = this.loop.bind(this); this.onVis = this.onVis.bind(this); this.onMq = this.onMq.bind(this); }
+      start() {
+        this.mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null; this.still = !!(this.mq && this.mq.matches);
+        if (this.mq && this.mq.addEventListener) this.mq.addEventListener('change', this.onMq);
+        document.addEventListener('visibilitychange', this.onVis);
+        if (window.ResizeObserver) { this.ro = new ResizeObserver(() => this.refresh()); this.ro.observe(this.stage); }
+        if (window.IntersectionObserver) { this.io = new IntersectionObserver((e) => { this.seen = e[e.length - 1].isIntersecting; this.onVis(); }); this.io.observe(this.stage); }
+        if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (!this.dead) this.refresh(); });
+        this.refresh();
+      }
+      stop() { this.dead = true; cancelAnimationFrame(this.raf); this.raf = 0; if (this.mq && this.mq.removeEventListener) this.mq.removeEventListener('change', this.onMq); document.removeEventListener('visibilitychange', this.onVis); if (this.ro) this.ro.disconnect(); if (this.io) this.io.disconnect(); }
+      onMq() { this.still = this.mq.matches; this.grow = 1; this.refresh(); }
+      onVis() { if (document.hidden || !this.seen) { cancelAnimationFrame(this.raf); this.raf = 0; } else this.refresh(); }
+      kick() { if (!this.still) { this.grow = 0; this.hot = 1; } this.refresh(); }
+      refresh() { this.tick = 0; if (!this.raf && !this.dead && !document.hidden && this.seen) { this.last = 0; this.raf = requestAnimationFrame(this.loop); } }
+      loop(now) { this.raf = 0; if (this.dead) return; const dt = this.last ? Math.min(0.05, (now - this.last) / 1000) : 0; this.last = now;
+        if (this.still) { this.grow = 1; this.measure(); this.paint(9); return; }
+        this.t += dt; this.grow = Math.min(1, this.grow + dt * 1.5); this.hot = Math.max(0, this.hot - dt);
+        if (this.hot > 0 || this.tick % 6 === 0) this.measure(); this.tick++;
+        this.paint(this.t); this.raf = requestAnimationFrame(this.loop); }
+      measure() {
+        const st = this.stage, w = st.offsetWidth, h = st.offsetHeight; if (!w || !h) return;
+        const sr = st.getBoundingClientRect(), k = sr.width / w || 1, dpr = Math.min(2, window.devicePixelRatio || 1), nodes = {}; let sig = w + 'x' + h + '@' + dpr + this.version();
+        st.querySelectorAll('[data-node]').forEach((el) => { const r = el.getBoundingClientRect(); if (!r.width) return; const n = { x: (r.left - sr.left) / k, y: (r.top - sr.top) / k, w: r.width / k, h: r.height / k }, id = el.getAttribute('data-node'); nodes[id] = n; sig += '|' + id + Math.round(n.x * 2) + ',' + Math.round(n.y * 2) + ',' + Math.round(n.w * 2) + ',' + Math.round(n.h * 2); });
+        if (sig === this.sig) return;
+        this.sig = sig; this.nodes = nodes; this.w = w; this.h = h;
+        const W = Math.round(w * dpr), H = Math.round(h * dpr); if (this.canvas.width !== W || this.canvas.height !== H) { this.canvas.width = W; this.canvas.height = H; } this.dpr = dpr;
+        const o = nodes.orb; if (!o) { this.links = []; return; }
+        this.R = Math.min(o.w, o.h) * (this.orbScale || 0.4);
+        this.links = this.connect(nodes, this.R, w < 700);
+        this.links.forEach((L) => { L.g = this.strings.map((p) => { const g = this.ctx.createLinearGradient(L.a.x, L.a.y, L.b.x, L.b.y), c = p.map(rgb); g.addColorStop(0, css(c[0], L.fade ? 0 : 0.9)); if (L.fade) g.addColorStop(0.22, css(c[0], 0.95)); g.addColorStop(0.55, css(c[1], 0.9)); g.addColorStop(1, css(c[2], 1)); return g; }); });
+      }
+      paint(t) {
+        const c = this.ctx, o = this.nodes.orb; if (!o) return; const light = this.light, e = 1 - Math.pow(1 - this.grow, 3);
+        c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1; c.clearRect(0, 0, this.w, this.h);
+        if (this.under) this.under(c, this.nodes, this.R, t, this.w, this.h);
+        c.lineCap = 'round'; c.lineJoin = 'round';
+        for (const L of this.links) { const end = L.grow ? e : 1; if (end < 0.02) continue;
+          c.globalCompositeOperation = light ? 'multiply' : 'lighter';
+          c.strokeStyle = L.g[0]; if (L.n > 1) trace(c, L, 0, end, t); for (let i = L.n > 1 ? 3 : 0; i > 0; i--) { c.lineWidth = (L.spread * 0.9 + 3) * i / 3; c.globalAlpha = L.alpha * (light ? 0.018 : 0.03); c.stroke(); }
+          for (let i = 0; i < L.n; i++) { const f = L.n > 1 ? (i / (L.n - 1)) * 2 - 1 : 0; c.strokeStyle = L.g[i % L.g.length]; c.globalAlpha = L.alpha * (L.n > 1 ? 0.5 + 0.5 * Math.abs(Math.sin(i * 2.3 + L.seed)) : 1); c.lineWidth = L.width * (i % 3 === 0 ? 1.25 : 0.85); trace(c, L, f, end, t); c.stroke(); }
+          for (let i = 0; i < L.strays; i++) { const f = (i % 2 ? -1 : 1) * (1.25 + i * 0.16), stop = Math.min(end, 0.42 + ((i * 0.37 + L.seed * 0.13) % 0.42)); c.strokeStyle = L.g[(i + 1) % L.g.length]; c.globalAlpha = L.alpha * 0.8; c.lineWidth = L.width; trace(c, L, f, stop, t); c.stroke();
+            at(L, f, stop, t, tmp); const q = L.dot * 0.72; c.globalAlpha = L.alpha; if (light) c.globalCompositeOperation = 'source-over'; c.drawImage(this.sparks[i % this.sparks.length], tmp.x - q, tmp.y - q, q * 2, q * 2); if (light) c.globalCompositeOperation = 'multiply'; } }
+        this.orb.draw(c, o.x + o.w / 2, o.y + o.h / 2, this.R, t);
+        c.globalCompositeOperation = light ? 'source-over' : 'lighter';
+        for (const L of this.links) { const end = L.grow ? e : 1; if (end < 0.02) continue;
+          if (L.flare && !light) { const q = L.flare; c.globalAlpha = 0.55; c.drawImage(this.sparks[0], L.a.x - q, L.a.y - q, q * 2, q * 2); }
+          if (L.dot) { at(L, 0, end, t, tmp); const q = L.dot; c.globalAlpha = Math.min(1, L.alpha + 0.25); c.drawImage(this.sparks[L.tone || 0], tmp.x - q, tmp.y - q, q * 2, q * 2); }
+          if (!this.still) for (let i = 0; i < L.pulses; i++) { const u = (t * (0.16 + 0.03 * (i % 3)) + i * 0.381 + L.seed * 0.21) % 1; if (u > end) continue; const f = L.n > 1 ? (((i * 3 + 1) % L.n) / (L.n - 1)) * 2 - 1 : 0; at(L, f, u, t, tmp);
+            const q = L.dot ? L.dot * 0.62 : 4.2; c.globalAlpha = Math.sin(Math.PI * u) * Math.min(1, L.alpha + 0.2); c.drawImage(this.sparks[i % this.sparks.length], tmp.x - q, tmp.y - q, q * 2, q * 2); } }
+        c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
+      }
+    }
+    return { ORB, STRINGS, Engine, link, side, fromOrb };
+  })();
+  stageRef = (el) => { this.stageEl = el; };
+  canvasRef = (el) => { this.canvasEl = el; };
+  componentDidMount() {
+    if (!this.stageEl || !this.canvasEl) return; const A = Component.app;
+    this.engine = new A.Engine({ stage: this.stageEl, canvas: this.canvasEl, version: () => '', orbScale: 0.385, strings: A.STRINGS, orbSpec: A.ORB, connect: () => [] });
+    this.engine.start();
+  }
+  componentWillUnmount() { if (this.engine) { this.engine.stop(); this.engine = null; } }
+  renderVals() { return { stageRef: this.stageRef, canvasRef: this.canvasRef }; }
+}
+</script>
+</body>
+</html>

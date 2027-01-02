@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fix queue, DataShield</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Urbanist:wght@400;500;600;700&display=swap">
+<style>
+body { margin: 0; background: #08050A; color: #F7EFF8; font-family: 'Urbanist', system-ui, sans-serif; }
+* { box-sizing: border-box; }
+button { font: inherit; color: inherit; background: none; border: 0; margin: 0; padding: 0; text-align: left; cursor: pointer; }
+a { color: inherit; text-decoration: none; } a:hover { color: inherit; }
+i { font-style: normal; display: block; } svg { flex: none; display: block; }
+h1, h2, h3, p, ol, ul, dl, dd { margin: 0; } code { font-family: inherit; overflow-wrap: anywhere; }
+button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible, [tabindex]:focus-visible { outline: 2px solid #F3C6F0; outline-offset: 2px; }
+.nv:hover { background: rgba(255,225,255,.08); color: #fff; }
+.pill { border: 1px solid rgba(255,230,255,.42); border-radius: 999px; padding: 8px 15px; font-size: 13.5px; font-weight: 500; white-space: nowrap; }
+.pill:hover { background: rgba(255,225,255,.1); }
+.pill[aria-pressed="true"], .pill[aria-selected="true"] { background: linear-gradient(95deg, #EDB6E4, #B98BC4); border-color: transparent; color: #1A0E1C; font-weight: 600; }
+.btn { display: inline-block; padding: 10px 18px; border-radius: 999px; background: #E3A6DA; color: #1A0E1C; font-size: 14.5px; font-weight: 600; text-align: center; white-space: nowrap; } .btn:hover { background: #F0BEE8; color: #1A0E1C; }
+.btn[aria-disabled="true"] { background: #3A323E; color: #C9BCCB; cursor: default; }
+.btn2 { display: inline-block; padding: 6px 13px; border-radius: 999px; border: 1px solid rgba(255,230,255,.42); font-size: 13.5px; font-weight: 500; text-align: center; white-space: nowrap; } .btn2:hover { background: rgba(255,225,255,.12); }
+.danger { border-color: #FFA0AE; color: #FFB3BE; }
+.card { min-width: 0; padding: 18px; border-radius: 20px; background: #0B080D; border: 1px solid rgba(255,225,255,.1); }
+.tr { border-top: 1px solid rgba(255,225,255,.1); } .tr:hover { background: #151118; }
+.field { width: 100%; padding: 11px 13px; border-radius: 12px; border: 1px solid rgba(255,230,255,.42); background: #1B171F; color: #F7EFF8; font: inherit; font-size: 15px; } .field::placeholder { color: #B5A8B8; } .field option { background: #1B171F; color: #F7EFF8; }
+.v-high { --s: #FFA0AE; } .v-medium { --s: #FFCB85; } .v-low { --s: #A9CBFF; }
+.x-open { --s: #E8DCE9; } .x-in_progress { --s: #FFCB85; } .x-fixed_pending_verify { --s: #D9C3FF; } .x-verified { --s: #8EE0B4; } .x-dismissed { --s: #BDB0BF; }
+.tag { display: inline-flex; align-items: center; gap: 6px; color: var(--s); font-size: 13.5px; font-weight: 600; white-space: nowrap; }
+.mut { color: #C9BCCB; }
+.hid { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.scroll { overflow-x: auto; margin: 0 -18px; padding: 0 18px; }
+@media (max-width: 1320px) and (min-width: 861px) { .side { width: 64px !important; padding: 18px 10px !important; } .side .lbl { display: none; } }
+@media (max-width: 860px) { .page { padding: 0 !important; } .frame { flex-direction: column; border-radius: 0 !important; } .side { width: auto !important; gap: 14px !important; } .side nav { flex-direction: row !important; flex-wrap: wrap; } .cols { grid-template-columns: minmax(0,1fr) !important; } .cols > * { grid-column: 1 !important; grid-row: auto !important; } .wide { display: none !important; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+.fx { display: grid; grid-template-columns: 178px 82px minmax(0,1.3fr) minmax(0,1.5fr) minmax(0,1.05fr) 108px; column-gap: 14px; align-items: center; min-width: 940px; }
+.cnt { transition: border-color .2s; } .cnt:hover { border-color: rgba(243,198,240,.6); } .cnt[aria-pressed="true"] { border-color: #F3C6F0; background: #3A2740; }
+.lnk { font-weight: 600; text-decoration: underline; text-decoration-color: rgba(243,198,240,.5); text-underline-offset: 3px; } .lnk:hover { text-decoration-color: #F3C6F0; }
+</style>
+</helmet>
+<div class="page" style="min-height: max(900px, 100vh); padding: 20px; display: flex; background: radial-gradient(50% 60% at 0% 45%, #3A1F3C 0%, rgba(58,31,60,0) 100%), radial-gradient(45% 60% at 100% 60%, #2C1830 0%, rgba(44,24,48,0) 100%), #08050A">
+  <div class="frame" style="flex: 1; min-width: 0; display: flex; gap: 14px; padding: 14px; border-radius: 30px; background: linear-gradient(150deg, #57495A, #3B303F 45%, #4A3A4D); box-shadow: 0 0 0 1px rgba(255,235,255,.12)">
+    <div class="side" style="flex: none; width: 210px; padding: 20px 14px; border-radius: 20px; background: #0B080D; display: flex; flex-direction: column; gap: 26px">
+      <div style="display: flex; align-items: center; gap: 10px; padding: 0 8px; font-size: 19px; font-weight: 600"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.8l8 3.1v5.6c0 5-3.3 8.5-8 10-4.7-1.5-8-5-8-10V5.9ZM8 12h8M12 8v8"></path></svg><span class="lbl">DataShield</span></div>
+      <nav aria-label="Sections" style="display: flex; flex-direction: column; gap: 4px; color: #D3C8D5">
+        <a class="nv" href="Overview.dc.html" title="Overview" aria-label="Overview" style="display: flex; align-items: center; gap: 12px; padding: 11px 12px; border-radius: 12px; font-size: 15px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h7v7H4ZM13 4h7v4h-7ZM13 11h7v9h-7ZM4 14h7v6H4Z"></path></svg><span class="lbl">Overview</span></a>
+        <a class="nv" href="Console.dc.html" title="AI access" aria-label="AI access" style="display: flex; align-items: center; gap: 12px; padding: 11px 12px; border-radius: 12px; font-size: 15px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5ZM18 3.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5ZM18 15.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5ZM8.4 11 15.7 7.2M8.4 13l7.3 3.8"></path></svg><span class="lbl">AI access</span></a>
+        <a class="nv" href="Findings.dc.html" title="Findings" aria-label="Findings" style="display: flex; align-items: center; gap: 12px; padding: 11px 12px; border-radius: 12px; font-size: 15px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13ZM15.3 15.3 20.5 20.5"></path></svg><span class="lbl">Findings</span></a>
+        <a class="nv" href="Fixes.dc.html" title="Fixes" aria-label="Fixes" aria-current="page" style="display: flex; align-items: center; gap: 12px; padding: 11px 12px; border-radius: 12px; font-size: 15px; background: linear-gradient(95deg, #86538B, rgba(108,74,114,.35)); color: #fff; font-weight: 600"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7l2 2 3-4M4 16l2 2 3-4M12.5 7.5H20M12.5 16.5H20"></path></svg><span class="lbl">Fixes</span></a>
+        <a class="nv" href="Devices.dc.html" title="Devices" aria-label="Devices" style="display: flex; align-items: center; gap: 12px; padding: 11px 12px; border-radius: 12px; font-size: 15px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5h14v10H5ZM2.5 19h19"></path></svg><span class="lbl">Devices</span></a>
+        <a class="nv" href="Cloud.dc.html" title="Cloud" aria-label="Cloud" style="display: flex; align-items: center; gap: 12px; padding: 11px 12px; border-radius: 12px; font-size: 15px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18.5a4.2 4.2 0 0 1-.4-8.4 5.8 5.8 0 0 1 11-.6 4.5 4.5 0 0 1-.4 9Z"></path></svg><span class="lbl">Cloud</span></a>
+        <a class="nv" href="Activity.dc.html" title="Activity" aria-label="Activity" style="display: flex; align-items: center; gap: 12px; padding: 11px 12px; border-radius: 12px; font-size: 15px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"></path></svg><span class="lbl">Activity</span></a>
+      </nav>
+      <div style="margin-top: auto; padding: 0 8px; font-size: 13px; line-height: 1.5; color: #BDB0BF"><span class="lbl"><strong style="display: block; font-size: 14.5px; font-weight: 600; color: #F7EFF8">Northmere Logistics</strong>24 laptops, 3 AI tools<br>Last scan today, 09:40</span></div>
+    </div>
+    <main style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px">
+      <header style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 4px 4px 2px"><h1 style="font-size: 30px; line-height: 1.15; font-weight: 500">Fixes</h1><p style="margin: 0 auto 0 4px; font-size: 15px; color: #E4DAE5">Every finding someone has started to fix</p><span style="padding: 7px 13px; border-radius: 999px; border: 1px dashed #D9C5DB; font-size: 13px">Sample data</span></header>
+      <div class="cols" role="group" aria-label="Filter by state" style="display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 14px">
+        <sc-for list="{{ counts }}" as="c" hint-placeholder-count="5"><button class="card cnt" type="button" aria-pressed="{{ c.on }}" aria-label="{{ c.aria }}" onClick="{{ c.pick }}"><span class="{{ c.cls }}" style="display: flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 600; color: var(--s)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ c.icon }}"></path></svg>{{ c.label }}</span><span style="display: block; margin-top: 9px; font-size: 32px; line-height: 1; font-weight: 600">{{ c.n }}</span><span class="mut" style="display: block; margin-top: 9px; font-size: 13px">{{ c.split }}</span></button></sc-for>
+      </div>
+      <section class="card" aria-label="Fix queue" style="flex: 1">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; padding-bottom: 14px">
+          <div role="group" aria-label="Where" style="display: flex; flex-wrap: wrap; gap: 6px"><sc-for list="{{ places }}" as="p" hint-placeholder-count="3"><button class="pill" type="button" aria-pressed="{{ p.on }}" onClick="{{ p.pick }}">{{ p.label }}</button></sc-for></div>
+          <button class="pill" type="button" aria-pressed="{{ mine }}" onClick="{{ toggleMine }}">Assigned to me</button>
+          <p class="mut" style="margin-left: auto; font-size: 13.5px">{{ shownText }}</p>
+        </div>
+        <sc-if value="{{ empty }}" hint-placeholder-val="{{ false }}"><div class="tr" style="padding: 44px 0; text-align: center"><p style="font-size: 16px; font-weight: 600">No fixes match these filters</p><button class="btn2" type="button" onClick="{{ clear }}" style="margin-top: 12px">Clear filters</button></div></sc-if>
+        <sc-if value="{{ any }}" hint-placeholder-val="{{ true }}">
+          <div class="scroll"><div role="table" aria-label="Fixes">
+            <div role="row" class="fx mut" style="padding: 8px 0; font-size: 13px"><span role="columnheader">State</span><span role="columnheader">Severity</span><span role="columnheader">Finding</span><span role="columnheader">Where</span><span role="columnheader">Assigned to</span><span role="columnheader">Updated</span></div>
+            <sc-for list="{{ rows }}" as="r" hint-placeholder-count="10">
+              <div role="row" class="fx tr" style="padding: 11px 0; font-size: 14px; line-height: 1.34">
+                <span role="cell"><span class="tag {{ r.stCls }}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ r.stIcon }}"></path></svg>{{ r.stLabel }}</span><span class="mut" style="display: block; font-size: 13px">{{ r.reasonText }}</span></span>
+                <span role="cell" class="tag {{ r.sevCls }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ r.sevIcon }}"></path></svg>{{ r.sevLabel }}</span>
+                <span role="cell" style="min-width: 0"><button class="lnk" type="button" aria-label="{{ r.openAria }}" onClick="{{ r.open }}">{{ r.title }}</button><span class="mut" style="display: block; font-size: 13px">{{ r.ruleText }}</span><sc-if value="{{ r.hasNote }}" hint-placeholder-val="{{ false }}"><span style="display: block; margin-top: 2px; font-size: 13px; color: #E4DAE5; overflow-wrap: anywhere">{{ r.note }}</span></sc-if></span>
+                <span role="cell" style="min-width: 0; overflow-wrap: anywhere">{{ r.where }}<span class="mut" style="display: block; font-size: 13px">{{ r.spot }}</span></span>
+                <span role="cell" style="min-width: 0; font-size: 13.5px; overflow-wrap: anywhere">{{ r.who }}</span>
+                <span role="cell" class="mut" style="font-size: 13.5px">{{ r.up }}</span>
+              </div>
+            </sc-for>
+          </div></div>
+          <sc-if value="{{ more }}" hint-placeholder-val="{{ true }}"><button class="btn2" type="button" onClick="{{ showAll }}" style="margin-top: 12px">{{ moreText }}</button></sc-if>
+        </sc-if>
+        <p class="mut" style="margin-top: 14px; font-size: 13.5px">A fix counts as verified only when the next scan no longer finds the problem.</p>
+      </section>
+    </main>
+
+  </div>
+<sc-if value="{{ d.open }}" hint-placeholder-val="{{ false }}">
+  <div style="position: fixed; inset: 0; z-index: 20; display: flex; justify-content: flex-end; background: rgba(8,5,10,.66)">
+    <button type="button" tabIndex="-1" aria-label="Close the fix" onClick="{{ d.shut }}" style="flex: 1; cursor: default"></button>
+    <div role="dialog" aria-modal="true" aria-labelledby="fix-title" onKeyDown="{{ d.keys }}" style="width: 480px; max-width: 100%; height: 100%; overflow-y: auto; padding: 24px; background: radial-gradient(90% 30% at 50% 0%, #533158 0%, rgba(60,38,66,.5) 55%, rgba(20,15,23,0) 100%), #140F17; border-left: 1px solid rgba(255,225,255,.2); display: flex; flex-direction: column; gap: 22px; font-size: 14.5px; line-height: 1.42">
+      <div>
+        <div style="display: flex; align-items: center; gap: 12px"><span class="tag {{ d.sevCls }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ d.sevIcon }}"></path></svg>{{ d.sevLabel }}</span><span class="mut" style="font-size: 13.5px">{{ d.ruleText }}</span><button ref="{{ focusIn }}" class="btn2" type="button" onClick="{{ d.shut }}" style="margin-left: auto">Close</button></div>
+        <h2 id="fix-title" style="margin-top: 12px; font-size: 24px; line-height: 1.16; font-weight: 600">{{ d.title }}</h2>
+        <p style="margin-top: 7px; color: #E4DAE5; overflow-wrap: anywhere">{{ d.spotText }}</p>
+        <p class="mut" style="margin-top: 3px; font-size: 13.5px">{{ d.detail }}</p>
+      </div>
+      <section aria-label="Steps">
+        <h3 style="font-size: 16px; font-weight: 600">{{ d.guide }}</h3>
+        <ol style="margin-top: 9px; padding-left: 21px; display: flex; flex-direction: column; gap: 7px; color: #E4DAE5"><sc-for list="{{ d.stepList }}" as="s" hint-placeholder-count="3"><li>{{ s.text }}</li></sc-for></ol>
+        <sc-if value="{{ d.hasCmds }}" hint-placeholder-val="{{ false }}">
+          <h3 style="margin-top: 18px; font-size: 16px; font-weight: 600">AWS commands</h3>
+          <p style="margin-top: 5px; color: #FFCB85; font-size: 13.5px">DataShield never changes your AWS account; run these yourself.</p>
+          <sc-for list="{{ d.cmdList }}" as="c" hint-placeholder-count="1"><div style="margin-top: 9px; display: flex; align-items: flex-start; gap: 10px; padding: 11px 12px; border-radius: 12px; background: #221C26"><code style="flex: 1; min-width: 0; font-size: 13px">{{ c.text }}</code><button class="btn2" type="button" onClick="{{ c.copy }}">{{ c.label }}</button></div></sc-for>
+        </sc-if>
+        <p class="mut" style="margin-top: 11px; font-size: 13px">DataShield marks this fix verified when the next scan no longer finds the problem.</p>
+      </section>
+      <section aria-label="Who is fixing it" style="padding-top: 20px; border-top: 1px solid rgba(255,225,255,.16); display: flex; flex-direction: column; gap: 15px">
+        <h3 style="font-size: 16px; font-weight: 600">Who is fixing it</h3>
+        <sc-if value="{{ d.isVerified }}" hint-placeholder-val="{{ false }}"><p class="x-verified" style="color: var(--s)">Verified: the last scan no longer found this problem.</p></sc-if>
+        <div><span id="fix-state" style="display: block; margin-bottom: 7px; font-size: 13.5px; font-weight: 600">State</span><div role="group" aria-labelledby="fix-state" style="display: flex; flex-wrap: wrap; gap: 6px"><sc-for list="{{ d.states }}" as="o" hint-placeholder-count="4"><button class="pill" type="button" aria-pressed="{{ o.on }}" onClick="{{ o.pick }}" style="padding: 7px 13px">{{ o.label }}</button></sc-for></div></div>
+        <sc-if value="{{ d.isDismiss }}" hint-placeholder-val="{{ false }}">
+          <div><span id="fix-reason" style="display: block; margin-bottom: 7px; font-size: 13.5px; font-weight: 600">Why dismiss it?</span><div role="group" aria-labelledby="fix-reason" style="display: flex; flex-wrap: wrap; gap: 6px"><sc-for list="{{ d.reasons }}" as="o" hint-placeholder-count="3"><button class="pill" type="button" aria-pressed="{{ o.on }}" onClick="{{ o.pick }}" style="padding: 7px 13px">{{ o.label }}</button></sc-for></div>
+            <sc-if value="{{ d.missing }}" hint-placeholder-val="{{ false }}"><p role="alert" style="margin-top: 8px; color: #FFA0AE">Choose why you’re dismissing this fix.</p></sc-if>
+            <p class="mut" style="margin-top: 8px; font-size: 13px">Dismissing hides the finding from the open list until someone reopens it.</p></div>
+        </sc-if>
+        <div><label for="fix-who" style="display: block; margin-bottom: 7px; font-size: 13.5px; font-weight: 600">Assigned to</label><select id="fix-who" class="field" value="{{ d.whoValue }}" onChange="{{ d.onWho }}"><option value="">Nobody</option><option value="ines.holt@northmere.example">Ines Holt, me</option><option value="tom.reyes@northmere.example">Tom Reyes</option><option value="mika.sato@northmere.example">Mika Sato</option></select></div>
+        <div><label for="fix-note" style="display: block; margin-bottom: 7px; font-size: 13.5px; font-weight: 600">Note</label><textarea id="fix-note" class="field" rows="3" value="{{ d.noteValue }}" onChange="{{ d.onNote }}" style="resize: vertical; display: block"></textarea><p class="mut" style="margin-top: 6px; font-size: 13px">{{ d.noteCount }}</p></div>
+        <div style="display: flex; align-items: center; justify-content: flex-end; gap: 14px"><span role="status" class="mut">{{ d.savedText }}</span><button class="btn" type="button" aria-disabled="{{ d.off }}" onClick="{{ d.save }}">{{ d.saveText }}</button></div>
+      </section>
+      <section aria-label="History" style="padding-top: 20px; border-top: 1px solid rgba(255,225,255,.16)">
+        <h3 style="font-size: 16px; font-weight: 600">History</h3>
+        <sc-if value="{{ d.noHistory }}" hint-placeholder-val="{{ false }}"><p class="mut" style="margin-top: 8px">No changes yet.</p></sc-if>
+        <ol style="margin-top: 10px; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 11px"><sc-for list="{{ d.history }}" as="e" hint-placeholder-count="2"><li><span style="display: block; font-weight: 600">{{ e.text }}</span><span class="mut" style="font-size: 13px; overflow-wrap: anywhere">{{ e.when }}, {{ e.who }}</span></li></sc-for></ol>
+      </section>
+    </div>
+  </div>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  state = Component.app.init({ only: '', src: '', mine: false, all: false });
+  static app = (() => {
+    /* ---------- Sample data, shared by every app screen and the AI access screen ---------- */
+    const TOOLS = [
+      { id: 'cd', name: 'Claude Desktop', laptops: 18, sender: 'Slack', first: 'aws',
+        servers: [['Filesystem', 'Reads files'], ['Slack', 'Can send data out']],
+        folders: [
+          { id: 'home', path: '~/', short: 'Home folder', laptop: 'NM-004', write: false, rule: 'AI-002', files: [
+            { id: 'aws', name: '.aws/credentials', rule: 'AI-004', f: [['AWS access key', 2]] },
+            { id: 'ssh', name: '.ssh/id_ed25519', rule: 'AI-004', f: [['Private key', 1]] } ] },
+          { id: 'contracts', path: '~/Documents/Contracts', short: 'Contracts', laptop: 'NM-004', write: false, rule: 'AI-002', fixKey: 'cd:home', files: [
+            { id: 'rates', name: 'carrier-rates-2027.docx', rule: 'AI-002', fixKey: 'cd:home', f: [['Confidential document', 1]] },
+            { id: 'lease', name: 'depot-lease.pdf', rule: 'AI-002', fixKey: 'cd:home', f: [['Confidential document', 12]] } ] },
+          { id: 'payroll', path: '~/Documents/Payroll', short: 'Payroll', laptop: 'NM-007', write: false, files: [
+            { id: 'ids', name: 'staff-ids.csv', rule: 'AI-004', f: [['ID number', 2], ['ID number', 41]] },
+            { id: 'card', name: 'expenses-card.xlsx', rule: 'AI-004', f: [['Card number', 8]] } ] },
+          { id: 'downloads', path: '~/Downloads', short: 'Downloads', laptop: 'NM-004', write: false, files: [
+            { id: 'notes', name: 'meeting-notes.txt', f: [] },
+            { id: 'quote', name: 'quote-request.pdf', f: [] } ] } ] },
+      { id: 'cur', name: 'Cursor', laptops: 14, sender: 'GitHub', first: 'env',
+        servers: [['Filesystem', 'Reads and writes files'], ['GitHub', 'Can send data out']],
+        folders: [
+          { id: 'booking', path: '~/Projects/booking-api', short: 'booking-api', laptop: 'NM-016', write: true, rule: 'AI-003', files: [
+            { id: 'env', name: '.env', rule: 'AI-004', f: [['AWS access key', 4], ['Password', 9]] },
+            { id: 'pem', name: 'deploy/server.pem', rule: 'AI-004', f: [['Private key', 1]] },
+            { id: 'routes', name: 'src/routes.ts', f: [] } ] },
+          { id: 'tracking', path: '~/Projects/tracking-web', short: 'tracking-web', laptop: 'NM-019', write: true, rule: 'AI-003', files: [
+            { id: 'local', name: '.env.local', rule: 'AI-005', f: [['API token', 3]] },
+            { id: 'pkg', name: 'package.json', f: [] } ] },
+          { id: 'infra', path: '~/Projects/infra', short: 'infra', laptop: 'NM-021', write: true, rule: 'AI-003', files: [
+            { id: 'tfvars', name: 'terraform.tfvars', rule: 'AI-004', f: [['AWS access key', 7], ['Password', 12]] },
+            { id: 'readme', name: 'README.md', f: [] } ] } ] },
+      { id: 'cc', name: 'Claude Code', laptops: 9, sender: '', first: 'env',
+        servers: [['Filesystem', 'Reads and writes files'], ['Postgres', 'Stays on the network']],
+        folders: [
+          { id: 'booking', path: '~/Projects/booking-api', short: 'booking-api', laptop: 'NM-016', write: true, rule: 'AI-003', files: [
+            { id: 'env', name: '.env', rule: 'AI-001', f: [['AWS access key', 4], ['Password', 9]] },
+            { id: 'pem', name: 'deploy/server.pem', rule: 'AI-001', f: [['Private key', 1]] },
+            { id: 'routes', name: 'src/routes.ts', f: [] } ] },
+          { id: 'planner', path: '~/Projects/route-planner', short: 'route-planner', laptop: 'NM-009', write: true, rule: 'AI-003', files: [
+            { id: 'secrets', name: 'config/secrets.yml', rule: 'AI-006', f: [['API token', 5]] },
+            { id: 'plan', name: 'src/planner.py', f: [] } ] },
+          { id: 'reports', path: '~/Projects/reports', short: 'reports', laptop: 'NM-021', write: false, files: [
+            { id: 'db', name: 'db.ini', rule: 'AI-001', f: [['Password', 6]] },
+            { id: 'sql', name: 'weekly.sql', f: [] } ] } ] }
+    ];
+    const RULES = {
+      'AI-001': ['Secret reachable by an AI tool', 'soon'],
+      'AI-002': ['AI tool can read your whole home folder', 'soon'],
+      'AI-003': ['AI tool can change a folder that holds secrets', 'soon'],
+      'AI-004': ['Secret reachable by an AI tool that can send data out', 'act'],
+      'AI-005': ['Secret sent to an AI tool that can send data out', 'act'],
+      'AI-006': ['Secret blocked before reaching an AI tool', 'blocked']
+    };
+    const steps = (rule, tool, folder, file) => {
+      const name = file ? file.name : folder.short;
+      const what = file && file.f[0] ? file.f[0][0].toLowerCase().replace('aws', 'AWS').replace('api', 'API').replace('id ', 'ID ') : 'secret';
+      switch (rule) {
+        case 'AI-001': return ['Move the secret out of reach', ['Move ' + name + ' outside ' + folder.short + '.', 'Replace the ' + what + ', in case it was already read.', 'Run a scan to confirm ' + tool.name + ' can’t reach it.']];
+        case 'AI-002': return ['Give ' + tool.name + ' fewer folders', ['Open the Filesystem settings in ' + tool.name + '.', 'Replace the home folder with only what it needs.', 'Run a scan to confirm the new limits.']];
+        case 'AI-003': return ['Make the folder read-only', ['Open the folder settings in ' + tool.name + '.', 'Change ' + folder.short + ' to read-only.', 'Run a scan to confirm the change.']];
+        case 'AI-004': return ['Separate the file from ' + tool.sender, ['Move ' + name + ' outside ' + folder.short + '.', 'Or turn off the ' + tool.sender + ' server in ' + tool.name + '.', 'Run a scan to confirm the way out is closed.']];
+        case 'AI-005': return ['Replace the exposed secret', ['Replace the ' + what + ' where it was issued.', 'Set the MCP proxy to block secrets for ' + tool.name + '.', 'Run a scan to confirm the file is clean.']];
+        case 'AI-006': return ['Already stopped by the proxy', ['The MCP proxy blocked this ' + what + ' on Tuesday.', 'Move ' + name + ' elsewhere to remove the risk.']];
+        default: return ['Nothing to fix', ['The next scan checks this again.']];
+      }
+    };
+    const ME = 'ines.holt@northmere.example', TOM = 'tom.reyes@northmere.example', MIKA = 'mika.sato@northmere.example';
+    const ICON = {
+      high: 'M12 3.5 21.5 20h-19ZM12 10v4.5M12 17.2v.1', medium: 'M12 2.8 21.2 12 12 21.2 2.8 12ZM12 8.3v4.4M12 15.6v.1', low: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16ZM8.5 12h7',
+      open: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16Z', in_progress: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 7.5V12l3 2', fixed_pending_verify: 'M7 3h10M7 21h10M8 3v4l4 5 4-5V3M8 21v-4l4-5 4 5v4',
+      verified: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM8 12.3l2.7 2.7L16 9.6', dismissed: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM5.8 5.8l12.4 12.4' };
+    const SEV = { high: 'High', medium: 'Medium', low: 'Low' };
+    const ST = { open: 'Open', in_progress: 'In progress', fixed_pending_verify: 'Waiting for next scan', verified: 'Verified', dismissed: 'Dismissed' };
+    const ORDER = ['open', 'in_progress', 'fixed_pending_verify', 'verified', 'dismissed'];
+    const REASON = { accepted_risk: 'We accept the risk', false_positive: 'Not a real problem (false positive)', other: 'Other reason' };
+    const SEVOF = { 'AI-001': 'medium', 'AI-002': 'medium', 'AI-003': 'medium', 'AI-004': 'high', 'AI-005': 'high', 'AI-006': 'low' };
+    const SECSEV = { 'AWS access key': 'high', 'Private key': 'high', Password: 'high', 'API token': 'high', 'Card number': 'medium', 'ID number': 'medium', 'Confidential document': 'medium' };
+    const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+    const FIRST = ['14 Dec 2026', '18 Dec 2026', '21 Dec 2026', '9 Dec 2026', '28 Dec 2026', '23 Dec 2026'];
+
+    /* device risks: built from the same tools, folders and files as the AI access map */
+    const RISKS = [], SECRETS = [];
+    const join = (d, x) => (x ? (d.path === '~/' ? '~/' : d.path + '/') + x.name : d.path);
+    const addRisk = (t, d, x, past) => { const o = x || d, guide = steps(o.rule, t, d, x), n = RISKS.length;
+      RISKS.push({ id: t.id + ':' + o.id, src: 'device', rule: o.rule, title: RULES[o.rule][0], sev: SEVOF[o.rule], where: join(d, x), place: d.laptop, laptop: d.laptop, tool: t.name, toolId: t.id, server: o.rule === 'AI-005' ? t.sender : 'Filesystem',
+        detail: x ? x.f.map((q) => q[0] + ', line ' + q[1]).join('; ') : (d.write ? 'Can change files here' : 'Can read everything here'), access: d.write ? 'Can write' : 'Read-only', sends: t.sender ? 'can send data out' : '',
+        guide: guide[0], steps: guide[1], cmds: [], first: FIRST[n % FIRST.length], last: past || '2 Jan 2027' }); };
+    TOOLS.forEach((t) => t.folders.forEach((d) => { if (d.rule && !d.fixKey) addRisk(t, d, null); d.files.forEach((x) => { if (x.rule && !x.fixKey) addRisk(t, d, x); }); }));
+    TOOLS.forEach((t) => t.folders.forEach((d) => d.files.forEach((x) => x.f.forEach((q, i) => { const path = join(d, x), old = SECRETS.find((s) => s.path === path && s.line === q[1]);
+      if (old) { old.by.push(t.name); return; }
+      SECRETS.push({ id: t.id + ':' + x.id + ':' + i, risk: x.fixKey || t.id + ':' + x.id, secret: q[0], sev: SECSEV[q[0]], path, line: q[1], laptop: d.laptop, by: [t.name], sends: !!t.sender, write: d.write, first: FIRST[SECRETS.length % FIRST.length], last: '2 Jan 2027' }); }))));
+    /* earlier risks: nine verified by a scan, two dismissed */
+    const T = (id) => TOOLS.find((t) => t.id === id);
+    [['cd', '~/Documents/Invoices', 'NM-007', false, 'AI-004', 'bank-export.csv', [['Card number', 3]], '31 Dec 2026'],
+      ['cur', '~/Projects/fleet-map', 'NM-019', true, 'AI-003', '', [], '31 Dec 2026'],
+      ['cc', '~/Projects/tariff-loader', 'NM-009', false, 'AI-001', 'loader.env', [['Password', 2]], '31 Dec 2026'],
+      ['cd', '~/', 'NM-012', false, 'AI-002', '', [], '31 Dec 2026'], ['cd', '~/', 'NM-007', false, 'AI-002', '', [], '31 Dec 2026'],
+      ['cur', '~/Projects/tracking-web', 'NM-019', true, 'AI-004', 'ci/deploy.key', [['Private key', 1]], '31 Dec 2026'],
+      ['cc', '~/Projects/customs-forms', 'NM-003', true, 'AI-003', '', [], '31 Dec 2026'],
+      ['cc', '~/Projects/customs-forms', 'NM-003', true, 'AI-001', 'settings.py', [['API token', 18]], '31 Dec 2026'],
+      ['cur', '~/Projects/warehouse-sync', 'NM-014', true, 'AI-003', '', [], '31 Dec 2026'],
+      ['cc', '~/Projects/booking-api', 'NM-016', true, 'AI-001', 'tests/sample.env', [['Password', 5]], '2 Jan 2027'],
+      ['cur', '~/Projects/infra', 'NM-021', true, 'AI-004', 'examples/demo.tfvars', [['AWS access key', 4]], '2 Jan 2027']
+    ].forEach((p, i) => { const t = T(p[0]), d = { id: 'past' + i, path: p[1], short: p[1] === '~/' ? 'Home folder' : p[1].split('/').pop(), laptop: p[2], write: p[3], rule: p[4] }, x = p[5] ? { id: 'past' + i, name: p[5], rule: p[4], f: p[6] } : null;
+      addRisk(t, d, x, p[7]); if (x) p[6].forEach((q, j) => SECRETS.push({ id: 'past' + i + j, risk: t.id + ':past' + i, secret: q[0], sev: SECSEV[q[0]], path: join(d, x), line: q[1], laptop: d.laptop, by: i < 9 ? [] : [t.name], sends: !!t.sender, write: d.write, first: FIRST[i % 6], last: p[7] })); });
+    /* ---------- Cloud ---------- */
+    const mk = (id, account, sev, title, kind, name, detail, guide, st, cmds) => ({ id, src: 'cloud', rule: '', sev, title, where: name, kind, place: account, account, detail, guide, steps: st, cmds: cmds || [], first: '27 Dec 2026', last: '2 Jan 2027' });
+    const BPA = 'BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true';
+    const CLOUD = [
+      mk('aws:public', 'Production', 'high', 'S3 bucket is public', 'Bucket', 'northmere-shipment-labels', 'Anyone on the internet can read it', 'Turn on Block Public Access', ['Check that no public page needs this bucket.', 'Turn on Block Public Access for the bucket.', 'Scan the account again.'], ['aws s3api put-public-access-block --bucket northmere-shipment-labels --public-access-block-configuration ' + BPA]),
+      mk('aws:admin', 'Production', 'high', 'IAM user has full admin access', 'User', 'ops-admin', 'AdministratorAccess is attached', 'Give the user only what it needs', ['Attach a policy with only the access this user needs.', 'Detach AdministratorAccess from the user.', 'Scan the account again.'], ['aws iam detach-user-policy --user-name ops-admin --policy-arn arn:aws:iam::aws:policy/AdministratorAccess']),
+      mk('aws:mfa', 'Production', 'medium', 'User can sign in without MFA', 'User', 'jl-warehouse', 'Has a password and no MFA device', 'Turn on MFA', ['Ask the user to add an MFA device in the AWS console.', 'Scan the account again.']),
+      mk('aws:key', 'Production', 'medium', 'Access key is too old', 'User', 'ci-deploy', 'Key ending 7Q2M is 214 days old', 'Replace the access key', ['Create a new key and switch the deploy job to it.', 'Turn off the old key, ending 7Q2M.', 'Scan the account again.'], ['aws iam list-access-keys --user-name ci-deploy']),
+      mk('aws:bpa', 'Production', 'medium', 'Block Public Access is off', 'Bucket', 'northmere-invoices', 'Not public now, but a policy could open it', 'Turn on Block Public Access', ['Turn on Block Public Access for the bucket.', 'Scan the account again.'], ['aws s3api put-public-access-block --bucket northmere-invoices --public-access-block-configuration ' + BPA]),
+      mk('aws:ver', 'Production', 'low', 'Versioning is off', 'Bucket', 'northmere-exports', 'Deleted files can’t be restored', 'Turn on versioning', ['Turn on versioning for the bucket.', 'Scan the account again.'], ['aws s3api put-bucket-versioning --bucket northmere-exports --versioning-configuration Status=Enabled']),
+      mk('aws:log', 'Production', 'low', 'Access logging is off', 'Bucket', 'northmere-exports', 'Nobody can see who opened a file', 'Turn on access logging', ['Choose a bucket for the logs.', 'Turn on server access logging.', 'Scan the account again.']),
+      mk('aws:smfa', 'Staging', 'medium', 'User can sign in without MFA', 'User', 'qa-tester', 'Has a password and no MFA device', 'Turn on MFA', ['Ask the user to add an MFA device in the AWS console.', 'Scan the account again.']),
+      mk('aws:slog', 'Staging', 'low', 'Access logging is off', 'Bucket', 'northmere-staging-assets', 'Nobody can see who opened a file', 'Turn on access logging', ['Choose a bucket for the logs.', 'Turn on server access logging.', 'Scan the account again.']),
+      mk('aws:v1', 'Production', 'medium', 'Access key is too old', 'User', 'report-export', 'The key was deleted', 'Replace the access key', ['Delete the old key.']),
+      mk('aws:v2', 'Production', 'high', 'S3 bucket is public', 'Bucket', 'northmere-rate-cards', 'Block Public Access is now on', 'Turn on Block Public Access', ['Turn on Block Public Access for the bucket.']),
+      mk('aws:dis', 'Production', 'low', 'Access logging is off', 'Bucket', 'northmere-web-assets', 'Nobody can see who opened a file', 'Turn on access logging', ['Choose a bucket for the logs.', 'Turn on server access logging.', 'Scan the account again.']) ];
+    const ALL = RISKS.concat(CLOUD);
+    /* ---------- Who is fixing what ---------- */
+    const FX = {};
+    const fx = (id, state, who, up, note, reason) => { const ev = [{ at: '28 Dec 2026, 10:15', who: ME, to: 'open' }]; const add = (at, w, from, to) => ev.push({ at, who: w, from, to });
+      if (state === 'in_progress' || state === 'fixed_pending_verify' || state === 'verified') add('30 Dec 2026, 14:02', who || ME, 'open', 'in_progress');
+      if (state === 'fixed_pending_verify' || state === 'verified') add(state === 'verified' ? '31 Dec 2026, 16:30' : '2 Jan 2027, 09:46', who || ME, 'in_progress', 'fixed_pending_verify');
+      if (state === 'verified') add('1 Jan 2027, 09:40', 'DataShield', 'fixed_pending_verify', 'verified');
+      if (state === 'dismissed') add('31 Dec 2026, 11:20', who || ME, 'open', 'dismissed');
+      FX[id] = { state, who: who || '', up, note: note || '', reason: reason || '', ev }; };
+    fx('cur:local', 'in_progress', ME, '20 minutes ago', 'New token issued. Updating the build next.'); fx('cur:env', 'in_progress', TOM, '1 hour ago'); fx('aws:admin', 'in_progress', TOM, '1 hour ago', 'Writing a smaller policy first.');
+    fx('cd:home', 'in_progress', ME, '3 hours ago'); fx('cur:booking', 'in_progress', MIKA, 'yesterday');
+    fx('cd:card', 'fixed_pending_verify', ME, '6 minutes ago'); fx('cur:infra', 'fixed_pending_verify', TOM, '6 minutes ago'); fx('cc:booking', 'fixed_pending_verify', MIKA, '6 minutes ago'); fx('cc:db', 'fixed_pending_verify', MIKA, '6 minutes ago'); fx('aws:key', 'fixed_pending_verify', TOM, '6 minutes ago');
+    ['cd:aws', 'cd:ssh', 'cd:ids', 'cur:pem', 'cur:tracking', 'cur:tfvars', 'cc:env', 'cc:pem', 'cc:planner', 'aws:public', 'aws:mfa'].forEach((id, i) => fx(id, 'open', [ME, '', TOM, '', MIKA][i % 5], '5 days ago'));
+    RISKS.filter((r) => /past[0-8]$/.test(r.id)).forEach((r, i) => fx(r.id, 'verified', [TOM, ME, MIKA][i % 3], 'yesterday')); fx('aws:v1', 'verified', TOM, 'yesterday'); fx('aws:v2', 'verified', TOM, 'yesterday');
+    fx('cc:past9', 'dismissed', MIKA, '2 days ago', 'Made-up value used by the tests.', 'false_positive'); fx('cur:past10', 'dismissed', TOM, '2 days ago', '', 'accepted_risk'); fx('aws:dis', 'dismissed', TOM, '2 days ago', 'Only holds the public logo files.', 'accepted_risk');
+
+    /* ---------- Shared behaviour ---------- */
+    const init = (extra) => ({ fx: FX, drawer: null, form: null, saved: false, missing: false, copied: '', ...extra });
+    const copy = (comp, key, text) => () => { try { if (typeof navigator !== 'undefined' && navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {}); } catch (e) { /* not allowed here */ } comp.setState({ copied: key }); };
+    const isOpen = (comp, r) => { const s = (comp.state.fx[r.id] || {}).state; return s !== 'verified' && s !== 'dismissed' && r.rule !== 'AI-006'; };
+    const secretOpen = (comp, s) => { const r = ALL.find((x) => x.id === s.risk); return r.rule === 'AI-006' || isOpen(comp, r); };
+    const open = (comp, id) => () => { comp.back = typeof document !== 'undefined' ? document.activeElement : null; const f = comp.state.fx[id] || {};
+      comp.setState({ drawer: id, saved: false, missing: false, copied: '', form: { state: f.state || 'open', who: f.who || '', note: f.note || '', reason: f.reason || '' } }); };
+    const close = (comp, patch) => () => { comp.setState(patch || { drawer: null, form: null }); const b = comp.back; comp.back = null; if (b && b.focus) b.focus(); };
+    const focusIn = (el) => { if (el && el.focus) el.focus({ preventScroll: true }); };
+    const keys = (shut) => (e) => { if (e.key === 'Escape') { e.stopPropagation(); shut(); return; } if (e.key !== 'Tab') return;
+      const all = e.currentTarget.querySelectorAll('button:not([tabindex="-1"]), select, textarea, input, a[href]'); if (!all.length) return; const a = all[0], z = all[all.length - 1];
+      if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); } else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); } };
+    const row = (comp, r) => { const f = comp.state.fx[r.id], s = f ? f.state : 'open', live = isOpen(comp, r);
+      return { ...r, sevLabel: SEV[r.sev], sevIcon: ICON[r.sev], sevCls: 'v-' + r.sev, started: !!f, state: s, stLabel: f ? ST[s] : 'Not started', stIcon: ICON[s], stCls: 'x-' + s, reasonText: f && s === 'dismissed' ? REASON[f.reason] || '' : '',
+        who: f && f.who ? f.who : 'Nobody', note: f ? f.note : '', hasNote: !!(f && f.note), up: f ? f.up : '', live, status: live ? 'Open' : s === 'dismissed' ? 'Dismissed' : 'Resolved', canFix: s !== 'verified' && r.rule !== 'AI-006',
+        ruleText: r.rule, spotText: r.src === 'cloud' ? r.kind + ' ' + r.where + ' in ' + r.place : r.where + ' on ' + r.place, placeText: r.place + ', ' + (r.kind ? r.kind.toLowerCase() + ' ' : '') + r.where, srcLabel: r.src === 'cloud' ? 'Cloud' : 'Device', reach: r.tool ? r.tool + ', ' + r.server : '', how: [r.access, r.sends].filter(Boolean).join(', '),
+        open: open(comp, r.id), fixAria: 'Fix: ' + r.title + ' (' + r.where + ')' }; };
+    const drawer = (comp) => { const S = comp.state, r = S.drawer && ALL.find((x) => x.id === S.drawer); if (!r) return { open: false };
+      const v = row(comp, r), f = S.fx[r.id] || { ev: [] }, F = S.form, set = (p) => comp.setState((s) => ({ form: { ...s.form, ...p }, saved: false, missing: false })), shut = close(comp);
+      const was = { state: f.state || 'open', who: f.who || '', note: f.note || '', reason: f.reason || '' };
+      const dirty = F.state !== was.state || F.who !== was.who || F.note !== was.note || (F.state === 'dismissed' && F.reason !== was.reason);
+      return { ...v, open: true, shut, keys: keys(shut), isVerified: was.state === 'verified', hasCmds: r.cmds.length > 0,
+        cmdList: r.cmds.map((c, i) => ({ text: c, label: S.copied === 'c' + i ? 'Copied' : 'Copy', copy: copy(comp, 'c' + i, c) })), stepList: r.steps.map((s) => ({ text: s })),
+        states: ['open', 'in_progress', 'fixed_pending_verify', 'dismissed'].map((s) => ({ label: s === 'open' && was.state === 'dismissed' ? 'Open (reopen)' : ST[s], on: F.state === s ? 'true' : 'false', pick: () => set({ state: s }) })),
+        isDismiss: F.state === 'dismissed', reasons: Object.keys(REASON).map((k) => ({ label: REASON[k], on: F.reason === k ? 'true' : 'false', pick: () => set({ reason: k }) })), missing: S.missing,
+        whoValue: F.who, onWho: (e) => set({ who: e.target.value }), noteValue: F.note, onNote: (e) => set({ note: e.target.value.slice(0, 2000) }), noteCount: F.note.length + ' of 2000 characters. Don’t paste a secret here.',
+        off: !dirty, saveText: F.state === 'dismissed' && was.state !== 'dismissed' ? 'Dismiss' : 'Save', savedText: S.saved ? 'Saved.' : '',
+        save: () => { if (!dirty) return; if (F.state === 'dismissed' && !F.reason) { comp.setState({ missing: true }); return; }
+          comp.setState((s) => { const old = s.fx[r.id] || { ev: [] }, ev = old.ev.concat([{ at: '2 Jan 2027, 09:52', who: ME, from: old.state, to: F.state }]);
+            return { saved: true, missing: false, fx: { ...s.fx, [r.id]: { state: F.state, who: F.who, note: F.note, reason: F.state === 'dismissed' ? F.reason : '', up: 'just now', ev } } }; }); },
+        history: f.ev.map((e) => ({ when: e.at, who: e.who, text: e.from && e.from !== e.to ? ST[e.from] + ' to ' + ST[e.to].toLowerCase() : e.from ? 'Details changed' : ST[e.to] })), hasHistory: f.ev.length > 0, noHistory: f.ev.length === 0 }; };
+    const counts = (comp) => ORDER.map((s) => { const on = ALL.filter((r) => comp.state.fx[r.id] && comp.state.fx[r.id].state === s), c = on.filter((r) => r.src === 'cloud').length; return { id: s, label: ST[s], icon: ICON[s], cls: 'x-' + s, n: on.length, dev: on.length - c, cloud: c, split: (on.length - c) + ' on devices, ' + c + ' in cloud' }; });
+    /* ---------- Laptops ---------- */
+    const ON = { cd: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 22], cur: [2, 5, 6, 8, 10, 11, 13, 14, 16, 19, 20, 21, 23, 24], cc: [3, 5, 8, 9, 13, 16, 20, 21, 23] };
+    const SEEN = ['2 minutes ago', '6 minutes ago', '14 minutes ago', '28 minutes ago', '1 hour ago', 'yesterday', '3 hours ago'];
+    const laptops = (comp) => Array.from({ length: 24 }, (_, i) => { const k = i + 1, name = 'NM-' + String(k).padStart(3, '0'), rs = RISKS.filter((r) => r.laptop === name && isOpen(comp, r)), high = rs.filter((r) => r.sev === 'high').length;
+      const f = SECRETS.filter((s) => s.laptop === name && secretOpen(comp, s)).length, tools = TOOLS.filter((t) => ON[t.id].includes(k));
+      return { name, k, platform: 'macOS', os: k % 5 === 0 ? '15.1' : '15.2', agent: k % 7 === 0 ? '0.3.1' : '0.3.2', seen: SEEN[(k * 5) % SEEN.length], enrolled: (1 + (k % 7)) + ' Dec 2026', risks: rs.length, high, medium: rs.length - high, finds: f,
+        riskText: rs.length ? String(rs.length) : 'None', riskSplit: rs.length ? [high && high + ' high', rs.length - high && (rs.length - high) + ' medium'].filter(Boolean).join(', ') : '', findText: f ? String(f) : 'None', toolCount: tools.length, toolNames: tools.map((t) => t.name).join(', '),
+        reach: tools.map((t) => { const fs = t.folders.filter((d) => d.laptop === name); return { name: t.name, sends: t.sender ? 'Can send data out through ' + t.sender : 'No way to send data out', none: fs.length === 0,
+          folders: fs.map((d) => { const c = d.files.reduce((a, x) => a + x.f.length, 0); return { path: d.path, access: d.write ? 'Can write' : 'Read-only', finds: c ? plural(c, 'open finding') : 'No open findings', cls: c ? 'v-high' : 'x-verified', icon: c ? ICON.high : ICON.verified }; }) }; }) }; });
+    /* ---------- MCP proxy, last 7 days ---------- */
+    const DAYS = [['Sun', 92, 2], ['Mon', 241, 8], ['Tue', 268, 9], ['Wed', 254, 7], ['Thu', 214, 6], ['Fri', 118, 3], ['Sat', 97, 2]];
+    const proxy = (comp) => { const red = comp.state.metric === 'redacted', j = red ? 2 : 1, top = red ? 10 : 300, pts = DAYS.map((p, i) => [i * 100 + 50, 100 - (p[j] / top) * 100]); let line = 'M' + pts[0].join(' ');
+      for (let i = 1; i < 7; i++) { const m = (pts[i - 1][0] + pts[i][0]) / 2; line += 'C' + m + ' ' + pts[i - 1][1] + ' ' + m + ' ' + pts[i][1] + ' ' + pts[i].join(' '); }
+      return { days: DAYS.map((p) => ({ day: p[0], v: p[j], title: p[0] + ': ' + p[1] + ' checked, ' + p[2] + ' redacted' })), line, area: line + 'L650 100L50 100Z', top, mid: top / 2, pC: red ? 'false' : 'true', pR: red ? 'true' : 'false', showC: () => comp.setState({ metric: 'checked' }), showR: () => comp.setState({ metric: 'redacted' }) }; };
+    const SERVERS = [['Claude Desktop', 'Filesystem', 0, 412, 9, 0, '12 minutes ago'], ['Claude Desktop', 'Slack', 1, 236, 11, 0, '31 minutes ago'], ['Cursor', 'Filesystem', 0, 331, 8, 0, '4 minutes ago'], ['Cursor', 'GitHub', 1, 178, 6, 0, '1 hour ago'], ['Claude Code', 'Filesystem', 0, 89, 3, 1, '3 hours ago'], ['Claude Code', 'Postgres', 0, 0, 0, 0, 'never']]
+      .map((s) => ({ tool: s[0], name: s[1], sends: !!s[2], logged: s[3].toLocaleString('en-US'), red: s[4], blocked: s[5], n: [s[3], s[4], s[5]], last: s[6], wrapped: s[6] !== 'never', proxyText: s[6] !== 'never' ? 'Checked by DataShield' : 'Not wrapped', cls: s[6] !== 'never' ? 'x-verified' : 'v-medium', icon: s[6] !== 'never' ? ICON.verified : ICON.medium }));
+    const WHERE = [['Claude Desktop', 'Slack', 'send_message', 'AWS access key', 1], ['Cursor', 'Filesystem', 'read_file', 'Password', 0], ['Claude Desktop', 'Filesystem', 'read_file', 'ID number', 0], ['Cursor', 'GitHub', 'create_issue', 'API token', 1], ['Claude Desktop', 'Slack', 'send_message', 'Card number', 1], ['Cursor', 'Filesystem', 'read_file', 'AWS access key', 0]];
+    const EVENTS = ['Today, 09:12', 'Today, 08:47', 'Fri 1 Jan, 17:20', 'Fri 1 Jan, 11:05', 'Fri 1 Jan, 09:31', 'Thu 31 Dec, 18:02', 'Thu 31 Dec, 16:44', 'Thu 31 Dec, 15:10', 'Thu 31 Dec, 12:26', 'Thu 31 Dec, 10:58', 'Thu 31 Dec, 09:15', 'Wed 30 Dec, 17:49', 'Wed 30 Dec, 16:13', 'Wed 30 Dec, 14:37', 'Wed 30 Dec, 13:20', 'Wed 30 Dec, 11:42', 'Wed 30 Dec, 10:08', 'Wed 30 Dec, 09:02'].map((at, i) => { const w = WHERE[i % 6]; return { at, tool: w[0], server: w[1], call: w[2], found: w[3], dir: w[4] ? 'Sent to the server' : 'Came back from the server', act: 'redacted' }; });
+    EVENTS.splice(14, 0, { at: 'Wed 30 Dec, 13:51', tool: 'Cursor', server: 'GitHub', call: 'create_pull_request', found: 'API token', dir: 'Sent to the server', act: 'logged' });
+    EVENTS.push({ at: 'Tue 29 Dec, 18:52', tool: 'Claude Code', server: 'Filesystem', call: 'read_file', found: 'API token', dir: 'Came back from the server', act: 'blocked' });
+    const ACT = { logged: ['Logged only', 'v-medium', ICON.medium], redacted: ['Redacted', 'x-verified', ICON.verified], blocked: ['Blocked', 'v-low', 'M12 3l7.5 3v5.5c0 4.6-3.1 7.9-7.5 9.5-4.4-1.6-7.5-4.9-7.5-9.5V6ZM9 12h6'] };
+    const events = EVENTS.map((e) => ({ ...e, label: ACT[e.act][0], cls: ACT[e.act][1], icon: ACT[e.act][2] }));
+    /* ---------- AWS inventory ---------- */
+    const who = (name, kind, read, write, how, cond) => ({ name, kind, access: read && write ? 'Read and write' : write ? 'Write' : 'Read', write, how, cond: !!cond });
+    const ADMIN = who('ops-admin', 'User', 1, 1, 'Granted by the identity policy');
+    const BUCKETS = { Production: [
+      { name: 'northmere-shipment-labels', region: 'eu-west-1', pub: 'Public', enc: 'AES-256', ver: 'On', log: 'On', who: [who('Anyone', 'Anyone', 1, 0, 'Granted by the bucket policy'), who('label-service', 'Role', 1, 1, 'Granted by the identity policy'), ADMIN] },
+      { name: 'northmere-invoices', region: 'eu-west-1', pub: 'Not public', enc: 'AWS KMS', ver: 'On', log: 'On', who: [who('billing-reader', 'Role', 1, 0, 'Granted by the identity policy'), who('777788889999', 'Other account', 1, 0, 'Granted by the bucket policy', 1), ADMIN] },
+      { name: 'northmere-exports', region: 'eu-west-1', pub: 'Not public', enc: 'AES-256', ver: 'Off', log: 'Off', who: [who('etl-runner', 'Role', 1, 1, 'Granted by the identity policy'), ADMIN] },
+      { name: 'northmere-web-assets', region: 'eu-west-1', pub: 'Not public', enc: 'AES-256', ver: 'On', log: 'Off', who: [who('ci-deploy', 'User', 1, 1, 'Granted by the identity policy'), ADMIN] },
+      { name: 'northmere-audit-logs', region: 'eu-west-1', pub: 'Not public', enc: 'AWS KMS', ver: 'On', log: 'On', who: [ADMIN] } ],
+      Staging: [{ name: 'northmere-staging-assets', region: 'eu-west-1', pub: 'Not public', enc: 'AES-256', ver: 'On', log: 'Off', who: [who('qa-tester', 'User', 1, 1, 'Granted by the identity policy')] }] };
+    const IDS = { Production: [['ops-admin', 'User', 'On', 'Full admin', 'None', 'yesterday', 5], ['jl-warehouse', 'User', 'Off', 'No', 'None', '4 days ago', 0], ['ci-deploy', 'User', 'Off', 'No', 'Ends 7Q2M, active, 214 days old', '2 hours ago', 1], ['label-service', 'Role', '', 'No', '', '5 minutes ago', 1], ['etl-runner', 'Role', '', 'No', '', '6 hours ago', 1], ['billing-reader', 'Role', '', 'No', '', '3 days ago', 1]],
+      Staging: [['qa-tester', 'User', 'Off', 'No', 'None', 'yesterday', 1]] };
+    const ORB = { glows: [['#8A2FA8', 0.5, 2.0], ['#FF5FC8', 0.45, 1.15]], shells: [
+      { n: 1200, r: 1.0, amp: 0.5, freq: 1.1, speed: 0.14, spin: 0.08, tilt: 0.3, size: 1.8, alpha: 0.75, thread: 0.14, base: 0.32, skin: 0.05, sk: ['#6A2B8F', '#A05BC8'], a: ['#7A3BC8', '#9A5BE0', '#C79BFF', '#F0DCFF'], b: ['#C83BB0', '#E05BC8', '#FF9BE0', '#FFDFF5'], rim: [['#A05BFF', '#FF5BC8', 14, 0.13], ['#D9B8FF', '#FFB0E8', 0.9, 0.4]] },
+      { n: 1300, r: 0.86, amp: 0.5, freq: 1.25, speed: 0.17, spin: -0.11, tilt: -0.5, size: 1.75, alpha: 0.7, thread: 0.14, base: 0.3, skin: 0.07, sk: ['#9A2BA8', '#C05BD8'], a: ['#9A2BE0', '#B04BFF', '#C79BFF', '#F5E4FF'], b: ['#E02BB8', '#FF4BC8', '#FF8BDC', '#FFE6F8'], rim: [['#D04BE8', '#8A5BFF', 14, 0.15], ['#FFCFF5', '#CDB0FF', 1, 0.5]] },
+      { n: 2200, r: 0.7, amp: 0.38, freq: 1.2, speed: 0.19, spin: 0.13, tilt: 0.1, size: 1.55, alpha: 0.95, thread: 0.08, base: 0.5, skin: 0.28, sk: ['#F03BB0', '#E04BC0'], a: ['#FF4BB8', '#FF63C8', '#FFA0DE', '#FFFFFF'], b: ['#F04BD8', '#FF6BE0', '#E0A0FF', '#FFF4FD'], rim: [['#FF5FC8', '#C04BE8', 34, 0.18], ['#FFA6E4', '#FF7BD4', 13, 0.45], ['#FFFFFF', '#FFC4EE', 1.5, 0.85]] } ] };
+    const STRINGS = [['#B65CFF', '#D07BE0', '#FFD3F2']];
+
+    return { TOOLS, RULES, RISKS, SECRETS, CLOUD, ALL, FX, ICON, SEV, ST, ORDER, SERVERS, events, BUCKETS, IDS, ON, ORB, STRINGS, ME, plural, init, copy, isOpen, open, close, keys, focusIn, row, drawer, counts, laptops, proxy };
+  })();
+  renderVals() {
+    const A = Component.app, S = this.state, go = (p) => () => this.setState({ all: false, ...p }), rank = { in_progress: 0, open: 1, fixed_pending_verify: 2, verified: 3, dismissed: 4 }, sv = { high: 0, medium: 1, low: 2 };
+    const list = A.ALL.map((r) => A.row(this, r)).filter((r) => r.started && (!S.only || r.state === S.only) && (!S.src || r.src === S.src) && (!S.mine || r.who === A.ME)).sort((a, b) => rank[a.state] - rank[b.state] || sv[a.sev] - sv[b.sev]);
+    const rows = (S.all ? list : list.slice(0, 11)).map((r) => ({ ...r, spot: r.srcLabel + ', ' + r.place, openAria: 'Open the fix for ' + r.title + ' (' + r.where + ')' }));
+    return { focusIn: A.focusIn, d: A.drawer(this), rows, empty: !list.length, any: !!list.length, more: list.length > rows.length, moreText: 'Show all ' + list.length + ' fixes', showAll: () => this.setState({ all: true }), shownText: A.plural(list.length, 'fix').replace('fixs', 'fixes'),
+      counts: A.counts(this).map((c) => ({ ...c, on: S.only === c.id ? 'true' : 'false', aria: 'Show ' + c.label.toLowerCase() + ' fixes, ' + c.n + ': ' + c.split, pick: go({ only: S.only === c.id ? '' : c.id }) })),
+      places: [['', 'Devices and cloud'], ['device', 'Devices'], ['cloud', 'Cloud']].map((p) => ({ label: p[1], on: S.src === p[0] ? 'true' : 'false', pick: go({ src: p[0] }) })), mine: S.mine ? 'true' : 'false', toggleMine: go({ mine: !S.mine }), clear: go({ only: '', src: '', mine: false }) };
+  }
+}
+</script>
+</body>
+</html>
