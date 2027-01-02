@@ -15,8 +15,13 @@ matching statement with a Condition counts as "conditional" (Level.COND).
   account (kind "account", which a caller treats as delegation for its own account); a
   user or role ARN matches that principal; `arn:aws:sts::<id>:assumed-role/<name>/<s>`
   matches the role; {"Service": "..."} matches that service principal. NotPrincipal
-  matches every principal not matched by its list. Federated and CanonicalUser entries
-  match nothing here.
+  matches every principal not matched by its list. {"Federated": ...} and
+  {"CanonicalUser": ...} match only an "external_unknown" principal carrying that entry's
+  value (the engine surfaces such a grant instead of dropping it).
+
+A resource-policy statement's granted level is ALLOW, but COND (conditional) when it has a
+Condition or is a NotPrincipal statement, whose exclusion semantics are subtle enough that
+any access it grants is reported conservatively for review rather than as a clean allow.
 """
 
 from __future__ import annotations
@@ -139,9 +144,10 @@ class Target:
 class Principal:
     """Who makes the request.
 
-    kind: "user" | "role" | "anyone" | "external_account" | "aws_service".
-    account: the 12-digit account (None for anyone and services). service: the service
-    principal name for aws_service.
+    kind: "user" | "role" | "anyone" | "external_account" | "aws_service" |
+    "external_unknown" (a Federated or CanonicalUser principal named by a resource policy).
+    account: the 12-digit account (None for anyone, services and external_unknown). service:
+    the service principal name for aws_service.
     """
 
     arn: str
@@ -202,16 +208,26 @@ def _entry_match(kind: str, value: Any, p: Principal) -> str | None:
         return None
     if kind == "Service":
         return "direct" if p.kind == "aws_service" and value == p.service else None
+    if kind in ("Federated", "CanonicalUser"):
+        # A web-identity/SAML provider or a canonical-user id is not an AWS account
+        # principal; it is surfaced by the engine as an external_unknown principal keyed
+        # on the entry's own value, which this matches directly.
+        return "direct" if p.kind == "external_unknown" and value == p.arn else None
     if kind != "AWS":
-        return None  # Federated, CanonicalUser
+        return None
     if value == "*":
         return "direct"
     account = principal_account(value)
     if account is None or p.account is None or account != p.account:
         return None
-    if p.kind == "external_account":
-        return "direct"  # the row stands for the whole account
     rest = value.split(":", 5)[5] if value.startswith("arn:") else "root"
+    if p.kind == "external_account":
+        # The account id or ':root' trusts the whole other account directly. A specific
+        # user/role ARN trusts only that member; we model the other account as a single
+        # principal, so report it at account granularity and let the engine surface it
+        # conservatively (a conditional external row) rather than claiming the whole
+        # account has access.
+        return "direct" if rest == "root" else "account"
     if rest == "root":
         return "account"
     if value == p.arn:
@@ -269,7 +285,11 @@ class DocResult:
 
 
 def _level(st: dict[str, Any]) -> Level:
-    return Level.COND if st.get("Condition") else Level.ALLOW
+    # A NotPrincipal Allow grants to "everyone except …"; its exclusion semantics are subtle,
+    # so any access it grants is surfaced conservatively as conditional, like a Condition.
+    if st.get("Condition") or "NotPrincipal" in st:
+        return Level.COND
+    return Level.ALLOW
 
 
 def evaluate_document(

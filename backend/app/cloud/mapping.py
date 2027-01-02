@@ -49,6 +49,9 @@ EXTERNAL_ID = re.compile(r"^ds-[0-9a-f]{32}$")
 REGION = re.compile(r"^[a-z]{2}(-[a-z]+)+-\d{1,2}$")
 _SAFE_TOKEN = re.compile(r"[^A-Za-z0-9_.:-]")
 _SAFE_RESOURCE = re.compile(r"[^\w+=,.@/:-]")
+# A full AWS access key id: the AKIA (long-term) or ASIA (temporary) prefix and 16 more
+# upper-case/digit characters. User/role ids (AROA…, AIDA…) are not access keys.
+_FULL_KEY_ID = re.compile(r"(?:AKIA|ASIA)[A-Z0-9]{16}")
 MAX_ERRORS = 50
 
 
@@ -563,15 +566,37 @@ def error_text(operation: str | None, code: str | None) -> str:
     return cd or op or "error"
 
 
-def sanitized_inventory(inventory: dict[str, Any]) -> dict[str, Any]:
-    """A copy of the inventory that is safe to store: every access key id cut to its last 4.
+def _truncate_stray_key_ids(value: Any) -> Any:
+    """Recursively cut any full AWS access key id found in a string down to its last 4.
 
-    The scanner already stores only the last 4 characters; this guards against a scanner bug
-    putting a whole key id into findings, facts or evidence.
+    Defensive pass over the whole inventory so a scanner bug that leaves a whole key id in
+    any string (a role's, a finding's, evidence text) does not carry it into storage. Key
+    ids are not secrets, so this is a belt-and-braces net, not a strict sanitiser.
+    """
+    if isinstance(value, str):
+        return _FULL_KEY_ID.sub(lambda m: m.group(0)[-4:], value)
+    if isinstance(value, Mapping):
+        return {k: _truncate_stray_key_ids(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_truncate_stray_key_ids(v) for v in value]
+    return value
+
+
+def sanitized_inventory(inventory: dict[str, Any]) -> dict[str, Any]:
+    """A copy of the inventory that is safe to store: no full access key id survives.
+
+    The scanner already keeps only the last 4 characters of an access key id. This guards
+    against a scanner bug leaving a whole id in the inventory, which would flow into the
+    findings, facts or evidence derived from it. Two passes:
+
+    1. Every ``users[*].access_keys[*].key_id_last4`` is re-cut to its last 4 characters
+       (handles a value that is over-long but does not match the key-id shape).
+    2. A defensive recursive pass over the whole inventory (roles, policies, errors, reach
+       and any other string) truncates a stray AKIA/ASIA key id wherever it appears.
     """
     clean = copy.deepcopy(inventory)
     for user in clean.get("users") or []:
         for key in user.get("access_keys") or []:
             last4 = key.get("key_id_last4")
             key["key_id_last4"] = str(last4)[-4:] if last4 else None
-    return clean
+    return _truncate_stray_key_ids(clean)

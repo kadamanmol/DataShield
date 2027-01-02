@@ -23,6 +23,8 @@ ROLE = Principal(f"arn:aws:iam::{A}:role/app/reader", "role", A)
 EXT = Principal(f"arn:aws:iam::{B}:root", "external_account", B)
 ANYONE = Principal("*", "anyone")
 SVC = Principal("logging.s3.amazonaws.com", "aws_service", service="logging.s3.amazonaws.com")
+FED = Principal("cognito-identity.amazonaws.com", "external_unknown")
+CANON = Principal("abc123canonical", "external_unknown")
 OBJ = Target.bucket_objects("arn:aws:s3:::data")
 
 
@@ -111,14 +113,22 @@ def test_plain_arn_target():
         ({"AWS": f"arn:aws:iam::{A}:user/bob"}, USER, None),
         ({"AWS": f"arn:aws:sts::{A}:assumed-role/reader/s1"}, ROLE, "direct"),
         ({"AWS": f"arn:aws:iam::{A}:root"}, ANYONE, None),
+        # The whole external account is trusted directly by its root / bare account id.
         ({"AWS": f"arn:aws:iam::{B}:root"}, EXT, "direct"),
         ({"AWS": B}, EXT, "direct"),
-        ({"AWS": f"arn:aws:iam::{B}:role/x"}, EXT, "direct"),
+        # A specific member of the external account is only an account-granularity match:
+        # the engine surfaces it conservatively (a conditional external row).
+        ({"AWS": f"arn:aws:iam::{B}:role/x"}, EXT, "account"),
         ({"AWS": f"arn:aws:iam::{B}:root"}, USER, None),
         ({"Service": "logging.s3.amazonaws.com"}, SVC, "direct"),
         ({"Service": "logging.s3.amazonaws.com"}, USER, None),
+        # Federated/CanonicalUser grants match only an external_unknown carrying their value.
+        ({"Federated": "cognito-identity.amazonaws.com"}, FED, "direct"),
         ({"Federated": "cognito-identity.amazonaws.com"}, USER, None),
+        ({"Federated": "cognito-identity.amazonaws.com"}, CANON, None),
+        ({"CanonicalUser": "abc123canonical"}, CANON, "direct"),
         ({"CanonicalUser": "abc"}, ANYONE, None),
+        ({"CanonicalUser": "abc"}, FED, None),
     ],
 )
 def test_principal_match(principal, who, expected):

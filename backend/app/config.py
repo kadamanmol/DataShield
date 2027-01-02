@@ -31,8 +31,14 @@ class Settings(BaseSettings):
     # Devices (collectors). See docs/security-model.md, "Devices".
     device_enrollment_token_ttl_minutes: int = 60
     device_token_audience: str = "datashield-device-api"  # noqa: S105  (a name, not a secret)
+    # Device heartbeat tokens stay short-lived (the agent issues ~120 s tokens and this caps
+    # the claimed lifetime), but the skew leeway is 3 minutes so a device whose clock is
+    # modestly wrong (no NTP, a little drift) is not 401'd on every heartbeat. The leeway is
+    # applied to both a future-dated `iat` and an expired `exp`, so a clock up to 3 minutes
+    # off in either direction is tolerated; a token is still useless within a few minutes of
+    # real time. See app.devices.security.verify_device_token.
     device_token_max_lifetime_seconds: int = 300
-    device_token_leeway_seconds: int = 30
+    device_token_leeway_seconds: int = 180
     device_enroll_rate_limit_per_minute: int = 10
 
     # Plain-language explanations of findings (app.explain). "none" uses built-in wording;

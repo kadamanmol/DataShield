@@ -640,6 +640,67 @@ def test_aws_service_principal():
     assert (r.principal_kind, r.can_read, r.can_write) == ("aws_service", False, True)
 
 
+def test_external_account_named_by_specific_role_is_conditional():
+    # A bucket policy that grants a single role of another account trusts only that role,
+    # not the whole account; since we model the account as one principal the row is surfaced
+    # conservatively as conditional, not a clean allow.
+    policy = doc(
+        {
+            "Effect": "Allow",
+            "Principal": {"AWS": f"arn:aws:iam::{B}:role/partner"},
+            "Action": "s3:GetObject",
+            "Resource": "arn:aws:s3:::data/*",
+        }
+    )
+    r = one(Inv().bucket(policy=policy), f"arn:aws:iam::{B}:root")
+    assert (r.principal_kind, r.can_read, r.decision, r.confidence) == (
+        "external_account",
+        True,
+        "conditional",
+        "inferred",
+    )
+
+
+def test_external_account_root_is_a_clean_allow():
+    # Contrast: trusting the account root (or bare account id) is a definite allow.
+    policy = doc(
+        {
+            "Effect": "Allow",
+            "Principal": {"AWS": f"arn:aws:iam::{B}:root"},
+            "Action": "s3:GetObject",
+            "Resource": "arn:aws:s3:::data/*",
+        }
+    )
+    r = one(Inv().bucket(policy=policy), f"arn:aws:iam::{B}:root")
+    assert (r.principal_kind, r.can_read, r.decision) == ("external_account", True, "allowed")
+
+
+def test_federated_principal_is_surfaced_not_dropped():
+    policy = doc(
+        {
+            "Effect": "Allow",
+            "Principal": {"Federated": "cognito-identity.amazonaws.com"},
+            "Action": "s3:GetObject",
+            "Resource": "arn:aws:s3:::data/*",
+        }
+    )
+    r = one(Inv().bucket(policy=policy), "cognito-identity.amazonaws.com")
+    assert (r.principal_kind, r.can_read, r.can_write) == ("external_unknown", True, False)
+
+
+def test_canonical_user_principal_is_surfaced_not_dropped():
+    policy = doc(
+        {
+            "Effect": "Allow",
+            "Principal": {"CanonicalUser": "79a59df900b949e55d96a1e698fbaced"},
+            "Action": "s3:GetObject",
+            "Resource": "arn:aws:s3:::data/*",
+        }
+    )
+    r = one(Inv().bucket(policy=policy), "79a59df900b949e55d96a1e698fbaced")
+    assert r is not None and r.principal_kind == "external_unknown" and r.can_read
+
+
 def test_bucket_policy_not_read_is_unknown():
     inv = Inv().user("u", S3_ALL).bucket()
     del inv.d["buckets"][0]["policy"]
